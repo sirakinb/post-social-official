@@ -12,6 +12,8 @@ import { createKey } from "../lib/api/keys";
 import { accountsPage, activityPage, apiPage, appFrame, calendarPage, composerPage, draftsPage, inboxAccountsList, mediaByIds, mediaPage, myWorkspaces } from "../lib/api/pages";
 import { addXUsageToInvoice, handleStripeEvent, recordSubscription, type Stripe } from "../lib/billing";
 import { assertUtc, DatabaseError, poolConfig, poolSql, userSql } from "../lib/database";
+import { optOut } from "../lib/nudges";
+import { findRecipients, runUpdateSweep } from "../lib/update-emails";
 import { X_PRICES } from "../lib/pricing";
 import { scramVerifier, setPasswordStatement } from "../lib/scram";
 import { provisionWorkspace } from "../lib/signup";
@@ -411,6 +413,40 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
 
       expect((await call("/api/v1/accounts", "ps_live_not_a_real_key_000000000000000000000000")).status).toBe(401);
       expect((await call("/api/v1/accounts")).status).toBe(401);
+    });
+  });
+
+  describe("what's-new emails (backend/lib/update-emails.ts)", () => {
+    // It goes out a minute from now, to everyone signed up before then (the two people above).
+    const update = { id: `test-${suffix}`.slice(0, 40), sendAt: new Date(Date.now() + 60_000).toISOString(), subject: "New", preheader: "New", headline: "New", intro: "New:", items: [{ title: "A thing", line: "It works." }] };
+    const mine = (rows: Array<{ user_id: string }>) => rows.filter((row) => [people.ada.id, people.ben.id].includes(row.user_id)).map((row) => row.user_id).sort();
+    afterAll(async () => {
+      await sql(`DELETE FROM public.email_updates WHERE update_id = $1`, [update.id]);
+      await sql(`DELETE FROM public.email_preferences WHERE user_id = ANY($1::uuid[])`, [[people.ada.id, people.ben.id]]);
+    });
+
+    it("go to each owner once, never to someone who unsubscribed or signed up after it went out", async () => {
+      expect(mine(await findRecipients(sql, update, 1000))).toEqual([people.ada.id, people.ben.id].sort());
+      // Signed up after the send time: not theirs to get.
+      expect(mine(await findRecipients(sql, { ...update, sendAt: "2020-01-01T00:00:00Z" }, 1000))).toEqual([]);
+
+      await optOut(sql, people.ben.id);
+      expect(mine(await findRecipients(sql, update, 1000))).toEqual([people.ada.id]);
+
+      const sent: string[] = [];
+      const deps = { sql, send: async (email: { to: string }) => (sent.push(email.to), "re_test"), appUrl: "https://www.postsocial.test", secret: "secret", updates: [update], now: () => Date.now() + 120_000 };
+      // Other people in this database may be due too; ours is among them, once.
+      await runUpdateSweep(deps);
+      expect(sent.filter((to) => to === `pg-ada-${suffix}@postsocial.test`)).toHaveLength(1);
+      expect(sent).not.toContain(`pg-ben-${suffix}@postsocial.test`);
+      const kept = await sql<{ user_id: string; resend_id: string; workspace_id: string }>(`SELECT user_id, resend_id, workspace_id FROM public.email_updates WHERE update_id = $1 AND user_id = $2`, [update.id, people.ada.id]);
+      expect(kept).toEqual([{ user_id: people.ada.id, resend_id: "re_test", workspace_id: people.ada.workspaceId }]);
+
+      sent.length = 0;
+      await runUpdateSweep(deps);
+      expect(sent).toEqual([]);
+      // The table takes only ids shaped like ours.
+      await expect(sql(`INSERT INTO public.email_updates (user_id, update_id) VALUES ($1, 'Not An Id')`, [people.ada.id])).rejects.toThrow();
     });
   });
 
