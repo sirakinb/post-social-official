@@ -29,7 +29,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     at: "2026-11-26T20:00:00-05:00",
     kind: "Improved",
     title: "Post Social moved to new servers",
-    body: "Post Social now runs on new servers, with its own sign-in. Because of the move, everyone was asked to sign in again once, and Bluesky accounts need one reconnect from Accounts. Your posts, schedule and other connected accounts carried over as they were.",
+    body: "Post Social now runs on new servers, with its own sign-in. If you have a Bluesky account connected, you may need to reconnect it from Accounts. Your posts, schedule and other connected accounts carried over as they were.",
   },
   {
     at: "2026-11-23T19:00:00-05:00",
