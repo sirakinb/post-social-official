@@ -20,8 +20,17 @@ describe("which accounts a reconnect would upgrade", () => {
     expect(reconnectGains({ platform: "tiktok", health: "connected", scopes: ["user.info.basic", "video.list"], lastConnectedAt: before })).toBeNull();
   });
 
+  it("YouTube accounts that haven't granted reading their channel's stats", () => {
+    const readonly = "https://www.googleapis.com/auth/youtube.readonly";
+    const upload = "https://www.googleapis.com/auth/youtube.upload";
+    expect(reconnectGains({ platform: "youtube", health: "connected", scopes: [upload], lastConnectedAt: after })).toEqual(["official stats"]);
+    expect(reconnectGains({ platform: "youtube", health: "connected", scopes: null, lastConnectedAt: after })).toEqual(["official stats"]);
+    expect(reconnectGains({ platform: "youtube", health: "connected", scopes: [upload, readonly], lastConnectedAt: before })).toBeNull();
+    expect(reconnectGains({ platform: "youtube", health: "disconnected", scopes: [upload], lastConnectedAt: before })).toBeNull();
+  });
+
   it("never disconnected accounts or platforms with nothing new", () => {
     expect(reconnectGains({ platform: "instagram", health: "disconnected", scopes: null, lastConnectedAt: before })).toBeNull();
-    for (const platform of ["x", "bluesky", "youtube", "linkedin"]) expect(reconnectGains({ platform, health: "connected", scopes: null, lastConnectedAt: before })).toBeNull();
+    for (const platform of ["x", "bluesky", "linkedin"]) expect(reconnectGains({ platform, health: "connected", scopes: null, lastConnectedAt: before })).toBeNull();
   });
 });

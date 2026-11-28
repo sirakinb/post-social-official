@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  GOOGLE_CALLBACK,
+  googleErrorMessage,
   isPublicBetaPath,
   isSignedOutOnlyPath,
   passwordProblem,
@@ -47,6 +49,22 @@ describe("isPublicBetaPath", () => {
     expect(isPublicBetaPath("/beta/reset-password")).toBe(true);
     expect(isPublicBetaPath("/beta")).toBe(false);
     expect(isPublicBetaPath("/beta/login-help")).toBe(false);
+  });
+});
+
+describe("Google sign-in's page and messages", () => {
+  it("lets signed-out people reach the page Google returns to, which is never a place to land after", () => {
+    expect(GOOGLE_CALLBACK).toBe("/beta/auth/google");
+    expect(isPublicBetaPath(GOOGLE_CALLBACK)).toBe(true);
+    expect(safeNextPath(GOOGLE_CALLBACK)).toBe("/beta");
+  });
+
+  it("says why a Google sign-in came back, and shows nothing for anything else", () => {
+    expect(googleErrorMessage("google")).toMatch(/didn't finish/);
+    expect(googleErrorMessage("google-wait")).toMatch(/Too many attempts/);
+    expect(googleErrorMessage("google-unlinked")).toMatch(/email and password instead/);
+    expect(googleErrorMessage("google-no-account")).toMatch(/invite-only/);
+    for (const other of [undefined, null, "", "toString", "__proto__", "<script>"]) expect(googleErrorMessage(other)).toBeUndefined();
   });
 });
 

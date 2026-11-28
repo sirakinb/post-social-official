@@ -11,11 +11,11 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers([...jar.headers]),
 }));
 
-import { ownCurrentUser, ownSession, resetPassword, sendResetCode, sendVerificationCode, signInWithPassword, signOut, signUp, verifyEmail } from "./ours";
+import { finishGoogle, ownCurrentUser, ownSession, resetPassword, sendResetCode, sendVerificationCode, signInWithPassword, signOut, signUp, startGoogle, verifyEmail } from "./ours";
 
 type Call = { url: string; method: string; headers: Record<string, string>; body: Record<string, unknown> | null };
 const calls: Call[] = [];
-let answers: Array<{ status: number; body?: unknown; token?: string } | "down"> = [];
+let answers: Array<{ status: number; body?: unknown; token?: string; location?: string } | "down"> = [];
 
 beforeEach(() => {
   calls.length = 0;
@@ -30,7 +30,8 @@ beforeEach(() => {
     calls.push({ url, method: String(init.method), headers: Object.fromEntries(Object.entries(init.headers as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v])), body: init.body ? JSON.parse(String(init.body)) : null });
     const next = answers.shift() ?? { status: 200, body: {} };
     if (next === "down") throw new Error("connect ECONNREFUSED");
-    return new Response(next.body === undefined ? null : JSON.stringify(next.body), { status: next.status, headers: next.token ? { "set-auth-token": next.token } : {} });
+    if (init.redirect !== "manual") throw new Error("Sign-in calls must not follow redirects.");
+    return new Response(next.body === undefined ? null : JSON.stringify(next.body), { status: next.status, headers: { ...(next.token ? { "set-auth-token": next.token } : {}), ...(next.location ? { location: next.location } : {}) } });
   });
 });
 afterEach(() => {
@@ -109,6 +110,49 @@ describe("the website's side of our own sign-in", () => {
     expect(await ownSession()).toEqual({ state: "unknown" });
     // A wrong secret or address answers "not found": that isn't the person's session ending.
     expect(await ownSession()).toEqual({ state: "unknown" });
+  });
+
+  it("starts Google through the API, and only ever sends the person to Google", async () => {
+    const google = "https://accounts.google.com/o/oauth2/v2/auth?client_id=x&state=trip-1&redirect_uri=https%3A%2F%2Fwww.postsocial.xyz%2Fbeta%2Fauth%2Fgoogle";
+    answers = [{ status: 200, body: { url: google, redirect: false } }];
+    expect(await startGoogle("https://www.postsocial.xyz", true)).toEqual({ url: google, state: "trip-1" });
+    expect(calls[0]).toMatchObject({
+      url: "https://api.postsocial.test/auth/sign-in/social",
+      method: "POST",
+      body: { provider: "google", callbackURL: "https://www.postsocial.xyz/beta", errorCallbackURL: "https://www.postsocial.xyz/beta/login", requestSignUp: true, disableRedirect: true },
+    });
+    expect(calls[0].headers["x-ps-proxy-secret"]).toBe("website-secret");
+
+    answers = [
+      { status: 200, body: { url: "https://evil.example/o/oauth2/v2/auth?state=trip-1" } },
+      { status: 200, body: { url: "https://accounts.google.com/o/oauth2/v2/auth" } },
+      { status: 200, body: { url: "not a url" } },
+      { status: 404, body: {} },
+      "down",
+    ];
+    for (let i = 0; i < 5; i++) expect(await startGoogle("https://www.postsocial.xyz", false)).toBeNull();
+    // Nothing is remembered on this browser by starting.
+    expect(jar.cookies.size).toBe(0);
+  });
+
+  it("finishes Google by reading the API's redirect, never following it", async () => {
+    answers = [{ status: 302, token: "signed.google", location: "https://www.postsocial.xyz/beta" }];
+    expect(await finishGoogle("one-time", "trip-1")).toEqual({ token: "signed.google" });
+    expect(calls[0]).toMatchObject({ url: "https://api.postsocial.test/auth/callback/google?code=one-time&state=trip-1", method: "GET", body: null });
+
+    answers = [
+      { status: 302, location: "https://www.postsocial.xyz/beta/login?error=account_not_linked" },
+      { status: 302, location: "https://www.postsocial.xyz/beta/login?error=signup_disabled" },
+      { status: 404, body: {} },
+      "down",
+      // A token with no redirect isn't the round trip finishing.
+      { status: 200, token: "odd" },
+    ];
+    expect(await finishGoogle("c", "s")).toEqual({ failure: "account_not_linked" });
+    expect(await finishGoogle("c", "s")).toEqual({ failure: "signup_disabled" });
+    for (let i = 0; i < 3; i++) expect(await finishGoogle("c", "s")).toEqual({ failure: "unknown" });
+    // The route sets the session cookie itself, on its own answer.
+    expect(jar.cookies.size).toBe(0);
   });
 
   it("signs out on the API and forgets the cookie, even if the API doesn't answer", async () => {

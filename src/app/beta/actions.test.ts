@@ -12,14 +12,17 @@ const own = vi.hoisted(() => ({
   sendResetCode: vi.fn(),
   resetPassword: vi.fn(),
   signOut: vi.fn(),
+  startGoogle: vi.fn(),
 }));
 const limits = vi.hoisted(() => ({ checkAuthLimit: vi.fn(), recordAuthFailure: vi.fn() }));
 const insforge = vi.hoisted(() => ({ used: vi.fn() }));
+// What the visitor's browser sent, and the cookies the action sets on it.
+const browser = vi.hoisted(() => ({ headers: new Map<string, string>(), setCookie: vi.fn() }));
 vi.mock("@/lib/sign-in/ours", () => own);
 vi.mock("@/lib/security/limits", () => limits);
 vi.mock("@/lib/insforge/server", () => ({ insforgeAuthActions: async () => insforge.used() }));
 vi.mock("@insforge/sdk/ssr", () => ({ createServerClient: () => insforge.used() }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ set: vi.fn() }), headers: async () => new Headers() }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ set: browser.setCookie }), headers: async () => new Headers([...browser.headers]) }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`REDIRECT ${to}`);
@@ -38,6 +41,7 @@ beforeEach(() => {
   vi.stubEnv("SIGN_IN_URL", "https://api.postsocial.test/auth");
   vi.stubEnv("PUBLIC_SIGNUP", "on");
   limits.checkAuthLimit.mockResolvedValue({ blocked: null, send: true });
+  browser.headers.clear();
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -142,8 +146,54 @@ describe("signing out and Google with our own sign-in", () => {
     expect(insforge.used).not.toHaveBeenCalled();
   });
 
-  it("has no Google sign-in", async () => {
+  const GOOGLE = "https://accounts.google.com/o/oauth2/v2/auth?client_id=x&state=trip-1";
+  const onOurSite = () => {
+    browser.headers.set("x-forwarded-host", "www.postsocial.xyz");
+    browser.headers.set("x-forwarded-proto", "https");
+  };
+
+  it("sends the person to Google, remembering the trip on this browser only", async () => {
+    onOurSite();
+    own.startGoogle.mockResolvedValue({ url: GOOGLE, state: "trip-1" });
+    await expect(startGoogleSignIn(form({ next: "/beta/calendar" }))).rejects.toThrow(`REDIRECT ${GOOGLE}`);
+    expect(limits.checkAuthLimit).toHaveBeenCalledWith("signin", "");
+    // New accounts are allowed because sign-up is open.
+    expect(own.startGoogle).toHaveBeenCalledWith("https://www.postsocial.xyz", true);
+    expect(browser.setCookie).toHaveBeenCalledTimes(1);
+    const [name, value, options] = browser.setCookie.mock.calls[0];
+    expect(name).toBe("ps_google_state");
+    expect(JSON.parse(value)).toEqual({ state: "trip-1", next: "/beta/calendar" });
+    expect(options).toEqual({ httpOnly: true, secure: true, sameSite: "lax", path: "/beta/auth/google", maxAge: 600 });
+    expect(insforge.used).not.toHaveBeenCalled();
+  });
+
+  it("signs existing people in but makes no new account while invite-only, and never lands off-site", async () => {
+    onOurSite();
+    vi.stubEnv("PUBLIC_SIGNUP", "");
+    own.startGoogle.mockResolvedValue({ url: GOOGLE, state: "trip-1" });
+    await expect(startGoogleSignIn(form({ next: "https://evil.example/" }))).rejects.toThrow(`REDIRECT ${GOOGLE}`);
+    expect(own.startGoogle).toHaveBeenCalledWith("https://www.postsocial.xyz", false);
+    expect(JSON.parse(browser.setCookie.mock.calls[0][1]).next).toBe("/beta");
+  });
+
+  it("stops at the attempt limit before asking the API for anything", async () => {
+    onOurSite();
+    limits.checkAuthLimit.mockResolvedValue({ blocked: "Too many attempts. Try again in 5 minutes.", send: true });
+    await expect(startGoogleSignIn(form({}))).rejects.toThrow("REDIRECT /beta/login?error=google-wait");
+    expect(own.startGoogle).not.toHaveBeenCalled();
+    expect(browser.setCookie).not.toHaveBeenCalled();
+  });
+
+  it("goes back to sign-in when the API can't start it, or Google is switched off", async () => {
+    onOurSite();
+    own.startGoogle.mockResolvedValue(null);
+    await expect(startGoogleSignIn(form({}))).rejects.toThrow("REDIRECT /beta/login?error=google");
+    expect(browser.setCookie).not.toHaveBeenCalled();
+
+    vi.stubEnv("GOOGLE_SIGN_IN", "off");
+    own.startGoogle.mockClear();
     await expect(startGoogleSignIn(form({}))).rejects.toThrow("REDIRECT /beta/login");
+    expect(own.startGoogle).not.toHaveBeenCalled();
     expect(insforge.used).not.toHaveBeenCalled();
   });
 });

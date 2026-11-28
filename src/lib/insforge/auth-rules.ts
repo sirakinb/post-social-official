@@ -9,10 +9,14 @@ export const BETA_SIGNUP = "/beta/signup";
 // allowed_redirect_urls for every site address).
 export const OAUTH_CALLBACK = "/beta/auth/callback";
 export const OAUTH_VERIFIER_COOKIE = "ps_oauth_verifier";
+// Where Google sends people back with our own sign-in (backend/lib/auth GOOGLE_SIGN_IN_PATH;
+// a redirect URI on the Google client), and the cookie that ties the trip to this browser.
+export const GOOGLE_CALLBACK = "/beta/auth/google";
+export const GOOGLE_STATE_COOKIE = "ps_google_state";
 
 // Pages under /beta that signed-out visitors may open.
 // "/beta/auth/ended" clears the cookie of a session that is over (src/lib/sign-in/rules.ts).
-export const PUBLIC_BETA_PATHS = [BETA_LOGIN, BETA_SIGNUP, OAUTH_CALLBACK, "/beta/reset-password", "/beta/auth/ended"] as const;
+export const PUBLIC_BETA_PATHS = [BETA_LOGIN, BETA_SIGNUP, OAUTH_CALLBACK, GOOGLE_CALLBACK, "/beta/reset-password", "/beta/auth/ended"] as const;
 
 // Sign-in and sign-up pages are for signed-out visitors only; signed-in people go to the app.
 export const SIGNED_OUT_ONLY_PATHS = [BETA_LOGIN, BETA_SIGNUP] as const;
@@ -23,9 +27,21 @@ export function signupOpen(env: Record<string, string | undefined> = process.env
   return env.PUBLIC_SIGNUP === "on";
 }
 
-// "Continue with Google" is hidden until Post Social has its own Google sign-in app (today
-// Google's screen would name InsForge). Flip to true once it's set up in InsForge.
-export const GOOGLE_SIGNIN = false;
+// "Continue with Google" is offered with our own sign-in only (src/lib/sign-in/rules.ts,
+// googleSignInOn): on InsForge, Google's screen would name InsForge.
+
+// Why a Google sign-in came back to the sign-in page (?error=), in plain words. The person
+// has just proved the Google email is theirs, so saying what we found about it reveals
+// nothing to anyone else.
+export const GOOGLE_ERRORS = {
+  google: "Signing in with Google didn't finish. Try again.",
+  "google-wait": "Too many attempts. Wait a few minutes, then try again.",
+  "google-unlinked": "We couldn't sign you in with Google for that email. Sign in with your email and password instead.",
+  "google-no-account": "No Post Social account uses that Google email. Post Social is invite-only for now.",
+} as const;
+export function googleErrorMessage(error: string | null | undefined): string | undefined {
+  return error && Object.hasOwn(GOOGLE_ERRORS, error) ? GOOGLE_ERRORS[error as keyof typeof GOOGLE_ERRORS] : undefined;
+}
 
 // Longest ?next= destination accepted; anything longer goes to the home page.
 export const NEXT_MAX_LENGTH = 2048;
