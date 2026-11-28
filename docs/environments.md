@@ -346,6 +346,12 @@ is `on`).
   Aki like every email.
 - **Old ones never go out:** an email only sends in the week after its `sendAt`. Never
   reuse or change the `id` of one that has been sent.
+- **Pacing.** Resend allows 10 requests a second for the whole team, on every plan, and
+  sign-in codes share it. The worker's sender (`resendSender` in `backend/lib/nudges.ts`)
+  sends one email at a time, four a second, and tries again when Resend says it is going too
+  fast. When an email isn't sent, the worker's log says why ("email not sent", with the
+  status and Resend's name for it, such as `rate_limit_exceeded` or `daily_quota_exceeded`),
+  never the address. The free Resend plan stops at 100 emails a day, sign-in codes included.
 
 ## Accounts
 

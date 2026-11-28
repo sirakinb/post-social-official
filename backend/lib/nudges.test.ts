@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Sql } from "./access";
-import { CALL_URL, NUDGE_COPY_TO, NUDGE_FROM, NUDGE_REPLY_TO, composeEmail, findDue, linkToken, resendSender, runNudgeSweep, unsubscribeUrl, validLinkToken, type Due } from "./nudges";
+import { CALL_URL, NUDGE_COPY_TO, NUDGE_FROM, NUDGE_REPLY_TO, SEND_GAP_MS, SEND_RETRIES, composeEmail, findDue, linkToken, resendSender, runNudgeSweep, unsubscribeUrl, validLinkToken, type Due } from "./nudges";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const due = (kind: Due["kind"], extra: Partial<Due> = {}): Due => ({ user_id: USER, email: "nia@example.com", name: "Nia Test", workspace_id: "w1", kind, ...extra });
@@ -209,5 +209,77 @@ describe("resendSender", () => {
   it("gives back null when Resend refuses the email", async () => {
     const fetchImpl = (async () => new Response('{"message":"no"}', { status: 422 })) as typeof fetch;
     expect(await resendSender("key", fetchImpl)(composeEmail(due("no_ai"), "https://x", "https://x/u"))).toBeNull();
+  });
+
+  // A clock that only moves when the sender waits, so pacing is tested without waiting.
+  function clock() {
+    let t = 1_000_000;
+    const waits: number[] = [];
+    return { waits, now: () => t, sleep: async (ms: number) => void (waits.push(ms), (t += ms)), advance: (ms: number) => void (t += ms) };
+  }
+  const mail = () => composeEmail(due("no_ai"), "https://x", "https://x/u");
+  const refusal = (status: number, name: string, headers: Record<string, string> = {}) => new Response(JSON.stringify({ statusCode: status, name, message: `about nia@example.com: ${name}` }), { status, headers });
+
+  it("spaces sends out, however many are asked for at once, so Resend's limit is never used up", async () => {
+    const time = clock();
+    const startedAt: number[] = [];
+    const fetchImpl = (async () => (startedAt.push(time.now()), new Response('{"id":"re"}', { status: 200 }))) as typeof fetch;
+    const send = resendSender("key", fetchImpl, time);
+    expect(await Promise.all(Array.from({ length: 11 }, () => send(mail())))).toEqual(Array(11).fill("re"));
+    // The first goes at once; each one after waits out the gap.
+    expect(startedAt.map((at) => at - startedAt[0])).toEqual(Array.from({ length: 11 }, (_, i) => i * SEND_GAP_MS));
+    expect(1000 / SEND_GAP_MS).toBeLessThanOrEqual(5);
+    // After a quiet spell the next one doesn't wait.
+    time.advance(60_000);
+    const waited = time.waits.length;
+    await send(mail());
+    expect(time.waits.length).toBe(waited);
+  });
+
+  it("waits and tries again when Resend says it's going too fast", async () => {
+    const time = clock();
+    const logged: unknown[] = [];
+    const answers = [refusal(429, "rate_limit_exceeded", { "retry-after": "2" }), refusal(429, "rate_limit_exceeded"), new Response('{"id":"re_later"}', { status: 200 })];
+    const send = resendSender("key", (async () => answers.shift()!) as typeof fetch, { ...time, log: (...entry) => void logged.push(entry) });
+    expect(await send(mail())).toBe("re_later");
+    // As long as Resend asked, then a second when it didn't say.
+    expect(time.waits.filter((ms) => ms >= 1000)).toEqual([2000, 1000]);
+    expect(logged).toEqual([]);
+  });
+
+  it("gives up after a few tries, and says why without naming anyone", async () => {
+    const time = clock();
+    const logged: Array<[string, Record<string, unknown>]> = [];
+    let calls = 0;
+    const send = resendSender("key", (async () => (calls++, refusal(429, "rate_limit_exceeded", { "retry-after": "600" }))) as typeof fetch, { ...time, log: (message, details) => void logged.push([message, details ?? {}]) });
+    expect(await send(mail())).toBeNull();
+    expect(calls).toBe(1 + SEND_RETRIES);
+    // Never longer than five seconds, whatever was asked.
+    expect(Math.max(...time.waits)).toBe(5000);
+    expect(logged).toEqual([["email not sent", { type: "nudge", kind: "no_ai", status: 429, reason: "rate_limit_exceeded" }]]);
+    expect(JSON.stringify(logged)).not.toContain("nia@example.com");
+  });
+
+  it("doesn't retry a used-up allowance or a refused email, and logs which it was", async () => {
+    for (const [status, name] of [[429, "daily_quota_exceeded"], [429, "monthly_quota_exceeded"], [422, "validation_error"], [403, "invalid_api_key"]] as const) {
+      const time = clock();
+      const logged: Array<[string, Record<string, unknown>]> = [];
+      let calls = 0;
+      const send = resendSender("key", (async () => (calls++, refusal(status, name))) as typeof fetch, { ...time, log: (message, details) => void logged.push([message, details ?? {}]) });
+      expect(await send({ ...mail(), kind: "2026-11-28", type: "update" })).toBeNull();
+      expect([name, calls]).toEqual([name, 1]);
+      expect(logged).toEqual([["email not sent", { type: "update", kind: "2026-11-28", status, reason: name }]]);
+    }
+  });
+
+  it("says so when Resend can't be reached or answers with something unreadable", async () => {
+    const logged: Array<Record<string, unknown>> = [];
+    const log = (_message: string, details?: Record<string, unknown>) => void logged.push(details ?? {});
+    expect(await resendSender("key", (async () => { throw new Error("connect ETIMEDOUT nia@example.com"); }) as typeof fetch, { ...clock(), log })(mail())).toBeNull();
+    expect(await resendSender("key", (async () => new Response("<html>bad gateway</html>", { status: 502 })) as typeof fetch, { ...clock(), log })(mail())).toBeNull();
+    // A name that isn't a plain word is never copied into the log.
+    expect(await resendSender("key", (async () => new Response(JSON.stringify({ name: "nia@example.com is blocked" }), { status: 400 })) as typeof fetch, { ...clock(), log })(mail())).toBeNull();
+    expect(logged.map((entry) => [entry.status, entry.reason])).toEqual([[0, "unreachable"], [502, "unknown"], [400, "unknown"]]);
+    expect(JSON.stringify(logged)).not.toContain("nia@example.com");
   });
 });
