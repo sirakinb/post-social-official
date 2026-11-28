@@ -14,6 +14,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-11-28T13:22:00-05:00",
+    kind: "New",
+    title: "Continue with Google",
+    body: "You can now sign in to Post Social, or start an account, with Google. Choose Continue with Google on the sign-in or sign-up page. We ask Google for your name and email only. If you already have an account with that email, Google signs you in to the same one, and your password keeps working.",
+  },
+  {
+    at: "2026-11-28T11:30:00-05:00",
+    kind: "New",
+    title: "Official YouTube stats",
+    body: "Views, likes and comments on your YouTube videos now come straight from YouTube. Channels connected before today need to sign in once more: Accounts lists them under Turn on the Inbox and official stats, each with a Reconnect button. Until then they keep their public numbers, and posting keeps working either way.",
+  },
+  {
     at: "2026-11-23T19:00:00-05:00",
     kind: "Improved",
     title: "Automations work on any post",
