@@ -55,11 +55,11 @@ Do these in order. Each step says who does it.
   Pages, Threads, YouTube, LinkedIn, Bluesky, X.
 - **Launched 2026-10-21 ~00:51 UTC**: open sign-up and live Stripe billing. The
   waitlist is gone. The "Beta" label stays on purpose for now (Aki's call).
-- Sign-up is **email only**. Email verification is ON in prod (6-digit code
-  step on sign-in and sign-up, PR 71). The Google button is hidden
-  (`GOOGLE_SIGNIN = false` in `src/lib/insforge/auth-rules.ts`) until Post
-  Social has its own Google OAuth app; Aki wants the consent screen to say
-  "Post Social", not InsForge.
+- Sign-up is by email (6-digit code step on sign-in and sign-up, PR 71) or
+  **Continue with Google**, which comes with our own sign-in on AWS and uses
+  Post Social's verified Google app, so Google's screen says "Post Social"
+  (`docs/environments.md`, "Continue with Google"). `GOOGLE_SIGN_IN=off` in an
+  environment's web settings hides the button.
 - Sign-in rate limit: 5 tries per email+network per 60 seconds
   (`backend/lib/rate-limit.ts`), live in prod.
 - Aki's own test sign-up account (sirakinb@gmail.com, "Aki's workspace") is a
@@ -87,7 +87,7 @@ Do these in order. Each step says who does it.
 | Analytics | PostHog project "Post Social" (id 642504) | Masking on. |
 | Public stats | ScrapeCreators (prepaid credits) | Used until each platform approves official stats. |
 | Tracker | Aligno (alignopm.com), Aki's own PM tool | Aki sometimes says "a lino". |
-| Old backend | Convex deployment `vibrant-donkey-218` | Runs only a tiny forwarder for TikTok sign-in and Meta callbacks. Do NOT pause it until Aki registers the InsForge TikTok callback in TikTok's portal. |
+| Old backend | Convex deployment `vibrant-donkey-218` | Runs only a tiny forwarder. TikTok sign-in no longer uses it (our own domain since 2026-11-20). Meta's data-deletion and deauthorize addresses still name it (`infra/README.md`): move those before pausing it. |
 
 **Warning:** `aid258ua.us-west.insforge.app` is **Aligno's** backend with real
 client data. It is not Post Social. Never touch it for Post Social work.
@@ -282,8 +282,9 @@ More gotchas:
   (direct / inbox first), also via the `set_tiktok_delivery` tool. The AI picks
   privacy. Video covers must be a video frame (API limit); a carousel's cover is
   its first photo. TikTok's 19-digit post IDs must stay strings end to end (PR
-  65 fixed a precision bug). Prod TikTok sign-in still goes through the Convex
-  forwarder.
+  65 fixed a precision bug). TikTok sign-in returns to our own domain
+  (`www.postsocial.xyz/oauth/tiktok/callback`, approved 2026-11-20); `video.list`
+  (official stats) is approved and on in prod.
 - **X**: one app for dev and prod. It must sit in the "Post Social" (Pay Per
   Use) project in console.x.com or profile reads fail. Our cost is about $0.015
   a post, $0.20 with a link. Auto top-up and a spending limit are set. Aki's
@@ -295,20 +296,23 @@ More gotchas:
 - **Bluesky**: no developer app; users sign in on Bluesky's page. Needs
   `BLUESKY_CLIENT_JWK` per environment. Enabled, but no prod account connected
   yet.
-- **Instagram / Facebook / Threads**: official stats code is built but
-  dev-only until Meta approves. Facebook Reels, LinkedIn, and Bluesky are MP4
+- **Instagram / Facebook / Threads**: Meta approved the Inbox and insights
+  permissions (the Facebook and Threads app on 2026-11-20; the Instagram app
+  confirmed done by Aki on 2026-11-28). Official stats and the Inbox are on in
+  prod. Facebook Reels, LinkedIn, and Bluesky are MP4
   only (iPhone MOV is converted automatically). Any photo is fitted for
   Instagram with a blurred backdrop.
-- **YouTube**: will be submitted to Google later, bundled with comment
-  permissions.
+- **YouTube**: Google verified `youtube.upload` and `youtube.readonly`
+  (official stats), on in prod since 2026-11-28; older accounts reconnect once.
+  Replying to comments would need `youtube.force-ssl`, a separate Google review
+  that waits until YouTube comments exist in the Inbox.
 
 ### Analytics
 
-- Live since 2026-10-17 using public numbers from ScrapeCreators for all
-  platforms. Official API stats are built but dev-only pending approvals
-  (`tasks/analytics-permissions.md`).
-- Approval order: Meta first (code ready, only app review missing), then TikTok,
-  then YouTube with comments. LinkedIn, X, Bluesky have nothing to apply for.
+- Official stats (each platform's own API) are on in prod for Instagram,
+  Facebook, Threads, TikTok, YouTube, X and Bluesky (`ANALYTICS_PLATFORMS` in
+  the prod API and worker settings). Public numbers from ScrapeCreators fill in
+  for accounts that haven't reconnected yet and for LinkedIn.
 - Never show "—" gaps or invent numbers: show only the metrics a platform
   reports.
 - The worker runs its own daily stats check (test-reads each platform, flags
@@ -512,20 +516,21 @@ The full project memory from the old account is in `docs/claude-memory/`
 
 ## Open items at handoff (2026-10-21)
 
-- Google sign-in: Aki creates Post Social's own Google OAuth app (Google Cloud
-  console: branding "Post Social", External, web client with InsForge's
-  callback URL), pastes client id + secret into InsForge Auth → Google (prod),
-  then flip `GOOGLE_SIGNIN` to true and deploy. Aligno card 096ccb99.
+- Google sign-in: built on our own sign-in (2026-11-28), with the existing
+  "Post Social Web" Google client and its redirect addresses for
+  `/beta/auth/google` on www and dev. Aligno card 096ccb99.
 - Drop the "Beta" label and announce launch: Aki decides when. Aligno card
   41b38c4a (P3).
 - Close the old Aligno card about InsForge needing to fix sign-in limits (done).
 - Emmanuel will get the one-time email code step at his next sign-in.
 - Mobile features (PR 64) not yet tried on a real phone: home-screen add,
   iPhone video upload, posting to TikTok + YouTube, the iPhone Shortcut.
-- Convex shutdown: waits on Aki registering the InsForge TikTok callback in
-  TikTok's developer portal (`docs/environments.md`).
-- Platform approvals: submit the 3 Meta insights reviews and TikTok
-  video.list; YouTube later with comments.
+- Convex shutdown: TikTok no longer needs it (2026-11-20). What is left is
+  moving Meta's data-deletion and deauthorize addresses off it
+  (`infra/README.md`).
+- Platform approvals: Meta, TikTok `video.list` and Google `youtube.readonly`
+  are approved and on in prod (2026-11-28). Still out: LinkedIn's Standard tier
+  (submitted 2026-11-16). Not asked for yet: YouTube comments.
 - Next build: Instagram comment → auto-DM ("our ManyChat"), in dev.
 - Coming next per Aki: customer service setup. Later: staging branch, a
   "copy the setup prompt" agent onboarding, an 80% X-cap email warning, more
