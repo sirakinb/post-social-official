@@ -61,6 +61,7 @@ describe("Google sign-in's page and messages", () => {
 
   it("says why a Google sign-in came back, and shows nothing for anything else", () => {
     expect(googleErrorMessage("google")).toMatch(/didn't finish/);
+    expect(googleErrorMessage("google-wait")).toMatch(/Too many attempts/);
     expect(googleErrorMessage("google-unlinked")).toMatch(/email and password instead/);
     expect(googleErrorMessage("google-no-account")).toMatch(/invite-only/);
     for (const other of [undefined, null, "", "toString", "__proto__", "<script>"]) expect(googleErrorMessage(other)).toBeUndefined();

@@ -162,6 +162,10 @@ export async function startGoogleSignIn(formData: FormData) {
 
   if (ownSignInUrl()) {
     if (!googleSignInOn() || !host) redirect(BETA_LOGIN);
+    // Each start is remembered on the API for ten minutes, so starts are limited per
+    // network like any other sign-in try (no email is known yet).
+    const limit = await checkAuthLimit("signin", "");
+    if (limit.blocked) redirect(`${BETA_LOGIN}?error=google-wait`);
     const started = await own.startGoogle(`${proto}://${host}`, signupOpen());
     if (!started) redirect(`${BETA_LOGIN}?error=google`);
     (await cookies()).set(GOOGLE_STATE_COOKIE, JSON.stringify({ state: started.state, next } satisfies GoogleTrip), {

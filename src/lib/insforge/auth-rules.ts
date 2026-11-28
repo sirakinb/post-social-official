@@ -35,6 +35,7 @@ export function signupOpen(env: Record<string, string | undefined> = process.env
 // nothing to anyone else.
 export const GOOGLE_ERRORS = {
   google: "Signing in with Google didn't finish. Try again.",
+  "google-wait": "Too many attempts. Wait a few minutes, then try again.",
   "google-unlinked": "We couldn't sign you in with Google for that email. Sign in with your email and password instead.",
   "google-no-account": "No Post Social account uses that Google email. Post Social is invite-only for now.",
 } as const;

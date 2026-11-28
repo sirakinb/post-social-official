@@ -281,6 +281,10 @@ describe.skipIf(!enabled)("our own sign-in on plain Postgres", () => {
     expect(url.searchParams.get("scope")!.split(" ").sort()).toEqual(["email", "openid", "profile"]);
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(url.searchParams.get("prompt")).toBe("select_account");
+    // Never what the person granted this Google app elsewhere (connecting YouTube), and no
+    // lasting access to their Google account.
+    expect(url.searchParams.get("include_granted_scopes")).toBeNull();
+    expect(url.searchParams.get("access_type")).toBeNull();
 
     const back = await googleReturns(state, { sub: `g-new-${suffix}`, email, name: "Grace Google" });
     expect(back.status).toBe(302);
@@ -313,6 +317,12 @@ describe.skipIf(!enabled)("our own sign-in on plain Postgres", () => {
     expect(joined.location).toBe(`${SITE}/beta`);
     expect((await auth.userForToken(joined.token))?.id).toBe(mine!.id);
     expect((await call("POST", "/sign-in/email", { email, password })).status).toBe(200);
+    // The joined Google record holds none of Google's tokens either, now or after another sign-in.
+    const kept = () => ownerPool.query(`SELECT a.account_id, a.access_token, a.refresh_token, a.id_token, a.scope FROM auth.accounts a WHERE a.user_id = $1 AND a.provider_id = 'google'`, [mine!.id]);
+    const nothingKept = [{ account_id: `g-join-${suffix}`, access_token: null, refresh_token: null, id_token: null, scope: null }];
+    expect((await kept()).rows).toEqual(nothingKept);
+    expect((await googleReturns((await startGoogle({ requestSignUp: false })).state, { sub: `g-join-${suffix}`, email })).token).toBeTruthy();
+    expect((await kept()).rows).toEqual(nothingKept);
 
     // Signed up but never confirmed: someone may have typed another person's email, so
     // Google is not joined to it.

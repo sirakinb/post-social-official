@@ -190,8 +190,10 @@ export function createAuth(settings: AuthSettings) {
             clientId: settings.google.clientId,
             clientSecret: settings.google.clientSecret,
             redirectURI: settings.google.redirectUri,
-            // Name, email and photo only (Google's default openid, email, profile).
+            // Name, email and photo only (Google's default openid, email, profile), and
+            // never what the person granted this same Google app elsewhere (YouTube).
             disableDefaultScope: false,
+            includeGrantedScopes: false,
             // A new account only when the website asks (sign-up is open there).
             disableImplicitSignUp: true,
             prompt: "select_account",
