@@ -189,7 +189,7 @@ const webAppUrl = (process.env.EMAIL_APP_URL || process.env.WEB_APP_HOME || "").
 const nudgesOn = process.env.NUDGE_EMAILS === "on" && Boolean(process.env.RESEND_API_KEY && nudgeSecret && webAppUrl);
 log("nudge emails", { on: nudgesOn });
 if (nudgesOn) {
-  const send = resendSender(process.env.RESEND_API_KEY!);
+  const send = resendSender(process.env.RESEND_API_KEY!, fetch, { log });
   setTimeout(() => void every(60 * 60 * 1000, "nudge emails", () => runNudgeSweep({ sql, send, appUrl: webAppUrl, secret: nudgeSecret, log })), 5 * 60 * 1000).unref();
   // What's-new emails (backend/lib/update-emails.ts): each goes out in the week after its
   // send time, once per person.
