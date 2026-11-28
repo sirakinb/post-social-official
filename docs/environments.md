@@ -281,6 +281,18 @@ on by the `AUTH_SECRET` it is given there:
 - The routes live under `/auth` and answer only our website's server (the shared
   `INTERNAL_PROXY_SECRET`), which checks the attempt limits before each call. A browser
   never talks to them. Only the routes listed in `backend/lib/auth/auth.ts` exist.
+- **Continue with Google.** On whenever an environment uses our own sign-in and the API has
+  `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (the same "Post Social Web" client YouTube
+  uses) and `CONNECTIONS_PUBLIC_URL`. Google sends people back to the website's
+  `/beta/auth/google`, which must be an authorized redirect URI on that client for each
+  site address (`https://www.postsocial.xyz/beta/auth/google`,
+  `https://dev.postsocial.xyz/beta/auth/google`). That page finishes only a trip its own
+  browser started (the `ps_google_state` cookie) and hands Google's one-time code to the
+  API. It asks for name and email only and keeps none of Google's tokens. A Google email
+  joins an existing account only when Google and our own records both say it's confirmed;
+  a new email gets an account only while sign-up is open (`PUBLIC_SIGNUP=on`). To hide the
+  button without a deploy of code, set `GOOGLE_SIGN_IN=off` in the environment's web
+  settings and rebuild.
 - The website signs people in with InsForge until an environment is switched over. The
   switch is `SIGN_IN_URL` in that environment's web settings (Vercel), set to the API's
   sign-in address, e.g. `https://api-dev.postsocial.xyz/auth`. With it set, the sign-in

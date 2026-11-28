@@ -10,7 +10,7 @@
 import "./lib/load-settings"; // first: spreads SETTINGS_JSON into the environment
 import { createServer } from "node:http";
 import pg from "pg";
-import { AUTH_PATH, createAuth } from "./lib/auth/auth";
+import { AUTH_PATH, createAuth, googleSignIn } from "./lib/auth/auth";
 import { composeCodeEmail, resendCodeSender } from "./lib/auth/emails";
 import { assertUtc, databaseAddress, poolConfig, poolSql } from "./lib/database";
 import { userForToken } from "./lib/insforge-admin";
@@ -62,6 +62,7 @@ const auth = authSecret && authPool
         await sendEmail(composeCodeEmail(kind, email, code));
       },
       onError: (error) => reportError(error, { area: "sign-in" }),
+      google: googleSignIn(env),
     })
   : null;
 

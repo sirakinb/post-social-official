@@ -62,7 +62,7 @@ hosts without anything changing for a platform. The full list of paths:
 |---|---|---|---|
 | Meta (Facebook, Instagram, Threads) | OAuth redirect URLs, webhook URL, data-deletion and deauthorize URLs | `www.postsocial.xyz` (`/oauth/.../callback`, `/meta/webhooks`); the data-deletion and deauthorize URLs still hold an old address, to fix at the wind-down | Editable in the dashboard, no review |
 | TikTok | Login Kit redirect URIs | `www.postsocial.xyz/oauth/tiktok/callback` (approved Nov 20, 2026) | Needs a TikTok revision review |
-| Google (YouTube) | OAuth redirect URI | `postsocial.xyz` | Editable, no review |
+| Google (YouTube, and Continue with Google) | OAuth redirect URIs | `www.postsocial.xyz/oauth/youtube/callback` and `/beta/auth/google` (plus the same on `dev.`) | Editable, no review |
 | LinkedIn, X | OAuth redirect URLs | `www.postsocial.xyz/oauth/.../callback` | Editable, no review |
 | Bluesky | Client id (a URL to our client metadata) | `www.postsocial.xyz/oauth/bluesky/client-metadata.json` | Changing it makes every Bluesky user reconnect |
 | Stripe | Webhook endpoint | `www.postsocial.xyz/stripe/webhook` | Editable, no review |

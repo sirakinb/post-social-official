@@ -55,11 +55,11 @@ Do these in order. Each step says who does it.
   Pages, Threads, YouTube, LinkedIn, Bluesky, X.
 - **Launched 2026-10-21 ~00:51 UTC**: open sign-up and live Stripe billing. The
   waitlist is gone. The "Beta" label stays on purpose for now (Aki's call).
-- Sign-up is **email only**. Email verification is ON in prod (6-digit code
-  step on sign-in and sign-up, PR 71). The Google button is hidden
-  (`GOOGLE_SIGNIN = false` in `src/lib/insforge/auth-rules.ts`) until Post
-  Social has its own Google OAuth app; Aki wants the consent screen to say
-  "Post Social", not InsForge.
+- Sign-up is by email (6-digit code step on sign-in and sign-up, PR 71) or
+  **Continue with Google**, which comes with our own sign-in on AWS and uses
+  Post Social's verified Google app, so Google's screen says "Post Social"
+  (`docs/environments.md`, "Continue with Google"). `GOOGLE_SIGN_IN=off` in an
+  environment's web settings hides the button.
 - Sign-in rate limit: 5 tries per email+network per 60 seconds
   (`backend/lib/rate-limit.ts`), live in prod.
 - Aki's own test sign-up account (sirakinb@gmail.com, "Aki's workspace") is a
@@ -512,10 +512,9 @@ The full project memory from the old account is in `docs/claude-memory/`
 
 ## Open items at handoff (2026-10-21)
 
-- Google sign-in: Aki creates Post Social's own Google OAuth app (Google Cloud
-  console: branding "Post Social", External, web client with InsForge's
-  callback URL), pastes client id + secret into InsForge Auth → Google (prod),
-  then flip `GOOGLE_SIGNIN` to true and deploy. Aligno card 096ccb99.
+- Google sign-in: built on our own sign-in (2026-11-28), with the existing
+  "Post Social Web" Google client and its redirect addresses for
+  `/beta/auth/google` on www and dev. Aligno card 096ccb99.
 - Drop the "Beta" label and announce launch: Aki decides when. Aligno card
   41b38c4a (P3).
 - Close the old Aligno card about InsForge needing to fix sign-in limits (done).

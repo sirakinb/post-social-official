@@ -8,8 +8,8 @@
 import { readFileSync } from "node:fs";
 import bcrypt from "bcryptjs";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AUTH_PATH, createAuth } from "../lib/auth/auth";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { AUTH_PATH, createAuth, GOOGLE_FAILURES } from "../lib/auth/auth";
 import type { CodeKind } from "../lib/auth/emails";
 import { assertUtc, poolConfig } from "../lib/database";
 import { createService } from "../service";
@@ -34,7 +34,9 @@ describe.skipIf(!enabled)("our own sign-in on plain Postgres", () => {
     trustedOrigins: ["https://www.postsocial.test"],
     sendCode: async (kind, email, code) => void sent.push({ kind, email, code }),
     onError: (error) => void errors.push(error),
+    google: { clientId: "test-client.apps.googleusercontent.com", clientSecret: "test-google-secret", redirectUri: "https://www.postsocial.test/beta/auth/google" },
   });
+  const SITE = "https://www.postsocial.test";
 
   // What Node's own fetch adds to every request, which is how our website's server calls
   // us. Better Auth reads these as a browser that won't say where it came from.
@@ -47,8 +49,38 @@ describe.skipIf(!enabled)("our own sign-in on plain Postgres", () => {
         body: body === undefined ? undefined : JSON.stringify(body),
       }),
     );
-    return { status: response.status, token: response.headers.get("set-auth-token"), cookies: response.headers.get("set-cookie"), body: (await response.json().catch(() => null)) as Record<string, unknown> | null };
+    return { status: response.status, token: response.headers.get("set-auth-token"), cookies: response.headers.get("set-cookie"), location: response.headers.get("location"), body: (await response.json().catch(() => null)) as Record<string, unknown> | null };
   };
+
+  // Google, as far as our server sees it: the address to send the person to, then the
+  // token endpoint our callback calls with the one-time code. Only that endpoint is faked;
+  // its answer carries the ID token Google would sign for this person.
+  const base64url = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const startGoogle = async (options: { requestSignUp?: boolean } = {}) => {
+    const started = await call("POST", "/sign-in/social", { provider: "google", callbackURL: `${SITE}/beta`, errorCallbackURL: `${SITE}/beta/login`, requestSignUp: options.requestSignUp ?? true, disableRedirect: true });
+    expect(started.status).toBe(200);
+    const url = new URL(String(started.body!.url));
+    return { url, state: url.searchParams.get("state")! };
+  };
+  const googleReturns = async (state: string, person: { sub: string; email: string; email_verified?: boolean; name?: string }) => {
+    const realFetch = globalThis.fetch;
+    const exchanged: string[] = [];
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.startsWith("https://oauth2.googleapis.com/token")) return realFetch(input, init);
+      exchanged.push(String(init?.body ?? ""));
+      const claims = { iss: "https://accounts.google.com", aud: "test-client.apps.googleusercontent.com", iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600, email_verified: true, name: "Google Person", picture: "https://example.test/g.png", ...person };
+      const idToken = `${base64url({ alg: "RS256", typ: "JWT" })}.${base64url(claims)}.signature`;
+      return new Response(JSON.stringify({ access_token: "ya29.not-kept", refresh_token: "1//not-kept", id_token: idToken, expires_in: 3599, token_type: "Bearer", scope: "openid email profile" }), { headers: { "Content-Type": "application/json" } });
+    });
+    try {
+      const back = await call("GET", `/callback/google?code=one-time-code&state=${encodeURIComponent(state)}`);
+      return { ...back, exchanged };
+    } finally {
+      spy.mockRestore();
+    }
+  };
+  const failure = (location: string | null) => new URL(location ?? "https://x.invalid").searchParams.get("error");
   // The code most recently emailed to someone. Sending isn't waited for, so give it a moment.
   const codeFor = async (kind: CodeKind, email: string) => {
     for (let tries = 0; tries < 40; tries++) {
@@ -228,12 +260,108 @@ describe.skipIf(!enabled)("our own sign-in on plain Postgres", () => {
       ["POST", "/update-user", { name: "X" }],
       ["POST", "/delete-user", {}],
       ["GET", "/list-sessions", undefined],
-      ["POST", "/sign-in/social", { provider: "google" }],
+      ["POST", "/sign-in/social", { provider: "github" }],
+      ["POST", "/sign-in/social", { provider: "google", idToken: { token: "x.y.z" } }],
+      ["POST", "/sign-in/social", { provider: "google", scopes: ["https://www.googleapis.com/auth/gmail.readonly"] }],
+      ["POST", "/link-social", { provider: "google" }],
+      ["POST", "/callback/google", { code: "x", state: "y" }],
       ["GET", "/ok", undefined],
       ["GET", "/sign-in/email", undefined],
     ] as const) {
       expect([method, path, (await call(method, path, body, token)).status]).toEqual([method, path, 404]);
     }
+  });
+
+  it("signs a new person up with Google, keeps none of Google's tokens, and won't replay", async () => {
+    const email = address("google-new");
+    const { url, state } = await startGoogle();
+    expect(url.origin + url.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
+    // Back to our website, asking for name and email only, with a PKCE challenge.
+    expect(url.searchParams.get("redirect_uri")).toBe(`${SITE}/beta/auth/google`);
+    expect(url.searchParams.get("scope")!.split(" ").sort()).toEqual(["email", "openid", "profile"]);
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(url.searchParams.get("prompt")).toBe("select_account");
+    // Never what the person granted this Google app elsewhere (connecting YouTube), and no
+    // lasting access to their Google account.
+    expect(url.searchParams.get("include_granted_scopes")).toBeNull();
+    expect(url.searchParams.get("access_type")).toBeNull();
+
+    const back = await googleReturns(state, { sub: `g-new-${suffix}`, email, name: "Grace Google" });
+    expect(back.status).toBe(302);
+    expect(back.location).toBe(`${SITE}/beta`);
+    expect(back.token).toBeTruthy();
+    expect(back.cookies).toBeNull();
+    // The code was swapped with our redirect address and the PKCE verifier.
+    expect(back.exchanged[0]).toContain(encodeURIComponent(`${SITE}/beta/auth/google`));
+    expect(back.exchanged[0]).toContain("code_verifier=");
+
+    expect(await auth.userForToken(back.token)).toMatchObject({ email, name: "Grace Google" });
+    const { rows } = await ownerPool.query(`SELECT u.email_verified, a.provider_id, a.account_id, a.access_token, a.refresh_token, a.id_token, a.scope FROM auth.users u JOIN auth.accounts a ON a.user_id = u.id WHERE u.email = $1`, [email]);
+    expect(rows).toEqual([{ email_verified: true, provider_id: "google", account_id: `g-new-${suffix}`, access_token: null, refresh_token: null, id_token: null, scope: null }]);
+
+    // The same round trip can't be used twice.
+    const again = await googleReturns(state, { sub: `g-new-${suffix}`, email });
+    expect(again.token).toBeNull();
+    expect(failure(again.location)).toBeTruthy();
+
+    // Signing in again later finds the same person.
+    const later = await googleReturns((await startGoogle({ requestSignUp: false })).state, { sub: `g-new-${suffix}`, email });
+    expect((await auth.userForToken(later.token))?.email).toBe(email);
+  });
+
+  it("joins Google to an existing account only when both sides confirmed the email", async () => {
+    // Confirmed here, confirmed by Google: the same person, and the password still works.
+    const { email, password, token } = await signUp("google-join");
+    const mine = await auth.userForToken(token);
+    const joined = await googleReturns((await startGoogle()).state, { sub: `g-join-${suffix}`, email });
+    expect(joined.location).toBe(`${SITE}/beta`);
+    expect((await auth.userForToken(joined.token))?.id).toBe(mine!.id);
+    expect((await call("POST", "/sign-in/email", { email, password })).status).toBe(200);
+    // The joined Google record holds none of Google's tokens either, now or after another sign-in.
+    const kept = () => ownerPool.query(`SELECT a.account_id, a.access_token, a.refresh_token, a.id_token, a.scope FROM auth.accounts a WHERE a.user_id = $1 AND a.provider_id = 'google'`, [mine!.id]);
+    const nothingKept = [{ account_id: `g-join-${suffix}`, access_token: null, refresh_token: null, id_token: null, scope: null }];
+    expect((await kept()).rows).toEqual(nothingKept);
+    expect((await googleReturns((await startGoogle({ requestSignUp: false })).state, { sub: `g-join-${suffix}`, email })).token).toBeTruthy();
+    expect((await kept()).rows).toEqual(nothingKept);
+
+    // Signed up but never confirmed: someone may have typed another person's email, so
+    // Google is not joined to it.
+    const unconfirmed = address("google-unconfirmed");
+    await call("POST", "/sign-up/email", { email: unconfirmed, password: "a-good-password-1", name: "U" });
+    const refused = await googleReturns((await startGoogle()).state, { sub: `g-unconfirmed-${suffix}`, email: unconfirmed });
+    expect(refused.token).toBeNull();
+    expect(failure(refused.location)).toBe(GOOGLE_FAILURES.notLinked);
+    expect((await ownerPool.query(`SELECT 1 FROM auth.accounts a JOIN auth.users u ON u.id = a.user_id WHERE u.email = $1 AND a.provider_id = 'google'`, [unconfirmed])).rowCount).toBe(0);
+
+    // Google hasn't confirmed the email: never joined to a confirmed account either.
+    const { email: other } = await signUp("google-unverified-side");
+    const unverified = await googleReturns((await startGoogle()).state, { sub: `g-unverified-${suffix}`, email: other, email_verified: false });
+    expect(unverified.token).toBeNull();
+    expect(failure(unverified.location)).toBe(GOOGLE_FAILURES.notLinked);
+  });
+
+  it("makes no account from Google when sign-up is closed, or when Google hasn't confirmed the email", async () => {
+    const closed = address("google-closed");
+    const noSignUp = await googleReturns((await startGoogle({ requestSignUp: false })).state, { sub: `g-closed-${suffix}`, email: closed });
+    expect(noSignUp.token).toBeNull();
+    expect(failure(noSignUp.location)).toBe(GOOGLE_FAILURES.noSignUp);
+
+    const reportedBefore = errors.length;
+    const unconfirmed = address("google-unconfirmed-new");
+    const refused = await googleReturns((await startGoogle()).state, { sub: `g-unconfirmed-new-${suffix}`, email: unconfirmed, email_verified: false });
+    expect(refused.token).toBeNull();
+    expect(failure(refused.location)).toBeTruthy();
+    expect((await ownerPool.query(`SELECT 1 FROM auth.users WHERE email = ANY($1)`, [[closed, unconfirmed]])).rowCount).toBe(0);
+    // Rare enough (and alike enough to a database fault) to stay reported. Nothing else is.
+    expect(errors.splice(reportedBefore).map(String)).toEqual(["Error: Sign-in: unable_to_create_user"]);
+  });
+
+  it("doesn't offer Google where it isn't set up", async () => {
+    const withoutGoogle = createAuth({ pool: authPool, secret: "test-secret-".padEnd(40, "x"), baseUrl: "https://api.postsocial.test", trustedOrigins: [SITE], sendCode: async () => {}, onError: (error) => void errors.push(error), google: null });
+    const start = await withoutGoogle.handler(new Request(`https://api.postsocial.test${AUTH_PATH}/sign-in/social`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: "google", callbackURL: `${SITE}/beta`, disableRedirect: true }) }));
+    expect(start.status).toBe(404);
+    const back = await withoutGoogle.handler(new Request(`https://api.postsocial.test${AUTH_PATH}/callback/google?code=x&state=y`));
+    expect(back.status).toBe(404);
   });
 
   it("is reachable through the service only with our website's shared secret", async () => {
