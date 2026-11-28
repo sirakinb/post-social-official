@@ -30,7 +30,7 @@ export type UpdateEmail = {
 export const UPDATE_EMAILS: UpdateEmail[] = [
   {
     id: "2026-11-28",
-    sendAt: "2026-11-30T10:00:00-05:00",
+    sendAt: "2026-11-28T16:15:00-05:00",
     subject: "New in Post Social: Continue with Google and official YouTube stats",
     preheader: "Plus a move to new servers.",
     headline: "New in Post Social",
