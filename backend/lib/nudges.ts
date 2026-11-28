@@ -311,12 +311,57 @@ export async function runNudgeSweep(deps: NudgeDeps): Promise<number> {
   return sent;
 }
 
+// Resend allows 10 requests a second for our whole team, on every plan, and the sign-in code
+// emails (backend/lib/auth/emails.ts) share it. Sends from here go one at a time with this
+// gap between them (4 a second), so a sweep to many people can never use it up.
+export const SEND_GAP_MS = 250;
+// A send refused for going too fast is tried again, this many times, after waiting as long
+// as Resend says (never more than this).
+export const SEND_RETRIES = 2;
+const RETRY_WAIT_MAX_MS = 5_000;
+
+export type SenderOptions = {
+  // Told why an email wasn't sent: the status and Resend's name for the problem (such as
+  // "rate_limit_exceeded" or "daily_quota_exceeded"). Never the address or the text.
+  log?: (message: string, details?: Record<string, unknown>) => void;
+  gapMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+};
+
+// Resend's own name for a refusal, kept to a plain word so nothing else ends up in a log.
+async function refusalReason(response: Response): Promise<string> {
+  const body = (await response.json().catch(() => null)) as { name?: unknown } | null;
+  return typeof body?.name === "string" && /^[a-z0-9_]{1,60}$/.test(body.name) ? body.name : "unknown";
+}
+
 // Sends one email through Resend from Aki, replies to his inbox, blind-copying him, with the
 // unsubscribe link in the List-Unsubscribe header, tagged with who it's for and which email it
-// is. Gives back Resend's id for the email, or null if Resend didn't take it.
-export function resendSender(apiKey: string, fetchImpl: typeof fetch = fetch) {
+// is. Gives back Resend's id for the email, or null if it wasn't sent (and says why in the log).
+// One sender is shared by everything the worker sends, so its pacing covers all of it.
+export function resendSender(apiKey: string, fetchImpl: typeof fetch = fetch, options: SenderOptions = {}) {
+  const gapMs = options.gapMs ?? SEND_GAP_MS;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const now = options.now ?? Date.now;
+  let line: Promise<void> = Promise.resolve();
+  let nextAt = 0;
+  // Each request waits its turn, and for the gap after the one before it.
+  const turn = () => {
+    const mine = line.then(async () => {
+      const wait = nextAt - now();
+      if (wait > 0) await sleep(wait);
+      nextAt = now() + gapMs;
+    });
+    line = mine.catch(() => undefined);
+    return mine;
+  };
+
   return async (email: Email) => {
-    const response = await fetchImpl("https://api.resend.com/emails", {
+    const notSent = (status: number, reason: string) => {
+      options.log?.("email not sent", { type: email.type ?? "nudge", kind: email.kind, status, reason });
+      return null;
+    };
+    const request = {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -334,9 +379,23 @@ export function resendSender(apiKey: string, fetchImpl: typeof fetch = fetch) {
           { name: "user_id", value: email.user_id },
         ],
       }),
-    });
-    if (!response.ok) return null;
-    const body = (await response.json().catch(() => ({}))) as { id?: unknown };
-    return typeof body.id === "string" ? body.id : "";
+    };
+    for (let attempt = 0; ; attempt++) {
+      await turn();
+      const response = await fetchImpl("https://api.resend.com/emails", request).catch(() => null);
+      if (!response) return notSent(0, "unreachable");
+      if (response.ok) {
+        const body = (await response.json().catch(() => ({}))) as { id?: unknown };
+        return typeof body.id === "string" ? body.id : "";
+      }
+      const reason = await refusalReason(response);
+      // Too fast is worth another try. A used-up daily or monthly allowance (also a 429) is not.
+      if (response.status === 429 && reason === "rate_limit_exceeded" && attempt < SEND_RETRIES) {
+        const asked = Number(response.headers.get("retry-after")) * 1000;
+        await sleep(Math.min(Number.isFinite(asked) && asked > 0 ? asked : 1_000, RETRY_WAIT_MAX_MS));
+        continue;
+      }
+      return notSent(response.status, reason);
+    }
   };
 }
