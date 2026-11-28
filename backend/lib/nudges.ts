@@ -11,7 +11,9 @@ import type { Sql } from "./access";
 
 export type NudgeKind = "welcome" | "no_account" | "no_ai" | "first_post_live" | "week_one";
 export type Due = { user_id: string; email: string; name: string | null; workspace_id: string; kind: NudgeKind; platform?: string | null; live_url?: string | null; connected?: boolean | null };
-export type Email = { to: string; subject: string; text: string; html: string; unsubscribeUrl: string; user_id: string; kind: NudgeKind };
+// `type` is "nudge" unless said otherwise; "update" is a what's-new email (./update-emails.ts),
+// whose `kind` is the update's id.
+export type Email = { to: string; subject: string; text: string; html: string; unsubscribeUrl: string; user_id: string; kind: string; type?: "nudge" | "update" };
 
 export const NUDGE_FROM = "Aki <aki@postsocial.xyz>";
 // Aki's Cal.com page for a 30-minute call (Sundays, 12pm to midnight Eastern).
@@ -59,11 +61,12 @@ export async function optOut(sql: Sql, userId: string) {
 // Same look as the beta welcome email (emails/closed-beta-welcome.html): the wordmark, one dark
 // card, a peach label, a headline, short paragraphs, one button, signed by Aki.
 
-const firstName = (name: string | null) => (name ?? "").trim().split(/\s+/)[0] || "there";
+export const firstName = (name: string | null) => (name ?? "").trim().split(/\s+/)[0] || "there";
 const escape = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const isWebLink = (s: string | null | undefined): s is string => typeof s === "string" && /^https:\/\/[^\s"<>]+$/.test(s);
 
-type Content = { subject: string; preheader: string; label: string; headline: string; intro: string[]; button: { text: string; url: string }; after: string[] };
+// `items` are short "Title: one line" entries between the intro and the button (what's-new emails).
+export type Content = { subject: string; preheader: string; label: string; headline: string; intro: string[]; items?: Array<{ title: string; line: string }>; button: { text: string; url: string }; after: string[] };
 
 // The welcome and the week-one email read like a note from a person: plain paragraphs, no card,
 // no button, signed "Aki". The other three use the designed card below.
@@ -157,8 +160,9 @@ function noteHtml(n: Note, unsubscribe: string) {
 </body></html>`;
 }
 
-function html(c: Content, appUrl: string, unsubscribe: string) {
+export function cardHtml(c: Content, appUrl: string, unsubscribe: string) {
   const p = (text: string) => `<p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#CFC8DC;">${linkify(text)}</p>`;
+  const item = (i: { title: string; line: string }) => `<p style="margin:0 0 12px;font-size:16px;line-height:1.6;color:#CFC8DC;"><span style="color:#FAF6F0;font-weight:600;">${escape(i.title)}.</span> ${escape(i.line)}</p>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>${escape(c.subject)}</title></head>
 <body style="margin:0;padding:0;background:#0B0816;">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#0B0816;">${escape(c.preheader)}</div>
@@ -172,6 +176,7 @@ function html(c: Content, appUrl: string, unsubscribe: string) {
     <p style="margin:0 0 14px;font-family:${MONO};font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#FFC48A;">${escape(c.label)}</p>
     <h1 style="margin:0 0 18px;font-size:28px;line-height:1.15;font-weight:600;letter-spacing:-0.5px;color:#FAF6F0;">${escape(c.headline)}</h1>
     ${c.intro.map(p).join("")}
+    ${(c.items ?? []).map(item).join("")}
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 22px;"><tr><td style="border-radius:999px;background:#FFD7B0;background-image:linear-gradient(180deg,#FFE3C4,#FFC48A);">
       <a href="${escape(c.button.url)}" style="display:inline-block;padding:12px 24px;font-family:${FONT};font-size:15px;font-weight:600;color:#1B1230;text-decoration:none;">${escape(c.button.text)}</a>
     </td></tr></table>
@@ -194,7 +199,7 @@ export function composeEmail(due: Due, appUrl: string, unsubscribe: string): Ema
   }
   const c = content(due, appUrl);
   const text = [...c.intro, `${c.button.text}: ${c.button.url}`, ...c.after, "Aki\nPost Social", "--", `You're getting this because you signed up for Post Social. Unsubscribe: ${unsubscribe}`].join("\n\n");
-  return { to: due.email, subject: c.subject, text, html: html(c, appUrl, unsubscribe), unsubscribeUrl: unsubscribe, user_id: due.user_id, kind: due.kind };
+  return { to: due.email, subject: c.subject, text, html: cardHtml(c, appUrl, unsubscribe), unsubscribeUrl: unsubscribe, user_id: due.user_id, kind: due.kind };
 }
 
 // ---- who is due --------------------------------------------------------------------------
@@ -324,7 +329,7 @@ export function resendSender(apiKey: string, fetchImpl: typeof fetch = fetch) {
         html: email.html,
         headers: { "List-Unsubscribe": `<${email.unsubscribeUrl}>` },
         tags: [
-          { name: "type", value: "nudge" },
+          { name: "type", value: email.type ?? "nudge" },
           { name: "kind", value: email.kind },
           { name: "user_id", value: email.user_id },
         ],

@@ -330,6 +330,23 @@ docker build -t postsocial-api backend
 
 `scripts/local-database.sh reset` starts the local database again from nothing; `stop` removes it.
 
+## What's-new emails
+
+A short email from Aki when something major ships: a few changelog entries, one line each,
+and a button to the changelog (`backend/lib/update-emails.ts`). Same sender, look, footer
+and unsubscribe as the nudge emails, and the worker sends both (off unless `NUDGE_EMAILS`
+is `on`).
+
+- **To send one:** add an entry to `UPDATE_EMAILS` with a new `id`, the `sendAt` time and
+  the items (each title must be a changelog entry's title), and release it. The pull
+  request is where Aki reads the wording; the release is his go-ahead. Nothing sends
+  before `sendAt`.
+- **Who gets it:** each workspace's owner who signed up before `sendAt`, has a confirmed
+  email and hasn't unsubscribed. Once per person (`public.email_updates`), copied blind to
+  Aki like every email.
+- **Old ones never go out:** an email only sends in the week after its `sendAt`. Never
+  reuse or change the `id` of one that has been sent.
+
 ## Accounts
 
 Public sign-up is off. Accounts are created with a script; the password is typed in when

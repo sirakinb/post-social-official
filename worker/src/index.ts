@@ -22,6 +22,7 @@ import { runMetricsSweep } from "./analytics/runner";
 import { runStatsHealthCheck } from "./analytics/health";
 import { createAdminAlert } from "./alerts";
 import { resendSender, runNudgeSweep } from "../../backend/lib/nudges";
+import { runUpdateSweep } from "../../backend/lib/update-emails";
 import { PLATFORMS, statsPreview, type Platform } from "../../backend/lib/connections/platforms";
 import { createTelemetry } from "../../backend/lib/telemetry";
 import { runInboxSweep, subscribeAccounts } from "./inbox/runner";
@@ -190,6 +191,9 @@ log("nudge emails", { on: nudgesOn });
 if (nudgesOn) {
   const send = resendSender(process.env.RESEND_API_KEY!);
   setTimeout(() => void every(60 * 60 * 1000, "nudge emails", () => runNudgeSweep({ sql, send, appUrl: webAppUrl, secret: nudgeSecret, log })), 5 * 60 * 1000).unref();
+  // What's-new emails (backend/lib/update-emails.ts): each goes out in the week after its
+  // send time, once per person.
+  setTimeout(() => void every(60 * 60 * 1000, "update emails", () => runUpdateSweep({ sql, send, appUrl: webAppUrl, secret: nudgeSecret, log })), 8 * 60 * 1000).unref();
 }
 void every(5 * 60 * 1000, "token refresh", () => refreshDueTokens({ sql, setting: (name) => setting(name) }));
 // Comment-to-DM (worker/src/inbox): only where automations are switched on (INBOX_WORKSPACES),
