@@ -4,9 +4,13 @@
 // TikTok's video list (every video's numbers). An account connected before then never granted
 // them; it keeps posting as before, and one reconnect adds them.
 //
-// TikTok records exactly what the person granted, so its check reads the scopes. Meta's
-// connections save a fixed scope list whatever was granted, so theirs go by when the account
-// last signed in.
+// YouTube gains official stats the same way: Google approved reading a channel's stats
+// (youtube.readonly) in November 2026, switched on in production on Nov 28, and one
+// reconnect asks for it.
+//
+// TikTok and YouTube record exactly what the person granted, so their checks read the
+// scopes. Meta's connections save a fixed scope list whatever was granted, so theirs go by
+// when the account last signed in.
 
 export const NEW_PERMISSIONS_SINCE = "2026-11-21T22:10:00Z";
 
@@ -15,6 +19,13 @@ const GAINS: Record<string, string[]> = {
   facebook: ["Inbox", "official stats"],
   threads: ["Inbox", "official stats"],
   tiktok: ["video stats"],
+  youtube: ["official stats"],
+};
+
+// The permission each scope-checked platform's reconnect adds.
+const GRANT_NEEDED: Record<string, string> = {
+  tiktok: "video.list",
+  youtube: "https://www.googleapis.com/auth/youtube.readonly",
 };
 
 export type UpgradeInput = { platform: string; health: string; scopes: string[] | null; lastConnectedAt: string | null };
@@ -23,7 +34,8 @@ export type UpgradeInput = { platform: string; health: string; scopes: string[] 
 export function reconnectGains(account: UpgradeInput, since: string = NEW_PERMISSIONS_SINCE): string[] | null {
   const gains = GAINS[account.platform];
   if (!gains || account.health === "disconnected") return null;
-  if (account.platform === "tiktok") return (account.scopes ?? []).includes("video.list") ? null : gains;
+  const needed = GRANT_NEEDED[account.platform];
+  if (needed) return (account.scopes ?? []).includes(needed) ? null : gains;
   if (!account.lastConnectedAt) return gains;
   return Date.parse(account.lastConnectedAt) < Date.parse(since) ? gains : null;
 }
