@@ -6,6 +6,8 @@ import { createServerClient } from "@insforge/sdk/ssr";
 import { insforgeAuthActions } from "@/lib/insforge/server";
 import {
   BETA_LOGIN,
+  GOOGLE_CALLBACK,
+  GOOGLE_STATE_COOKIE,
   needsEmailVerification,
   OAUTH_CALLBACK,
   OAUTH_VERIFIER_COOKIE,
@@ -20,7 +22,7 @@ import {
 } from "@/lib/insforge/auth-rules";
 import { checkAuthLimit, recordAuthFailure } from "@/lib/security/limits";
 import * as own from "@/lib/sign-in/ours";
-import { ownSignInUrl } from "@/lib/sign-in/rules";
+import { googleSignInOn, ownSignInUrl, type GoogleTrip } from "@/lib/sign-in/rules";
 
 // Each action below does the same thing with whichever sign-in this environment uses:
 // InsForge's, or our own API's when SIGN_IN_URL is set (src/lib/sign-in/rules.ts). The
@@ -145,15 +147,36 @@ export async function signUp(_previous: FormState, formData: FormData): Promise<
   redirect(safeNextPath(field(formData, "next")));
 }
 
-// Google sign-in (and sign-up): sends the person to Google with a PKCE challenge. The
-// verifier waits in a short-lived httpOnly cookie for the callback route to finish.
+// Google sign-in (and sign-up for a new email, while sign-up is open).
+//
+// With our own sign-in: the API makes the Google address (with a PKCE challenge it keeps
+// itself), and the trip's state waits in a short-lived httpOnly cookie on this browser, so
+// the page Google returns to (GOOGLE_CALLBACK) only finishes a trip this browser started.
+//
+// On InsForge (button hidden): the PKCE verifier waits in a cookie for OAUTH_CALLBACK.
 export async function startGoogleSignIn(formData: FormData) {
-  // Google sign-in exists on InsForge only (and its button is hidden there too).
-  if (!signupOpen() || ownSignInUrl()) redirect(BETA_LOGIN);
   const requestHeaders = await headers();
   const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host");
   const proto = requestHeaders.get("x-forwarded-proto") ?? (host?.startsWith("localhost") ? "http" : "https");
   const next = safeNextPath(field(formData, "next"));
+
+  if (ownSignInUrl()) {
+    if (!googleSignInOn() || !host) redirect(BETA_LOGIN);
+    const started = await own.startGoogle(`${proto}://${host}`, signupOpen());
+    if (!started) redirect(`${BETA_LOGIN}?error=google`);
+    (await cookies()).set(GOOGLE_STATE_COOKIE, JSON.stringify({ state: started.state, next } satisfies GoogleTrip), {
+      httpOnly: true,
+      secure: proto === "https",
+      // Google's return is a top-level visit, which "lax" cookies go along with.
+      sameSite: "lax",
+      path: GOOGLE_CALLBACK,
+      maxAge: 600,
+    });
+    redirect(started.url);
+  }
+
+  // Google sign-in through InsForge (its button is hidden).
+  if (!signupOpen()) redirect(BETA_LOGIN);
   const callback = new URL(OAUTH_CALLBACK, `${proto}://${host}`);
   if (next !== "/beta") callback.searchParams.set("next", next);
 

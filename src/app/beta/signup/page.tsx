@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { GOOGLE_SIGNIN, signupOpen } from "@/lib/insforge/auth-rules";
+import { signupOpen } from "@/lib/insforge/auth-rules";
+import { googleSignInOn } from "@/lib/sign-in/rules";
 import { AuthCard } from "../auth-card";
 import { GoogleButton, OrDivider, SignUpForm } from "../forms";
 
@@ -11,7 +12,7 @@ export default async function BetaSignupPage({ searchParams }: { searchParams: P
   const { next } = await searchParams;
   return (
     <AuthCard title="Start for free" intro="Your first 2 social accounts are free. No card needed.">
-      {GOOGLE_SIGNIN && (
+      {googleSignInOn() && (
         <>
           <GoogleButton next={next} />
           <OrDivider />

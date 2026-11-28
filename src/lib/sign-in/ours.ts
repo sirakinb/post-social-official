@@ -10,10 +10,10 @@ import { ownSignInUrl, SESSION_COOKIE, sessionCookieOptions } from "./rules";
 
 export type AuthError = { statusCode?: number; error?: string; message?: string };
 export type OwnUser = { id: string; email: string; name: string | null; image: string | null };
-type Answer = { status: number; body: Record<string, unknown> | null; token: string | null };
+type Answer = { status: number; body: Record<string, unknown> | null; token: string | null; location: string | null };
 
 // The API didn't answer: the forms word this as "not responding".
-const UNREACHABLE: Answer = { status: 503, body: null, token: null };
+const UNREACHABLE: Answer = { status: 503, body: null, token: null, location: null };
 
 async function call(method: "GET" | "POST", path: string, body?: Record<string, unknown>, token?: string | null): Promise<Answer> {
   const base = ownSignInUrl();
@@ -30,10 +30,12 @@ async function call(method: "GET" | "POST", path: string, body?: Record<string, 
     },
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store",
+    // Google's return trip answers with a redirect meant for a browser: read it, don't follow it.
+    redirect: "manual",
     signal: AbortSignal.timeout(15_000),
   }).catch(() => null);
   if (!response) return UNREACHABLE;
-  return { status: response.status, body: (await response.json().catch(() => null)) as Record<string, unknown> | null, token: response.headers.get("set-auth-token") };
+  return { status: response.status, body: (await response.json().catch(() => null)) as Record<string, unknown> | null, token: response.headers.get("set-auth-token"), location: response.headers.get("location") };
 }
 
 const failure = (answer: Answer): AuthError => ({
@@ -89,6 +91,38 @@ export async function resetPassword(email: string, code: string, newPassword: st
   if (worked(answer)) return { wrongCode: false, error: null };
   const error = failure(answer);
   return { wrongCode: answer.status >= 400 && answer.status < 500 && answer.status !== 429 && error.error !== "PASSWORD_TOO_WEAK", error };
+}
+
+// "Continue with Google": the address to send the person to, and the trip's state, which
+// the caller keeps in a cookie on this browser. `site` is this website's origin; only new
+// accounts need `signUp` (sign-up open).
+export async function startGoogle(site: string, signUp: boolean): Promise<{ url: string; state: string } | null> {
+  const answer = await call("POST", "/sign-in/social", { provider: "google", callbackURL: `${site}/beta`, errorCallbackURL: `${site}/beta/login`, requestSignUp: signUp, disableRedirect: true });
+  if (!worked(answer) || typeof answer.body?.url !== "string") return null;
+  let url: URL;
+  try {
+    url = new URL(answer.body.url);
+  } catch {
+    return null;
+  }
+  // Only ever Google's own sign-in page.
+  const state = url.searchParams.get("state");
+  if (url.origin !== "https://accounts.google.com" || !state) return null;
+  return { url: url.toString(), state };
+}
+
+// Google came back with a one-time code: the API swaps it for a session. A refusal comes
+// back as Better Auth's error code ("account_not_linked", "signup_disabled", ...).
+export async function finishGoogle(code: string, state: string): Promise<{ token: string } | { failure: string }> {
+  const answer = await call("GET", `/callback/google?${new URLSearchParams({ code, state })}`);
+  if (answer.token && answer.status >= 300 && answer.status < 400) return { token: answer.token };
+  let failure = "unknown";
+  try {
+    failure = new URL(answer.location ?? "").searchParams.get("error") || failure;
+  } catch {
+    // No usable redirect: the service didn't finish.
+  }
+  return { failure };
 }
 
 // Ends the session on the API (best effort) and forgets it here.

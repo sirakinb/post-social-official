@@ -15,6 +15,31 @@ export function ownSignInUrl(env: Env = process.env): string | null {
   return /^https?:\/\/[^\s/]+\/\S*$/.test(url) ? url : null;
 }
 
+// "Continue with Google" comes with our own sign-in, which has Post Social's verified Google
+// app. GOOGLE_SIGN_IN=off (web settings) hides it without a code change.
+export function googleSignInOn(env: Env = process.env): boolean {
+  return ownSignInUrl(env) !== null && (env.GOOGLE_SIGN_IN ?? "").trim().toLowerCase() !== "off";
+}
+
+// What the Google state cookie holds: the round trip's state, and where to go after.
+export type GoogleTrip = { state: string; next: string };
+export function readGoogleTrip(raw: string | null | undefined): GoogleTrip | null {
+  if (!raw) return null;
+  try {
+    const trip = JSON.parse(raw) as Partial<GoogleTrip> | null;
+    return typeof trip?.state === "string" && trip.state && typeof trip.next === "string" ? { state: trip.state, next: trip.next } : null;
+  } catch {
+    return null;
+  }
+}
+
+// What a refused Google round trip (Better Auth's error code) shows on the sign-in page.
+export function googleFailureReason(code: string | null | undefined): "google" | "google-unlinked" | "google-no-account" {
+  if (code === "account_not_linked") return "google-unlinked";
+  if (code === "signup_disabled") return "google-no-account";
+  return "google";
+}
+
 // Where the `posts` and `media` functions answer: InsForge's function addresses, or the
 // same paths on our own API.
 export function functionsBaseUrl(env: Env = process.env): string {

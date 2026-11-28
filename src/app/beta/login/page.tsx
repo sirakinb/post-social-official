@@ -1,4 +1,5 @@
-import { GOOGLE_SIGNIN, signupOpen } from "@/lib/insforge/auth-rules";
+import { googleErrorMessage, signupOpen } from "@/lib/insforge/auth-rules";
+import { googleSignInOn } from "@/lib/sign-in/rules";
 import { AuthCard } from "../auth-card";
 import { GoogleButton, OrDivider, SignInForm } from "../forms";
 
@@ -11,7 +12,8 @@ export default async function BetaLoginPage({
 }) {
   const { next, reset, error } = await searchParams;
   const open = signupOpen();
-  const google = open && GOOGLE_SIGNIN;
+  // Offered even while invite-only: people who already have an account can use it.
+  const google = googleSignInOn();
   return (
     <AuthCard
       title="Sign in to Post Social"
@@ -26,7 +28,7 @@ export default async function BetaLoginPage({
       <SignInForm
         next={next}
         signupLink={open}
-        error={error === "google" ? "Signing in with Google didn't finish. Try again." : undefined}
+        error={googleErrorMessage(error)}
         notice={reset === "done" ? "Your password was changed. Sign in with the new one." : undefined}
       />
     </AuthCard>
