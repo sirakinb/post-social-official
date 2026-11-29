@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { uploadParts, xhrPutPart, type PresignedPart, type UploadedPart } from "@/lib/media/part-upload";
-import { callMedia } from "@/app/beta/(app)/media/actions";
+import { callMedia as mediaAction, type MediaResult } from "@/app/beta/(app)/media/actions";
+import { isStale, STALE_MESSAGE, STALE_RESULT, staleSafe } from "@/lib/beta/stale-build";
+
+// In a tab left open across a deploy the media action no longer reaches the server: it
+// answers "Post Social was updated" instead of throwing (see lib/beta/stale-build).
+const callMedia = <T = Record<string, unknown>>(payload: { action: string } & Record<string, unknown>) =>
+  staleSafe<MediaResult<T>, MediaResult<T>>(() => mediaAction<T>(payload), STALE_RESULT);
 
 // paused: the connection dropped or the phone put the page to sleep. The parts already sent
 // are kept; it carries on by itself when the page is back and online, or with resume().
@@ -44,7 +50,10 @@ export function useUpload(workspaceId: string, onReady?: (media: ReadyMedia) => 
       for (let i = 0; i < 150; i++) {
         await new Promise((r) => setTimeout(r, 2000));
         const got = await callMedia<ReadyMedia>({ action: "get", media_id: mediaId });
-        if (!got.ok) continue;
+        if (!got.ok) {
+          if (isStale()) return update(key, { status: "failed", error: STALE_MESSAGE });
+          continue;
+        }
         if (got.data.status === "ready") {
           update(key, { status: "ready" });
           onReady?.(got.data);
