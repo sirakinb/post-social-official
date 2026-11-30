@@ -108,6 +108,10 @@
           "Move tomorrow's scheduled post to Monday at 9am.",
           "Which of my posts did best in the last 30 days, and on which account?"
         ]
+      },
+      "publication": {
+        "countries": [],
+        "release_notes": "First release: schedule, publish and manage posts on your connected social accounts, and see how they perform."
       }
     }
   }

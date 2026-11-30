@@ -109,6 +109,13 @@ describe("OpenAI plugin package", () => {
     expect(openai.review.prompts.length).toBeLessThanOrEqual(20);
   });
 
+  it("is published everywhere and declares no commerce", () => {
+    // An empty list removes country restrictions; leaving it out would not.
+    expect(openai.publication.countries).toEqual([]);
+    expect(openai.publication.release_notes).toBeTruthy();
+    expect(openai.review.commerce).toBe(false);
+  });
+
   it("keeps reviewer details and secrets out of the package", () => {
     const text = readFileSync(path.join(dir, "plugin.json"), "utf8") + readFileSync(path.join(dir, "mcp.json"), "utf8");
     for (const banned of ["test_credentials", "reviewer_instructions", "clientSecret", "clientId", "headers", '"apps"', '"hooks"']) expect(text).not.toContain(banned);
