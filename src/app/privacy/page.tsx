@@ -25,7 +25,7 @@ export default function PrivacyPage() {
           <h1 className="font-display text-3xl font-semibold text-ink">
             Privacy Policy
           </h1>
-          <p className="mt-2 text-sm text-ink-subtle">Effective July 21, 2026 · Updated November 10, 2026</p>
+          <p className="mt-2 text-sm text-ink-subtle">Effective July 21, 2026 · Updated November 29, 2026</p>
 
           <div className="mt-8 space-y-6 text-ink-muted">
             <section>
@@ -85,6 +85,49 @@ export default function PrivacyPage() {
                   signing secrets, delivery attempts, and request identifiers.
                 </li>
               </ul>
+            </section>
+
+            <section>
+              <h2 className="font-display text-xl font-semibold text-ink">
+                Inbox: messages, comments and contacts
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed">
+                If you use the Inbox or comment automations with Instagram,
+                Facebook or Threads, Post Social receives and stores the
+                following for the accounts you connected. Much of it is
+                information about other people: the ones who message you or
+                comment on your posts.
+              </p>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed">
+                <li>
+                  <strong className="text-ink">Messages:</strong> direct
+                  messages people send to your Instagram account or Facebook
+                  Page and the replies sent from Post Social, with links to any
+                  attachments.
+                </li>
+                <li>
+                  <strong className="text-ink">Comments:</strong> comments
+                  and replies on your posts, with the commenter&apos;s username.
+                </li>
+                <li>
+                  <strong className="text-ink">Contacts:</strong> for each
+                  person who messaged you or commented: their platform user ID,
+                  username and name, when we first and last saw them, and any
+                  email address, tags or notes you add yourself.
+                </li>
+                <li>
+                  <strong className="text-ink">Automations:</strong> the
+                  rules you set up, which comments they answered, the messages
+                  they sent and whether the link buttons in them were clicked.
+                </li>
+              </ul>
+              <p className="mt-2 text-sm leading-relaxed">
+                We use this only to show it to members of your workspace and
+                to send the replies that you, your automations or an AI app you
+                connected send for you. It is never sold, used for advertising
+                or used to train AI models. Comments on LinkedIn Pages are
+                handled as described under LinkedIn data below.
+              </p>
             </section>
 
             <section>
@@ -164,6 +207,12 @@ export default function PrivacyPage() {
                 used to train AI models, or shared with other third parties.
               </p>
               <p className="mt-2 text-sm leading-relaxed">
+                If you sign in to Post Social with Google (Continue with
+                Google), we receive your name, email address and profile photo
+                from Google, and use them only to create your account and sign
+                you in. We do not keep the tokens Google issues for sign-in.
+              </p>
+              <p className="mt-2 text-sm leading-relaxed">
                 Post Social&apos;s use and transfer of information received from
                 Google APIs adheres to the{" "}
                 <a
@@ -207,15 +256,19 @@ export default function PrivacyPage() {
                 Service providers and security
               </h2>
               <p className="mt-2 text-sm leading-relaxed">
-                We use service providers only to operate Post Social: InsForge
-                for the database, sign-in, backend and the background service
-                that publishes posts; Cloudflare R2 for media storage; Vercel
+                We use service providers only to operate Post Social: Amazon
+                Web Services (AWS), in the United States, for the database,
+                sign-in, backend, the background service that publishes posts,
+                server logs and backups; Cloudflare R2 for media storage; Vercel
                 for hosting the website; Stripe for payments (Stripe collects
                 and stores your card details; we receive only billing status
                 and invoice records); Resend for sending email; ScrapeCreators
                 to read public view and follower counts for posts and accounts
                 you connect; PostHog for product analytics and error
-                reports; DataFast for website visitor analytics; Rewardful for affiliate tracking; and Crisp for the support chat. We limit stored permissions to the product features in
+                reports; DataFast for website visitor analytics; Rewardful for affiliate tracking; and Crisp for the support chat. InsForge,
+                our previous backend provider, holds a copy of the database from
+                before we moved to AWS in November 2026, until we finish closing
+                that service. We limit stored permissions to the product features in
                 use, encrypt platform credentials at rest, and keep a
                 time-stamped security and publishing record. No internet
                 service can guarantee absolute security.
@@ -268,10 +321,45 @@ export default function PrivacyPage() {
               </h2>
               <p className="mt-2 text-sm leading-relaxed">
                 We use your data only to operate the service: authenticating
-                you, publishing posts, refreshing tokens, showing status, and
-                maintaining an audit trail. If you configure a webhook, we send
-                the selected publishing event and its safe result details to
-                the URL you provide. We do not sell personal data.
+                you, publishing posts, showing your stats and inbox, sending
+                the replies you write or automate, refreshing tokens, showing
+                status, and maintaining an audit trail. If you configure a
+                webhook, we send the selected publishing event and its safe
+                result details to the URL you provide. We do not sell personal
+                data.
+              </p>
+            </section>
+
+            <section>
+              <h2 className="font-display text-xl font-semibold text-ink">
+                AI apps and API keys you connect
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed">
+                You can connect an AI app, such as ChatGPT or Claude, or
+                create an API key, so an AI agent can work in your workspace
+                for you. This happens only when you set it up: you sign in to
+                Post Social and choose Allow, or create the key yourself.
+              </p>
+              <p className="mt-2 text-sm leading-relaxed">
+                A connected app can read and act on your workspace: your
+                connected accounts&apos; names and handles, posts, media, results
+                and stats, your usage and billing status, and, where you use
+                the Inbox, messages, comments and contacts. Whatever the app
+                asks for is sent to it, and from then on that copy is handled
+                under the app provider&apos;s own terms and privacy policy, not
+                this one. A connected app never receives your password or the
+                access tokens of your social accounts.
+              </p>
+              <p className="mt-2 text-sm leading-relaxed">
+                We keep a record of each app or key (its name, when you
+                allowed it and a one-way hash of its token), and everything it
+                does is labelled with its name in your activity. You can
+                disconnect an app or revoke a key at any time under Connect
+                your AI, and it can then no longer use Post Social.
+              </p>
+              <p className="mt-2 text-sm leading-relaxed">
+                Post Social itself does not send your data to AI model
+                providers, and does not use it to train AI models.
               </p>
             </section>
 
@@ -287,6 +375,28 @@ export default function PrivacyPage() {
                 removing locally stored encrypted credentials. Already-published
                 content remains on the social platform and must be deleted
                 there directly.
+              </p>
+              <p className="mt-2 text-sm leading-relaxed">
+                Inbox messages, comments and contacts are kept for as long as
+                your workspace exists, so your conversation history stays
+                available. They are deleted when you delete your workspace, or
+                when you remove Post Social on Facebook or Instagram and ask
+                for your data to be deleted there. Disconnecting an account in
+                Post Social stops new messages and comments arriving but keeps
+                the history already in your inbox; to have it removed sooner,
+                email{" "}
+                <a
+                  href="mailto:support@postsocial.xyz"
+                  className="text-accent hover:text-accent-hover underline"
+                >
+                  support@postsocial.xyz
+                </a>
+                . Comments on LinkedIn Pages are kept for no more than 48 hours.
+              </p>
+              <p className="mt-2 text-sm leading-relaxed">
+                Server logs are kept for 30 days. Encrypted backups of the
+                database are kept for up to 12 months, so deleted data can
+                remain in a backup for that long before it is erased.
               </p>
               <p className="mt-2 text-sm leading-relaxed">
                 Deletion-request receipts contain a one-way hash and a
@@ -308,7 +418,8 @@ export default function PrivacyPage() {
                 Your choices
               </h2>
               <p className="mt-2 text-sm leading-relaxed">
-                You may disconnect a social account at any time, delete an
+                You may disconnect a social account, disconnect an AI app or
+                revoke an API key at any time, delete an
                 unpublished post and its unused media, delete a workspace, or
                 delete your Post Social sign-in identity after all workspaces
                 are removed. Disconnecting Post Social does not delete content
