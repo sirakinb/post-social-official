@@ -41,9 +41,11 @@ describe("OpenAI plugin package", () => {
     expect(ui.shortDescription.length).toBeLessThanOrEqual(30);
     expect(ui.longDescription.length).toBeLessThanOrEqual(4000);
     expect(ui.developerName.length).toBeLessThanOrEqual(80);
-    expect(ui.category).toBeTruthy();
-    expect(ui.capabilities.length).toBeLessThanOrEqual(20);
-    for (const label of ui.capabilities) expect(label.length).toBeLessThanOrEqual(120);
+    // The exact category titles OpenAI's submission checklist accepts.
+    const categories = ["Business & Operations", "Communication", "Creativity", "Data & Analytics", "Developer Tools", "Education & Research", "Entertainment", "Finance", "Healthcare", "Other", "Productivity", "Scientific Research", "Security", "Travel"];
+    expect(categories).toContain(ui.category);
+    // Capabilities are kinds of access, not feature names. No "Interactive": there is no in-chat UI.
+    expect(ui.capabilities).toEqual(["Read", "Write"]);
     // Guidelines 1.3 and 5.1: no "MCP" or "Plugin" in the name, and no pricing, trials or offers.
     expect(ui.displayName).not.toMatch(/mcp|plugin/i);
     const listing = [ui.displayName, ui.shortDescription, ui.longDescription, ...ui.capabilities, ...ui.defaultPrompt].join(" ");
@@ -83,7 +85,7 @@ describe("OpenAI plugin package", () => {
     expect(png.subarray(1, 4).toString()).toBe("PNG");
     const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
     expect(width).toBe(height);
-    expect(width).toBeGreaterThanOrEqual(48);
+    expect(width).toBeGreaterThanOrEqual(256); // listing logos need 256 or more; composer icons 48
     expect(width).toBeLessThanOrEqual(4096);
     expect(readFileSync(path.join(root, "scripts/openai-plugin-zip.sh"), "utf8")).toContain("public/icons/icon-512.png");
   });
@@ -97,7 +99,21 @@ describe("OpenAI plugin package", () => {
       expect(test.description && test.prompt && test.expected_behavior).toBeTruthy();
       for (const name of test.tools_triggered.split(",").map((s: string) => s.trim())) expect(tools.has(name), name).toBe(true);
     }
-    for (const test of negative) expect(test.description && test.prompt).toBeTruthy();
+    // Negative cases look like something Post Social might do but can't, and say which tools must not run.
+    for (const test of negative) {
+      expect(test.prompt).toBeTruthy();
+      expect(test.description).toMatch(/Expected: /);
+      expect(test.description).toMatch(/[Mm]ust not call/);
+    }
+    for (const prompt of openai.review.prompts) expect(prompt.length).toBeLessThanOrEqual(4000);
+    expect(openai.review.prompts.length).toBeLessThanOrEqual(20);
+  });
+
+  it("is published everywhere and declares no commerce", () => {
+    // An empty list removes country restrictions; leaving it out would not.
+    expect(openai.publication.countries).toEqual([]);
+    expect(openai.publication.release_notes).toBeTruthy();
+    expect(openai.review.commerce).toBe(false);
   });
 
   it("keeps reviewer details and secrets out of the package", () => {
@@ -121,6 +137,7 @@ describe("OpenAI plugin package", () => {
     const servers = Object.values(mcp.mcpServers) as Array<Record<string, any>>; // eslint-disable-line @typescript-eslint/no-explicit-any
     expect(servers).toHaveLength(1);
     expect(servers[0]).toMatchObject({ type: "streamable-http", url: MCP_URL });
-    expect(servers[0].extensions["com.openai"].auth).toEqual({ type: "oauth", client: { mode: "cimd" } });
+    // Same sign-in settings OpenAI's Plugin Creator writes for this server; the scope is the one the server offers.
+    expect(servers[0].extensions["com.openai"].auth).toEqual({ type: "oauth", client: { mode: "dcr" }, defaultScopes: ["posts"] });
   });
 });
