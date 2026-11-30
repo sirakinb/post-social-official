@@ -38,8 +38,7 @@ export function toolDefinition(operation: Operation) {
       title: operation.title,
       readOnlyHint: Boolean(operation.readOnly),
       destructiveHint: Boolean(operation.destructive),
-      // Every tool reaches a platform or the person's data outside this conversation.
-      openWorldHint: true,
+      openWorldHint: Boolean(operation.openWorld),
     },
   };
 }

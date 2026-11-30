@@ -27,9 +27,11 @@ import {
   type ComposerMedia,
   type PlatformChoice,
 } from "@/lib/beta/composer-model";
+import { stashComposer, takeComposerStash } from "@/lib/beta/composer-stash";
+import { useStaleBuild } from "@/lib/beta/stale-build";
 import { cn } from "@/lib/utils";
 import type { CreatorInfo } from "../../../../../backend/lib/connections/tiktok-creator";
-import { callPosts, getCreatorInfo, getMediaLinks } from "./actions";
+import { callPosts, getCreatorInfo, getMediaLinks } from "./safe-actions";
 import { Preview } from "./preview";
 import { TikTokConsent, TikTokOptions } from "./tiktok-options";
 import { CoverPicker } from "./cover-picker";
@@ -155,11 +157,45 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
       const r = await callPosts<Check>("validate", { workspace_id: workspaceId, ...(JSON.parse(draft) as Record<string, unknown>) });
       if (n !== seq.current) return;
       // Over the hourly allowance for checks: show no verdict rather than a problem, so the
-      // person can still publish. The backend checks the post again when it is saved.
-      setCheck(r.ok ? r.data : r.limited ? null : { ok: false, problems: [r.error] });
+      // person can still publish. The backend checks the post again when it is saved. An
+      // out-of-date tab gets no verdict either: the refresh notice says what to do.
+      setCheck(r.ok ? r.data : r.limited || r.stale ? null : { ok: false, problems: [r.error] });
     }, 500);
     return () => clearTimeout(timer);
   }, [draft, workspaceId]);
+
+  // A tab left open across a deploy: its actions no longer reach the server. Keep what's
+  // written in this tab, ask for a refresh, and bring the post back after it.
+  const stale = useStaleBuild();
+  useEffect(() => {
+    if (!stale || done) return;
+    stashComposer({ workspaceId, editingId: editing?.id ?? null, caption, selected, choices, mediaIds, cover, when, at });
+  }, [stale, done, workspaceId, editing?.id, caption, selected, choices, mediaIds, cover, when, at]);
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    const kept = takeComposerStash(workspaceId, editing?.id ?? null);
+    if (!kept) return;
+    const keptMedia = kept.mediaIds.filter((id) => initialLibrary.some((m) => m.id === id));
+    // Read from this tab's storage after the first render (the server can't see it), so the
+    // page hydrates as rendered and then shows the kept post: one extra render, once.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCaption(kept.caption);
+    setSelected(kept.selected.filter((id) => accounts.some((a) => a.id === id)));
+    setChoices(kept.choices);
+    setMediaIds(keptMedia);
+    setCover(kept.cover);
+    setWhen(kept.when);
+    setAt(kept.at);
+    setNotice(
+      keptMedia.length < kept.mediaIds.length
+        ? "Post Social was updated, and your post is back as you left it, except some media: add it again with Add media."
+        : "Post Social was updated, and your post is back as you left it.",
+    );
+    // Once, when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const tiktokIssues = chosen.filter((a) => a.platform === "tiktok").flatMap((a) => tiktokProblems(choiceFor(a.id).tiktok ?? NEW_TIKTOK, creator[a.id] ?? null, media));
   const scheduleIssue = when === "later" && (!at || new Date(at).getTime() < now + 60_000) ? "Pick a time at least a minute from now." : null;
@@ -218,6 +254,12 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
           <h1 className="m-0 text-lg font-medium">{editing ? "Edit post" : "New post"}</h1>
           {editing && <span className="text-xs text-ps-subtle">Changes apply when you save</span>}
         </div>
+        {stale && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ps-line bg-ps-surface px-3 py-2.5 text-[13px] text-ps-text">
+            <span>Post Social was updated. Refresh to continue: your post comes back after the refresh.</span>
+            <button type="button" onClick={() => window.location.reload()} data-attr="stale-refresh" className="inline-flex h-8 items-center rounded-lg bg-ps-plum px-3 text-xs font-medium text-ps-ground">Refresh</button>
+          </div>
+        )}
         {notice && <p role="status" className="m-0 rounded-lg border border-ps-line bg-ps-surface px-3 py-2 text-[13px] text-ps-muted">{notice}</p>}
         {pendingShare && (
           <div role="group" aria-label="Shared files" className="flex flex-col gap-2 rounded-lg border border-ps-line bg-ps-surface px-3 py-2.5 text-[13px] text-ps-muted">
