@@ -28,6 +28,11 @@ export default function PrivacyPage() {
           <p className="mt-2 text-sm text-ink-subtle">Effective July 21, 2026 · Updated November 29, 2026</p>
 
           <div className="mt-8 space-y-6 text-ink-muted">
+            <p className="text-sm leading-relaxed">
+              Post Social is a product of Pentridge Media LLC (Pentridge
+              Media), which operates the service.
+            </p>
+
             <section>
               <h2 className="font-display text-xl font-semibold text-ink">
                 What we collect
