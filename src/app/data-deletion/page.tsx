@@ -26,7 +26,7 @@ export default function DataDeletionPage() {
           <h1 className="font-display text-3xl font-semibold text-ink">
             Data Deletion
           </h1>
-          <p className="mt-2 text-sm text-ink-subtle">Last updated October 13, 2026</p>
+          <p className="mt-2 text-sm text-ink-subtle">Last updated November 29, 2026</p>
 
           <div className="mt-8 space-y-6 text-ink-muted">
             <section>
@@ -87,8 +87,10 @@ export default function DataDeletionPage() {
               <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed">
                 <li>
                   Removed: workspace members, connected accounts, drafts,
-                  scheduled posts, media stored in Post Social, activity logs,
-                  and stored encrypted sign-in tokens and account details.
+                  scheduled posts, media stored in Post Social, inbox messages,
+                  comments and contacts, automations, connected AI apps and API
+                  keys, activity logs, and stored encrypted sign-in tokens and
+                  account details.
                 </li>
                 <li>
                   Revoked: we attempt to revoke platform access for every
@@ -96,7 +98,8 @@ export default function DataDeletionPage() {
                 </li>
                 <li>
                   Retained briefly: a one-way hash and confirmation status of
-                  the deletion request, kept for no more than 30 days.
+                  the deletion request, kept for no more than 30 days. Encrypted
+                  backups are erased on their own schedule, within 12 months.
                 </li>
                 <li>
                   Remains: content already published to third-party platforms,
