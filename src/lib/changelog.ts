@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-11-29T18:00:00-05:00",
+    kind: "Improved",
+    title: "Your AI agent checks before it sends",
+    body: "Post Social now tells AI apps such as ChatGPT and Claude which actions send something for good (publishing a post, sending a DM, replying to a comment) or change or remove something (editing, rescheduling, cancelling, deleting). Apps that support it ask you to confirm before doing those. Looking at your posts, accounts and stats needs no confirmation.",
+  },
+  {
     at: "2026-11-28T13:22:00-05:00",
     kind: "New",
     title: "Continue with Google",

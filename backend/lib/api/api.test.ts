@@ -39,6 +39,34 @@ describe("operations list", () => {
     }
   });
 
+  // OpenAI's plugin guidelines (6.3) and Anthropic's directory both check these labels.
+  // Destructive: deletes, overwrites, cancels, revokes access or sends something that can't
+  // be taken back. Only purely additive writes may leave it off, so a new write tool has to
+  // be added here on purpose.
+  it("labels every write as destructive unless it only adds something", () => {
+    const additive = new Set(["create_automation", "create_profile", "import_media", "start_media_upload", "finish_media_upload", "refresh_analytics"]);
+    for (const op of operations) {
+      if (op.readOnly) {
+        expect(op.destructive, op.name).toBeFalsy();
+        continue;
+      }
+      expect(Boolean(op.destructive), op.name).toBe(!additive.has(op.name));
+    }
+  });
+
+  it("labels sends as destructive and open-world, and keeps workspace-only tools closed", () => {
+    const sends = ["create_post", "publish_post", "retry_post", "send_message", "reply_to_comment", "dm_commenter"];
+    for (const name of sends) {
+      const op = operations.find((o) => o.name === name)!;
+      expect(op.destructive && op.openWorld, name).toBe(true);
+    }
+    const openWorld = operations.filter((o) => o.openWorld).map((o) => o.name).sort();
+    expect(openWorld).toEqual(
+      [...sends, "create_automation", "update_automation", "hide_comment", "delete_comment", "import_media", "reschedule_post"].sort(),
+    );
+    for (const op of operations) if (op.readOnly) expect(op.openWorld, op.name).toBeFalsy();
+  });
+
   it("covers the Post Bridge core tools", () => {
     const names = new Set(operations.map((o) => o.name));
     for (const name of ["list_social_accounts", "request_connect_link", "create_post", "list_posts", "get_post", "update_post", "delete_post", "list_post_results", "list_media", "delete_media"]) {
@@ -103,7 +131,15 @@ describe("MCP", () => {
     const { result } = await call({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     expect(result.tools).toHaveLength(availableOperations(deps()).length);
     const del = result.tools.find((t: { name: string }) => t.name === "delete_post");
-    expect(del.annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false });
+    expect(del.annotations).toEqual({ title: "Delete a draft", readOnlyHint: false, destructiveHint: true, openWorldHint: false });
+    // Every tool states all three hints as true or false, never leaving one out.
+    for (const tool of result.tools) {
+      for (const hint of ["readOnlyHint", "destructiveHint", "openWorldHint"]) expect(typeof tool.annotations[hint], `${tool.name} ${hint}`).toBe("boolean");
+    }
+    const publish = result.tools.find((t: { name: string }) => t.name === "publish_post");
+    expect(publish.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true, openWorldHint: true });
+    const list = result.tools.find((t: { name: string }) => t.name === "list_posts");
+    expect(list.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
     expect(del.inputSchema).toMatchObject({ type: "object", required: ["post_id"] });
   });
 
