@@ -47,7 +47,7 @@ export default function TermsPage() {
                 and schedule content, approve publishing, and view platform
                 results from one workspace. It also provides API, MCP, and
                 webhook access for tools you authorize. The service is provided
-                by Pentridge Media.
+                by Pentridge Media LLC (Pentridge Media).
               </p>
             </section>
 
