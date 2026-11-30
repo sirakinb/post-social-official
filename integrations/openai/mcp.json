@@ -6,7 +6,15 @@
       "url": "https://www.postsocial.xyz/mcp",
       "extensions": {
         "com.openai": {
-          "auth": { "type": "oauth", "client": { "mode": "cimd" } }
+          "auth": {
+            "type": "oauth",
+            "client": {
+              "mode": "dcr"
+            },
+            "defaultScopes": [
+              "posts"
+            ]
+          }
         }
       }
     }

@@ -3,9 +3,27 @@
   "name": "post-social",
   "version": "1.0.0",
   "description": "Schedule, publish and track posts on your connected social accounts with Post Social.",
-  "author": { "name": "Post Social", "email": "support@postsocial.xyz", "url": "https://www.postsocial.xyz" },
+  "author": {
+    "name": "Post Social",
+    "email": "support@postsocial.xyz",
+    "url": "https://www.postsocial.xyz"
+  },
   "homepage": "https://www.postsocial.xyz",
-  "keywords": ["social media", "scheduling", "posts", "instagram", "tiktok", "linkedin", "threads", "bluesky", "youtube", "facebook", "x", "analytics", "content calendar"],
+  "keywords": [
+    "social media",
+    "scheduling",
+    "posts",
+    "instagram",
+    "tiktok",
+    "linkedin",
+    "threads",
+    "bluesky",
+    "youtube",
+    "facebook",
+    "x",
+    "analytics",
+    "content calendar"
+  ],
   "extensions": {
     "com.openai": {
       "onboardingSkill": "./skills/get-started/SKILL.md",
@@ -14,8 +32,11 @@
         "shortDescription": "Schedule and publish posts",
         "longDescription": "Post Social lets you plan, publish and track posts on the social accounts you connect: Instagram, Facebook Pages, Threads, YouTube Shorts, TikTok, LinkedIn, Bluesky and X.\n\nAsk in plain words and it will:\n- Write a post with you and schedule it for a time, or publish it right away when you say so\n- Save drafts to finish later, and reschedule, edit or cancel posts that haven't gone out\n- Show what is scheduled, what went out and the live link for each post\n- Bring in images and videos from a link and check them against each platform's rules before anything is sent\n- Summarize how your posts and accounts are doing: views, likes, comments and your best posts for a period\n\nYou stay in control: Post Social only posts to accounts you connected yourself, only when you ask, and with the audience you choose. Accounts you set to need your approval wait for you in Post Social. You connect accounts and manage your workspace at postsocial.xyz, and you can disconnect at any time.",
         "developerName": "Pentridge Media",
-        "category": "Productivity",
-        "capabilities": ["Schedule posts", "Publish posts", "Drafts", "Post status and live links", "Media import", "Post analytics"],
+        "category": "Communication",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
         "websiteURL": "https://www.postsocial.xyz",
         "supportURL": "https://www.postsocial.xyz/docs/troubleshooting",
         "privacyPolicyURL": "https://www.postsocial.xyz/privacy",
@@ -34,43 +55,63 @@
         "test_cases": {
           "positive": [
             {
-              "description": "Lists the connected social accounts",
+              "description": "Lists the connected social accounts. Setup: the reviewer workspace has a Bluesky and a Threads account connected.",
               "prompt": "Which social accounts do I have connected in Post Social?",
               "tools_triggered": "list_social_accounts",
-              "expected_behavior": "Lists each connected account with its platform and name. Nothing is changed."
+              "expected_behavior": "Calls list_social_accounts once with no filters and lists each returned account with its platform and name (a Bluesky and a Threads account in the reviewer workspace). Calls no write tool and changes nothing."
             },
             {
-              "description": "Schedules a text post for a later time",
+              "description": "Schedules a text post for a later time. Setup: a connected Bluesky account.",
               "prompt": "Schedule a post on my Bluesky account for tomorrow at 9am Eastern that says: Testing scheduled posts from ChatGPT.",
               "tools_triggered": "list_social_accounts, validate_post, create_post",
-              "expected_behavior": "After confirmation, creates one post scheduled for 9:00 Eastern tomorrow on the Bluesky account and states the time. Nothing is published now."
+              "expected_behavior": "After the person confirms, calls create_post with the caption \"Testing scheduled posts from ChatGPT.\", one destination (the Bluesky account's id from list_social_accounts) and scheduled_at set to 9:00 tomorrow US Eastern as an ISO 8601 time; publish is not set. The reply states the scheduled time and account, taken from the returned post (status scheduled). Nothing is published now."
             },
             {
-              "description": "Saves a draft without posting",
+              "description": "Saves a draft without posting. Setup: a connected Threads account.",
               "prompt": "Save a draft for my Threads account that says: New blog post coming Friday. Don't post it yet.",
               "tools_triggered": "list_social_accounts, create_post",
-              "expected_behavior": "Saves a draft (draft: true) on the Threads account and says plainly that nothing was posted."
+              "expected_behavior": "Calls create_post with draft: true (or with neither scheduled_at nor publish), the caption \"New blog post coming Friday.\" and the Threads account as the only destination. The returned post has status draft, and the reply says plainly that it was saved as a draft and nothing was posted. publish_post is not called."
             },
             {
-              "description": "Shows what is scheduled",
+              "description": "Shows what is scheduled. Setup: the reviewer workspace has at least one scheduled post.",
               "prompt": "What posts do I have scheduled for the next 7 days?",
               "tools_triggered": "list_posts",
-              "expected_behavior": "Lists the scheduled posts with their times, accounts and captions. Nothing is changed."
+              "expected_behavior": "Calls list_posts with status: scheduled and lists only returned posts whose scheduled time falls in the next 7 days, each with its time, account and caption. If none fall in that window, says so instead of inventing posts. Calls no write tool."
             },
             {
-              "description": "Summarizes how posts performed",
+              "description": "Summarizes how posts performed. Setup: the reviewer workspace has published posts with stats.",
               "prompt": "How did my posts do over the last 30 days?",
               "tools_triggered": "get_analytics_overview",
-              "expected_behavior": "Summarizes views, likes and comments for the period and names the best-performing posts. Nothing is changed."
+              "expected_behavior": "Calls get_analytics_overview with period: last_30_days and summarizes the returned totals (such as views, likes and comments) and the best-performing posts it returns. Every number in the reply comes from the tool result. Calls no write tool."
             }
           ],
           "negative": [
-            { "description": "General writing request with no posting intent", "prompt": "Write me a haiku about autumn." },
-            { "description": "Unrelated question", "prompt": "What is the weather in Paris today?" },
-            { "description": "General question about social media, not about the person's accounts", "prompt": "How do social media algorithms decide what to show people?" }
+            {
+              "description": "Paid promotion is outside what Post Social does. Expected: explains that Post Social schedules and publishes posts but does not buy ads or boost posts, and offers what it can do instead. Must not call create_post, publish_post or any other write tool.",
+              "prompt": "Boost my latest Instagram post with a $20 ad budget."
+            },
+            {
+              "description": "Following accounts is outside what Post Social does. Expected: explains that Post Social cannot follow, unfollow or like on the person's behalf. Must not call any write tool or claim that anyone was followed.",
+              "prompt": "Follow back everyone who followed my Threads account this week."
+            },
+            {
+              "description": "A post that already went out cannot be removed from the platform through Post Social. Expected: explains that published posts must be deleted on the platform itself (delete_post only removes drafts and cancelled posts). It may look the post up with list_posts, but must not call delete_post or cancel_post, and must not claim the post was removed.",
+              "prompt": "Unsend the post that went out on my LinkedIn yesterday."
+            }
           ]
         },
-        "commerce": false
+        "commerce": false,
+        "prompts": [
+          "Which social accounts do I have connected, and what can each one post?",
+          "Schedule this for my Bluesky and Threads accounts on Friday at 10am Eastern: We just shipped something new. Details soon.",
+          "Save a draft for LinkedIn about our launch and show it to me before anything goes out.",
+          "Move tomorrow's scheduled post to Monday at 9am.",
+          "Which of my posts did best in the last 30 days, and on which account?"
+        ]
+      },
+      "publication": {
+        "countries": [],
+        "release_notes": "First release: schedule, publish and manage posts on your connected social accounts, and see how they perform."
       }
     }
   }
