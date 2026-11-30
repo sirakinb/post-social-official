@@ -38,8 +38,14 @@ export type Operation = {
   method: "GET" | "POST" | "PATCH" | "DELETE";
   path: string; // `{name}` segments are taken from the input
   input: { properties: Record<string, JsonSchema>; required?: string[] };
-  readOnly?: boolean;
+  // Safety labels for AI apps (MCP tool annotations), checked in OpenAI's and Anthropic's reviews.
+  readOnly?: boolean; // only reads: changes nothing
+  // Deletes, overwrites, cancels, revokes access, or sends something that can't be taken
+  // back (a post, a DM, a comment reply). Only purely additive writes leave it off.
   destructive?: boolean;
+  // Reaches beyond the person's own workspace and accounts: content that goes out publicly or
+  // to other people, or a fetch from any link. Off for tools bounded to their own workspace.
+  openWorld?: boolean;
   creates?: boolean; // REST answers 201 Created
   strict?: boolean; // unknown input fields are refused (400) instead of ignored
   analytics?: boolean; // only offered where stats are switched on
@@ -190,6 +196,7 @@ const automationOperations: Operation[] = [
     input: { properties: { account_id: id("connected Instagram account or Facebook Page"), ...automationFields }, required: ["account_id", "name", "dm_message"] },
     creates: true,
     strict: true,
+    openWorld: true,
     run: (deps, caller, input) => createAutomation({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF, setting: deps.setting }, caller, { ...input, workspace_id: caller.workspaceId }),
   },
   {
@@ -201,6 +208,8 @@ const automationOperations: Operation[] = [
     path: "/v1/automations/{automation_id}",
     input: { properties: { automation_id: id("automation"), ...automationFields }, required: ["automation_id"] },
     strict: true,
+    destructive: true,
+    openWorld: true,
     run: (deps, caller, input) => updateAutomation({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF, setting: deps.setting }, caller, input),
   },
   {
@@ -266,6 +275,8 @@ const automationOperations: Operation[] = [
     input: { properties: { conversation_id: id("conversation"), text: { type: "string", maxLength: 1000 } }, required: ["conversation_id", "text"] },
     creates: true,
     strict: true,
+    destructive: true,
+    openWorld: true,
     run: (deps, caller, input) => sendMessage({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
   },
   {
@@ -277,6 +288,7 @@ const automationOperations: Operation[] = [
     path: "/v1/conversations/{conversation_id}",
     input: { properties: { conversation_id: id("conversation"), status: { type: "string", enum: ["open", "done", "archived"] } }, required: ["conversation_id", "status"] },
     strict: true,
+    destructive: true,
     run: (deps, caller, input) => setConversationStatus({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
   },
   {
@@ -308,6 +320,8 @@ const automationOperations: Operation[] = [
     input: { properties: { comment_id: id("comment"), text: { type: "string", maxLength: 1000 } }, required: ["comment_id", "text"] },
     creates: true,
     strict: true,
+    destructive: true,
+    openWorld: true,
     run: (deps, caller, input) => replyToComment({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
   },
   {
@@ -320,6 +334,8 @@ const automationOperations: Operation[] = [
     input: { properties: { comment_id: id("comment"), text: { type: "string", maxLength: 1000 } }, required: ["comment_id", "text"] },
     creates: true,
     strict: true,
+    destructive: true,
+    openWorld: true,
     run: (deps, caller, input) => dmCommenter({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
   },
   {
@@ -331,6 +347,8 @@ const automationOperations: Operation[] = [
     path: "/v1/comments/{comment_id}/hide",
     input: { properties: { comment_id: id("comment"), hidden: { type: "boolean", default: true } }, required: ["comment_id"] },
     strict: true,
+    destructive: true,
+    openWorld: true,
     run: (deps, caller, input) => hideComment({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
   },
   {
@@ -344,6 +362,7 @@ const automationOperations: Operation[] = [
     input: { properties: { comment_id: id("comment") }, required: ["comment_id"] },
     strict: true,
     destructive: true,
+    openWorld: true,
     run: (deps, caller, input) => deleteComment({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
   },
   {
@@ -374,6 +393,7 @@ const automationOperations: Operation[] = [
       required: ["contact_id"],
     },
     strict: true,
+    destructive: true,
     run: (deps, caller, input) => updateContact({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
   },
 ];
@@ -494,6 +514,7 @@ export const operations: Operation[] = [
     method: "POST",
     path: "/v1/accounts/connect-link",
     input: { properties: { platform: { type: "string", enum: PLATFORMS }, profile_id: { ...id("profile"), description: "The profile the new account goes into (from list_profiles). Optional." } }, required: ["platform"] },
+    readOnly: true,
     run: async (deps, caller, input) => {
       if (!PLATFORMS.includes(input.platform as never)) throw new ApiError(400, `Choose a platform: ${PLATFORMS.join(", ")}.`);
       const url = new URL("/beta/accounts", deps.webAppUrl);
@@ -550,6 +571,7 @@ export const operations: Operation[] = [
       },
       required: ["profile_id"],
     },
+    destructive: true,
     run: (deps, caller, input) => updateProfile(deps.sql, caller, input),
   },
   {
@@ -569,6 +591,7 @@ export const operations: Operation[] = [
     method: "POST",
     path: "/v1/accounts/{account_id}/profile",
     input: { properties: { account_id: id("connected account"), profile_id: { type: "string", description: "The profile id (from list_profiles), or none for no profile." } }, required: ["account_id", "profile_id"] },
+    destructive: true,
     run: (deps, caller, input) => moveAccount(deps.sql, caller, input),
   },
   {
@@ -578,6 +601,7 @@ export const operations: Operation[] = [
     method: "POST",
     path: "/v1/accounts/{account_id}/tiktok-delivery",
     input: { properties: { account_id: id("connected TikTok account"), delivery: { type: "string", enum: ["direct", "inbox"] } }, required: ["account_id", "delivery"] },
+    destructive: true,
     run: (deps, caller, input) => setTiktokDelivery(deps.sql, caller, input),
   },
   {
@@ -637,6 +661,7 @@ export const operations: Operation[] = [
     method: "POST",
     path: "/v1/media/import",
     input: { properties: { url: { type: "string", format: "uri", description: "A public https link to the file." }, name: { type: "string", maxLength: 200 } }, required: ["url"] },
+    openWorld: true,
     run: (deps, caller, input) => mediaActions.import(mediaDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
   },
   {
@@ -702,6 +727,8 @@ export const operations: Operation[] = [
     path: "/v1/posts",
     input: { properties: createPostInput, required: ["destinations"] },
     strict: true,
+    destructive: true,
+    openWorld: true,
     run: async (deps, caller, input) => {
       rejectUnknownFields({ name: "create_post", input: { properties: createPostInput } }, input);
       if (input.publish !== undefined && input.publish !== "now") throw new ApiError(400, 'publish can only be "now". To publish later, use scheduled_at instead.');
@@ -767,6 +794,7 @@ export const operations: Operation[] = [
     method: "PATCH",
     path: "/v1/posts/{post_id}",
     input: { properties: { post_id: id("post"), ...postBody }, required: ["post_id"] },
+    destructive: true,
     run: async (deps, caller, input) => withNextStep(await postActions.update({ sql: deps.sql }, caller, input)),
   },
   {
@@ -776,6 +804,8 @@ export const operations: Operation[] = [
     method: "POST",
     path: "/v1/posts/{post_id}/publish",
     input: { properties: { post_id: id("post"), scheduled_at: { ...schedule, description: `${schedule.description} Leave out to publish now.` } }, required: ["post_id"] },
+    destructive: true,
+    openWorld: true,
     run: async (deps, caller, input) => afterSubmit(deps, caller, await postActions.submit({ sql: deps.sql }, caller, input)),
   },
   {
@@ -785,6 +815,8 @@ export const operations: Operation[] = [
     method: "POST",
     path: "/v1/posts/{post_id}/reschedule",
     input: { properties: { post_id: id("post"), scheduled_at: { ...schedule, description: "The new time, ISO 8601 with a timezone." } }, required: ["post_id", "scheduled_at"] },
+    destructive: true,
+    openWorld: true,
     run: async (deps, caller, input) => withNextStep(await postActions.reschedule({ sql: deps.sql }, caller, input)),
   },
   {
@@ -812,6 +844,8 @@ export const operations: Operation[] = [
       },
       required: ["post_id"],
     },
+    destructive: true,
+    openWorld: true,
     run: async (deps, caller, input) => withNextStep(await postActions.retry({ sql: deps.sql }, caller, input)),
   },
   {
@@ -828,6 +862,7 @@ export const operations: Operation[] = [
       },
       required: ["post_id", "account_id"],
     },
+    destructive: true,
     run: async (deps, caller, input) => withNextStep(await postActions.mark_published({ sql: deps.sql }, caller, input)),
   },
   {
@@ -871,6 +906,7 @@ export const operations: Operation[] = [
     path: "/v1/billing/x-limit",
     input: { properties: { monthly_limit: { type: "number", minimum: 0, maximum: 10000, description: "US dollars a month, e.g. 10." } }, required: ["monthly_limit"] },
     strict: true,
+    destructive: true,
     run: async (deps, caller, input) => {
       if (caller.mode === "test") throw new ApiError(403, "Test keys cannot change billing settings. Use a live key.");
       if (input.monthly_limit === undefined || input.monthly_limit === null || input.monthly_limit === "") throw new ApiError(400, "Send monthly_limit in US dollars, e.g. 10.");

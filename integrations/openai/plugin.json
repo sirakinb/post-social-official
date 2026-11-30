@@ -1,0 +1,77 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "post-social",
+  "version": "1.0.0",
+  "description": "Schedule, publish and track posts on your connected social accounts with Post Social.",
+  "author": { "name": "Post Social", "email": "support@postsocial.xyz", "url": "https://www.postsocial.xyz" },
+  "homepage": "https://www.postsocial.xyz",
+  "keywords": ["social media", "scheduling", "posts", "instagram", "tiktok", "linkedin", "threads", "bluesky", "youtube", "facebook", "x", "analytics", "content calendar"],
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/get-started/SKILL.md",
+      "interface": {
+        "displayName": "Post Social",
+        "shortDescription": "Schedule and publish posts",
+        "longDescription": "Post Social lets you plan, publish and track posts on the social accounts you connect: Instagram, Facebook Pages, Threads, YouTube Shorts, TikTok, LinkedIn, Bluesky and X.\n\nAsk in plain words and it will:\n- Write a post with you and schedule it for a time, or publish it right away when you say so\n- Save drafts to finish later, and reschedule, edit or cancel posts that haven't gone out\n- Show what is scheduled, what went out and the live link for each post\n- Bring in images and videos from a link and check them against each platform's rules before anything is sent\n- Summarize how your posts and accounts are doing: views, likes, comments and your best posts for a period\n\nYou stay in control: Post Social only posts to accounts you connected yourself, only when you ask, and with the audience you choose. Accounts you set to need your approval wait for you in Post Social. You connect accounts and manage your workspace at postsocial.xyz, and you can disconnect at any time.",
+        "developerName": "Pentridge Media",
+        "category": "Productivity",
+        "capabilities": ["Schedule posts", "Publish posts", "Drafts", "Post status and live links", "Media import", "Post analytics"],
+        "websiteURL": "https://www.postsocial.xyz",
+        "supportURL": "https://www.postsocial.xyz/docs/troubleshooting",
+        "privacyPolicyURL": "https://www.postsocial.xyz/privacy",
+        "termsOfServiceURL": "https://www.postsocial.xyz/terms",
+        "defaultPrompt": [
+          "Schedule a Bluesky post for tomorrow at 9am",
+          "What do I have scheduled this week?",
+          "How did my posts do over the last 30 days?"
+        ],
+        "brandColor": "#6D3FE6",
+        "brandColorDark": "#9B6CFF",
+        "logo": "./assets/logo.png",
+        "composerIcon": "./assets/composer-icon.png"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Lists the connected social accounts",
+              "prompt": "Which social accounts do I have connected in Post Social?",
+              "tools_triggered": "list_social_accounts",
+              "expected_behavior": "Lists each connected account with its platform and name. Nothing is changed."
+            },
+            {
+              "description": "Schedules a text post for a later time",
+              "prompt": "Schedule a post on my Bluesky account for tomorrow at 9am Eastern that says: Testing scheduled posts from ChatGPT.",
+              "tools_triggered": "list_social_accounts, validate_post, create_post",
+              "expected_behavior": "After confirmation, creates one post scheduled for 9:00 Eastern tomorrow on the Bluesky account and states the time. Nothing is published now."
+            },
+            {
+              "description": "Saves a draft without posting",
+              "prompt": "Save a draft for my Threads account that says: New blog post coming Friday. Don't post it yet.",
+              "tools_triggered": "list_social_accounts, create_post",
+              "expected_behavior": "Saves a draft (draft: true) on the Threads account and says plainly that nothing was posted."
+            },
+            {
+              "description": "Shows what is scheduled",
+              "prompt": "What posts do I have scheduled for the next 7 days?",
+              "tools_triggered": "list_posts",
+              "expected_behavior": "Lists the scheduled posts with their times, accounts and captions. Nothing is changed."
+            },
+            {
+              "description": "Summarizes how posts performed",
+              "prompt": "How did my posts do over the last 30 days?",
+              "tools_triggered": "get_analytics_overview",
+              "expected_behavior": "Summarizes views, likes and comments for the period and names the best-performing posts. Nothing is changed."
+            }
+          ],
+          "negative": [
+            { "description": "General writing request with no posting intent", "prompt": "Write me a haiku about autumn." },
+            { "description": "Unrelated question", "prompt": "What is the weather in Paris today?" },
+            { "description": "General question about social media, not about the person's accounts", "prompt": "How do social media algorithms decide what to show people?" }
+          ]
+        },
+        "commerce": false
+      }
+    }
+  }
+}

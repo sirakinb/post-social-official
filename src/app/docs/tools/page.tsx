@@ -18,7 +18,7 @@ export default function ToolsPage() {
           <details key={op.name} className="group px-5 py-3">
             <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-2">
               <span className="font-mono text-sm text-ink">{op.name}</span>
-              <span className="text-xs text-ink-subtle">{op.title}{op.destructive ? " · removes or cancels" : ""}</span>
+              <span className="text-xs text-ink-subtle">{op.title}{op.destructive ? " · sends, removes or overwrites" : ""}</span>
             </summary>
             <p className="mt-2 text-sm text-ink-muted">{op.description}</p>
             <p className="mt-2 break-words font-mono text-xs text-ink-subtle">{op.method} {op.path} · {op.cli}</p>
