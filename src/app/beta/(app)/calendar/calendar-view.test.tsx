@@ -28,6 +28,42 @@ describe("monthRange", () => {
   });
 });
 
+describe("a day with more posts than fit", () => {
+  // Five posts today, an hour apart from 9 AM.
+  const posts = Array.from({ length: 5 }, (_, i) => {
+    const at = new Date();
+    at.setHours(9 + i, 0, 0, 0);
+    return { id: `p${i}`, status: "scheduled", caption: `Post number ${i + 1}`, at: at.toISOString(), scheduled: true, by: null, via: "web", thumb: null, destinations: [{ platform: "instagram", status: "scheduled", account: "Still App", liveUrl: null }] };
+  });
+
+  it("opens the rest in place, and each one opens its card", async () => {
+    const { render, screen, fireEvent, waitFor } = await import("@testing-library/react");
+    const { CalendarView } = await import("./calendar-view");
+    const { unmount } = render(<CalendarView posts={posts} anchor={new Date().toISOString()} canEdit initialView="month" />);
+    const more = await waitFor(() => screen.getByRole("button", { name: "+2 more" }));
+    expect(screen.queryByText("Post number 5")).toBeNull();
+
+    fireEvent.click(more);
+    // Still the month, now with all five and a way to fold the day back.
+    expect(screen.getByRole("radio", { name: "Month" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Post number 4")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(screen.getByText("Post number 5"));
+    const card = screen.getByRole("dialog", { name: "Post" });
+    expect(card).toHaveTextContent("Post number 5");
+    expect(screen.getByRole("link", { name: "Edit" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel post" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Post" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+    expect(screen.queryByText("Post number 5")).toBeNull();
+    expect(screen.getByRole("button", { name: "+2 more" })).toBeInTheDocument();
+    unmount();
+  });
+});
+
 describe("CalendarView on a phone", () => {
   it("opens on the list when no view was chosen, and respects a chosen one", async () => {
     const { render, screen, waitFor } = await import("@testing-library/react");
