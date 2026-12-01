@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { FailedPostActions } from "@/components/beta/failed-post-actions";
 import { ActorMark, type ActorKind } from "@/components/beta/marks";
 import { Label, PlatformMark, Status, Thumb, type Tone } from "@/components/beta/ui";
@@ -100,6 +100,14 @@ export function CalendarView({ posts, anchor, canEdit, initialView }: { posts: C
   // Months from the anchor's month (month and list), or weeks from the anchor's week.
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
+  // Days showing every post, after "+N more" was clicked (by the day's start time).
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
+  const toggleDay = (day: number) =>
+    setExpanded((was) => {
+      const next = new Set(was);
+      if (!next.delete(day)) next.add(day);
+      return next;
+    });
 
   const anchorAt = Date.parse(anchor);
   const anchorDate = new Date(anchorAt);
@@ -134,11 +142,13 @@ export function CalendarView({ posts, anchor, canEdit, initialView }: { posts: C
   };
   // Outside the loaded window: ask the server for posts around the new dates.
   const goTo = (step: number) => {
+    setExpanded(new Set());
     const next = rangeFor(view, offset + step);
     if (loaded(next)) setOffset(offset + step);
     else reload(view, next.start + Math.floor(next.days / 2) * DAY);
   };
   const goToday = () => {
+    setExpanded(new Set());
     if (Math.abs(today - anchorAt) < 7 * DAY) setOffset(0);
     else reload(view);
   };
@@ -152,6 +162,7 @@ export function CalendarView({ posts, anchor, canEdit, initialView }: { posts: C
       const d = new Date(range.start + 3 * DAY);
       setOffset((d.getFullYear() - anchorDate.getFullYear()) * 12 + d.getMonth() - anchorDate.getMonth());
     }
+    setExpanded(new Set());
     setViewState(mode);
   };
 
@@ -236,7 +247,9 @@ export function CalendarView({ posts, anchor, canEdit, initialView }: { posts: C
               const weekend = i % 7 >= 5;
               // In the month view, the days of the neighbouring months are dimmed.
               const outside = view === "month" && dayStart.getMonth() !== shownMonth.getMonth();
+              // A full day shows its first few posts; "+N more" opens the rest in place.
               const limit = view === "month" ? 3 : 4;
+              const all = expanded.has(key);
               return (
                 <div key={key} className={cn("border-b border-r border-ps-fg/[0.05] p-2", view === "month" ? "min-h-[112px]" : "min-h-[160px]", weekend ? "bg-ps-weekend" : "bg-ps-ground", (key < today || outside) && "opacity-60", isToday && "shadow-[inset_0_2px_0_#9B6CFF]")}>
                   <div className="mb-1.5 flex items-center justify-between">
@@ -244,7 +257,7 @@ export function CalendarView({ posts, anchor, canEdit, initialView }: { posts: C
                     <span className={cn("font-mono text-[11px]", isToday ? "rounded-full bg-ps-plum px-1.5 text-ps-ground" : "text-ps-subtle")}>{dayStart.getDate()}</span>
                   </div>
                   <div className="flex flex-col gap-1">
-                    {items.slice(0, limit).map((p) => (
+                    {(all ? items : items.slice(0, limit)).map((p) => (
                       <button
                         key={p.id}
                         type="button"
@@ -259,7 +272,11 @@ export function CalendarView({ posts, anchor, canEdit, initialView }: { posts: C
                         {p.destinations.length > 1 && <span className="font-mono text-[10px] text-ps-subtle">+{p.destinations.length - 1}</span>}
                       </button>
                     ))}
-                    {items.length > limit && <button type="button" onClick={() => setView("list")} className="text-left text-[11px] text-ps-subtle hover:text-ps-text">+{items.length - limit} more</button>}
+                    {items.length > limit && (
+                      <button type="button" aria-expanded={all} onClick={() => toggleDay(key)} className="text-left text-[11px] text-ps-subtle hover:text-ps-text">
+                        {all ? "Show less" : `+${items.length - limit} more`}
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -309,8 +326,18 @@ function PostCard({ post, canEdit, onClose }: { post: CalendarPost; canEdit: boo
     router.refresh();
   }
 
+  // Escape closes the card.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  // Sits above the support chat bubble (bottom right), which would otherwise cover Close.
   return (
-    <div role="dialog" aria-label="Post" className="fixed bottom-6 right-6 z-40 w-[360px] overflow-hidden rounded-2xl border border-ps-fg/10 bg-ps-dialog shadow-[0_24px_60px_rgba(0,0,0,0.55)]">
+    <div role="dialog" aria-label="Post" className="fixed bottom-24 right-4 z-40 w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-ps-fg/10 bg-ps-dialog shadow-[0_24px_60px_rgba(0,0,0,0.55)] sm:right-6">
       <div className="flex items-start gap-3 p-4">
         <Thumb url={post.thumb?.url ?? null} isVideo={post.thumb?.isVideo ?? false} size={56} />
         <div className="min-w-0 flex-1">
