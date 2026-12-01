@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-01T18:00:00-05:00",
+    kind: "Improved",
+    title: "See a full day without leaving the calendar",
+    body: "When a day has more posts than fit, clicking +2 more now opens the rest right there in the calendar, and Show less folds the day back. Click any of them to edit, move or cancel it. The post card also sits clear of the chat bubble, so Close is always in reach, and Escape closes it.",
+  },
+  {
     at: "2026-11-29T18:00:00-05:00",
     kind: "Improved",
     title: "Your AI agent checks before it sends",
