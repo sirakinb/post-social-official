@@ -35,7 +35,7 @@ connecting accounts stay with a person). Environments and promotion: `environmen
 | Shared logic | `backend/lib` | Everything the functions and worker share: `publishing/` (posts, approvals, checks per platform), `media/`, `connections/` (platform sign-in, encrypted tokens), `oauth/` (our OAuth server), `api/` (operations, REST, MCP, OpenAPI), `rate-limit.ts`, `telemetry.ts`. Runtime-neutral, so it runs in Deno (functions), Node (worker, tests) and later a mobile app. |
 | Worker | `worker/` | Node container. Job loops (3 slots) plus timed sweeps; see below. |
 | CLI | `cli/` | `postsocial` (npm, not published yet): sign in, post, upload, everything the API offers. |
-| Claude Code plugin | `integrations/claude-code` | MCP connection plus a skill (not published yet). |
+| Claude plugin | Its own public repo, [`sirakinb/post-social-claude-plugin`](https://github.com/sirakinb/post-social-claude-plugin) | MCP connection plus a skill. Submitted to Claude's plugin directory on 2026-12-01. |
 | Database | `migrations/` | SQL migrations, applied to dev then promoted. |
 
 ## Accounts and access
