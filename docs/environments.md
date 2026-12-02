@@ -569,10 +569,15 @@ apps under API keys, Connected apps.
   http://localhost:3333 <command>`. Its commands come from the server's OpenAPI document.
   **Not published yet:** publishing needs the owner's npm account (`npm login`, then
   `cd cli && npm publish` after a build). Decide the license first.
-- `integrations/claude-code/` is the Claude Code plugin (MCP server + `post-social` skill)
-  and a marketplace file. `claude plugin validate integrations/claude-code` checks it.
-  **Not distributed yet:** a marketplace must live in a public GitHub repo (this one is
-  private), e.g. `postsocial/claude-code`.
+- The Claude plugin (MCP server + `post-social` skill, and a marketplace file) lives in its
+  own public repo, https://github.com/sirakinb/post-social-claude-plugin, not in this one.
+  Claude's plugin directory reads that repo, and it can't be swapped for another after
+  submitting. `claude plugin validate . --profile directory` in that repo checks it. People
+  install it with `/plugin marketplace add sirakinb/post-social-claude-plugin`, then
+  `/plugin install post-social@post-social`. When agent tools change here, update the skill
+  there and raise `version` in its `.claude-plugin/plugin.json`.
+- `integrations/openai/` is the package for the ChatGPT and Codex plugin directory
+  (`npm run plugin:openai` builds the ZIP).
 - `/docs` (setup for Claude, ChatGPT, Claude Code, Cursor, the CLI and REST) and
   `/llms.txt` are generated from the operations list, like the API itself.
 
