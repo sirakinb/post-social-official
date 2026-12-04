@@ -28,6 +28,19 @@ import { createProfile, deleteProfile, moveAccount, setTiktokDelivery, updatePro
 import { clientKey, clientMetadata, publicJwk } from "../../lib/connections/atproto";
 import { receiveWebhook, verifyWebhook, type WebhookForward } from "../../lib/inbox/webhooks";
 
+// One line in the service's logs for each refused attempt to connect an account, so we can
+// tell why someone got stuck. Only the platform and a short reason code: never what they
+// typed (a handle names a person).
+function logRefusedStart(platform: unknown, error: ApiError) {
+  console.log(JSON.stringify({
+    time: new Date().toISOString(),
+    message: "connect refused",
+    platform: isPlatform(platform) ? platform : null,
+    status: error.status,
+    reason: /^[A-Za-z0-9_]{1,40}$/.test(error.reason ?? "") ? error.reason : "other",
+  }));
+}
+
 export type ConnectionsHandlerDeps = ConnectionDeps & {
   userForToken: (token: string | null) => Promise<SignedInUser | null>;
   webAppHome: string; // where to send people when there is no saved return address
@@ -135,8 +148,14 @@ export function createConnectionsHandler(deps: ConnectionsHandlerDeps) {
           return json(200, await completeConnection(deps, body.platform, params, user.id), headers);
         }
         if (isPersonAction(path)) return json(200, await PERSON_ACTIONS[path](deps, caller, body), headers);
-        const result = path === "/start" ? await startConnection(deps, caller, body) : await disconnectAccount(deps, caller, body);
-        return json(200, result, headers);
+        if (path === "/start") {
+          const started = await startConnection(deps, caller, body).catch((error) => {
+            if (error instanceof ApiError) logRefusedStart(body.platform, error);
+            throw error;
+          });
+          return json(200, started, headers);
+        }
+        return json(200, await disconnectAccount(deps, caller, body), headers);
       }
 
       return json(404, { error: "Not found." });
