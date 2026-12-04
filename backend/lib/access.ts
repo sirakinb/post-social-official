@@ -2,7 +2,8 @@
 // plain-language message, and workspace membership with the caller's actor.
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  // `reason` is a short code for our logs (never shown, never what the person typed).
+  constructor(public status: number, message: string, public reason?: string) {
     super(message);
   }
 }
@@ -35,7 +36,7 @@ export type Membership = { role: string; actor_id: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function requireUuid(value: unknown, label: string): string {
-  if (typeof value !== "string" || !UUID.test(value)) throw new ApiError(400, `${label} is missing or not valid.`);
+  if (typeof value !== "string" || !UUID.test(value)) throw new ApiError(400, `${label} is missing or not valid.`, "invalid_id");
   return value;
 }
 

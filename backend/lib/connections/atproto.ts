@@ -169,9 +169,18 @@ export function safeHttpsUrl(value: unknown, what: string) {
   return url;
 }
 
+const EMPTY_BOX = "leave the box empty to sign in on Bluesky's own page";
+
+// What people type in the handle box: "@name.bsky.social", or just "name". Most accounts
+// are on bsky.social, so a name on its own means that one.
 export function normalizeHandle(value: unknown) {
-  const handle = String(value ?? "").trim().replace(/^@/, "").toLowerCase();
+  let handle = String(value ?? "").trim().replace(/^@/, "").toLowerCase();
   if (!handle) return null;
+  // Bluesky lets people sign in with an email, so some type it here. It isn't a handle.
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(handle)) {
+    throw new AtprotoError(`That's an email address. Enter your Bluesky handle (for example name.bsky.social), or ${EMPTY_BOX}.`, "email_as_handle");
+  }
+  if (/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(handle)) handle = `${handle}.bsky.social`;
   if (!/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(handle) || handle.length > 253) {
     throw new AtprotoError("That doesn't look like a Bluesky handle (for example name.bsky.social).", "invalid_handle");
   }
@@ -181,8 +190,12 @@ export function normalizeHandle(value: unknown) {
 export async function resolveHandle(http: typeof fetch, handle: string) {
   const url = new URL(`${PUBLIC_APPVIEW}/xrpc/com.atproto.identity.resolveHandle`);
   url.searchParams.set("handle", handle);
-  const body = await readJson(await http(url), `Looking up @${handle}`);
-  if (typeof body.did !== "string" || !body.did.startsWith("did:")) throw new AtprotoError(`Bluesky has no account @${handle}.`, "unknown_handle");
+  // Bluesky answers "no such handle" with an error, which says the same thing as no account.
+  const response = await http(url);
+  const body = response.status === 400 ? {} : await readJson(response, `Looking up @${handle}`);
+  if (typeof body.did !== "string" || !body.did.startsWith("did:")) {
+    throw new AtprotoError(`Bluesky has no account @${handle}. Check the spelling, or ${EMPTY_BOX}.`, "unknown_handle");
+  }
   return body.did as string;
 }
 

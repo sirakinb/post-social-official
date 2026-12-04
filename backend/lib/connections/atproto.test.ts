@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { clientMetadata, dpopFetch, finishSignIn, newDpopKey, normalizeHandle, publicJwk, refreshSession, safeHttpsUrl, startSignIn, type BlueskySession, type PendingSignIn } from "./atproto";
+import { AtprotoError, clientMetadata, dpopFetch, finishSignIn, newDpopKey, normalizeHandle, publicJwk, refreshSession, resolveHandle, safeHttpsUrl, startSignIn, type BlueskySession, type PendingSignIn } from "./atproto";
 
 const PDS = "https://morel.us-east.host.bsky.network";
 const ISSUER = "https://bsky.social";
@@ -156,6 +156,37 @@ describe("Bluesky sign-in", () => {
     expect(normalizeHandle(" @Aki.BSKY.social ")).toBe("aki.bsky.social");
     expect(normalizeHandle("")).toBeNull();
     expect(() => normalizeHandle("not a handle")).toThrow("doesn't look like a Bluesky handle");
+  });
+
+  it("reads a name on its own as that name on bsky.social", () => {
+    expect(normalizeHandle("vida")).toBe("vida.bsky.social");
+    expect(normalizeHandle(" @Vida-Posts ")).toBe("vida-posts.bsky.social");
+    expect(normalizeHandle("vida.example.com")).toBe("vida.example.com");
+    for (const bad of ["-vida", "vida-", "vida_posts", "vida posts", "vida."]) {
+      expect(() => normalizeHandle(bad), bad).toThrow("doesn't look like a Bluesky handle");
+    }
+  });
+
+  it("says an email address is not a handle", () => {
+    const refused = (() => { try { normalizeHandle("Vida@Example.com"); } catch (error) { return error; } })();
+    expect(refused).toBeInstanceOf(AtprotoError);
+    expect((refused as AtprotoError).code).toBe("email_as_handle");
+    expect((refused as AtprotoError).message).toContain("That's an email address");
+    expect((refused as AtprotoError).message).not.toMatch(/vida/i);
+  });
+
+  it("says so plainly when Bluesky has no such account", async () => {
+    // What Bluesky's lookup really answers for a handle nobody has.
+    const missing = (async () => json({ error: "InvalidRequest", message: "Unable to resolve handle" }, 400)) as typeof fetch;
+    const refused = await resolveHandle(missing, "vida.bsky.social").catch((error) => error);
+    expect(refused).toBeInstanceOf(AtprotoError);
+    expect(refused.code).toBe("unknown_handle");
+    expect(refused.message).toBe("Bluesky has no account @vida.bsky.social. Check the spelling, or leave the box empty to sign in on Bluesky's own page.");
+    // Bluesky being down is a different thing, and is not blamed on the handle.
+    const down = (async () => json({}, 503)) as typeof fetch;
+    await expect(resolveHandle(down, "vida.bsky.social")).rejects.toThrow("Looking up @vida.bsky.social failed (503).");
+    const found = (async () => json({ did: "did:plc:abcdefghijklmnopqrstuvwx" })) as typeof fetch;
+    expect(await resolveHandle(found, "vida.bsky.social")).toBe("did:plc:abcdefghijklmnopqrstuvwx");
   });
 });
 
