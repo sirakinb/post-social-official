@@ -66,9 +66,9 @@ export function originAllowedFor(returnTo: string, allowed: string[]) {
 
 export async function startConnection(deps: ConnectionDeps, caller: Caller, input: { workspace_id?: unknown; platform?: unknown; return_to?: unknown; handle?: unknown; profile_id?: unknown }) {
   const workspaceId = requireUuid(input.workspace_id, "Workspace");
-  if (!isPlatform(input.platform)) throw new ApiError(400, `Choose a platform: ${PLATFORMS.join(", ")}.`);
+  if (!isPlatform(input.platform)) throw new ApiError(400, `Choose a platform: ${PLATFORMS.join(", ")}.`, "unknown_platform");
   const returnTo = typeof input.return_to === "string" ? input.return_to : "";
-  if (returnTo && !originAllowedFor(returnTo, deps.allowedReturnOrigins)) throw new ApiError(400, "That return address is not allowed.");
+  if (returnTo && !originAllowedFor(returnTo, deps.allowedReturnOrigins)) throw new ApiError(400, "That return address is not allowed.", "return_address");
   // Signing in to a platform is the person's step; AIs hand them a connect link instead.
   if (isAgentCaller(caller)) throw new ApiError(403, "Accounts are connected by a person in the Post Social web app. Use a connect link.");
   await membership(deps.sql, caller, workspaceId, true, "Reviewers cannot connect accounts.");
@@ -83,7 +83,7 @@ export async function startConnection(deps: ConnectionDeps, caller: Caller, inpu
     [workspaceId, input.platform],
   );
   if (limit && limit.connected >= limit.max && limit.on_platform === 0) {
-    throw new ApiError(402, accountLimitMessage(new Error(`Your ${limit.plan_name} plan allows ${limit.max} connected accounts`)) ?? "This workspace is at its account limit.");
+    throw new ApiError(402, accountLimitMessage(new Error(`Your ${limit.plan_name} plan allows ${limit.max} connected accounts`)) ?? "This workspace is at its account limit.", "account_limit");
   }
   // The profile the new account goes into, if one was chosen.
   let profileId: string | null = null;
@@ -101,7 +101,7 @@ export async function startConnection(deps: ConnectionDeps, caller: Caller, inpu
     // Bluesky's sign-in is pushed to the account's server first; what it needs to finish
     // (the PKCE verifier and the DPoP key) is kept encrypted with the state.
     const started = await startSignIn(deps.setting, deps.http ?? fetch, state, redirectUri, input.handle).catch((error) => {
-      throw new ApiError(400, error instanceof AtprotoError ? error.message : "Bluesky sign-in could not start. Try again.");
+      throw new ApiError(400, error instanceof AtprotoError ? error.message : "Bluesky sign-in could not start. Try again.", error instanceof AtprotoError ? error.code : "bluesky_unreachable");
     });
     url = started.url;
     const sealed = await seal(started.pending, await importKey(deps.setting("CREDENTIAL_ENCRYPTION_KEY")));

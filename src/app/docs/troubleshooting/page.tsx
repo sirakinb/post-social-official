@@ -24,7 +24,9 @@ const CONNECTING: Row[] = [
   { sees: "“Meta connected but shared no Facebook Pages. Reconnect and choose at least one Page in Edit settings.”", fix: "Connect again and choose at least one Page when Facebook asks." },
   { sees: "“Meta returned <n> Facebook Page(s), but none allow posting. Reconnect and give Post Social access to manage a Page.”", fix: "Connect again and give Post Social access to manage a Page." },
   { sees: "“Google did not return lasting access. Remove Post Social at myaccount.google.com/permissions, then connect again.”", fix: "Remove Post Social from your Google account’s permissions, then connect YouTube again." },
-  { sees: "“Bluesky sign-in could not start. Try again.”", fix: "Check the handle you entered (for example name.bsky.social) and try again." },
+  { sees: "“Bluesky has no account @<handle>.”", fix: "Check the spelling of your handle (for example name.bsky.social; a name on its own is read as name.bsky.social). Or leave the box empty and sign in on Bluesky’s own page." },
+  { sees: "“That’s an email address. Enter your Bluesky handle…”", fix: "Enter your handle (for example name.bsky.social) instead of your email, or leave the box empty and sign in on Bluesky’s own page." },
+  { sees: "“Bluesky sign-in could not start. Try again.”", fix: "Bluesky didn’t answer. Wait a minute and try again." },
   { sees: "“Accounts are connected by a person in the Post Social web app. Use a connect link.”", fix: "An AI can’t connect accounts. Ask it for a connect link and open it yourself." },
 ];
 
