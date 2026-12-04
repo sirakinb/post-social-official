@@ -14,7 +14,7 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    at: "2026-12-04T01:00:00-05:00",
+    at: "2026-12-04T06:00:00-05:00",
     kind: "Improved",
     title: "Connecting Bluesky is more forgiving",
     body: "When you connect Bluesky you can now type just your name, such as sam, and Post Social reads it as sam.bsky.social. If Bluesky has no account with that handle, or you typed your email by mistake, the message now says so plainly and tells you what to do. You can still leave the box empty and sign in on Bluesky's own page.",
