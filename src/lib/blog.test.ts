@@ -1,0 +1,190 @@
+import { readFileSync } from "fs";
+import path from "path";
+import { describe, expect, it } from "vitest";
+import { availableOperations } from "../../backend/lib/api/operations";
+import { llmsText, MCP_URL } from "./api-docs";
+import { BLOG_FEED_PATH, BLOG_POSTS, blogFeed, blogJsonLd, blogPath, blogPost, inline, plain, postJsonLd, postTexts, readingMinutes, wordCount, type BlogPost } from "./blog";
+import { PUBLIC_PATHS } from "./public-pages";
+import { SITE } from "./site";
+
+// Pages a post may link to that are not in the sitemap.
+const OTHER_PAGES = ["/beta/signup", "/beta/login"];
+
+const links = (post: BlogPost) =>
+  postTexts(post)
+    .flatMap(inline)
+    .filter((part) => part.kind === "link")
+    .map((part) => (part as { href: string }).href);
+
+describe("inline", () => {
+  it("reads code, bold and links, and leaves everything else as text", () => {
+    expect(inline("Add `the address` to **Claude**, then read [the docs](/docs/connect).")).toEqual([
+      { kind: "text", text: "Add " },
+      { kind: "code", text: "the address" },
+      { kind: "text", text: " to " },
+      { kind: "bold", text: "Claude" },
+      { kind: "text", text: ", then read " },
+      { kind: "link", text: "the docs", href: "/docs/connect" },
+      { kind: "text", text: "." },
+    ]);
+    expect(plain("Add `the address` to **Claude**, then read [the docs](/docs/connect).")).toBe("Add the address to Claude, then read the docs.");
+  });
+
+  it("only links to this site or an https address, and never reads HTML", () => {
+    expect(inline("[x](javascript:alert(1))").some((part) => part.kind === "link")).toBe(false);
+    expect(inline("[x](http://example.com)").some((part) => part.kind === "link")).toBe(false);
+    // "//example.com" would leave this site while looking like a path on it.
+    expect(inline("[x](//example.com)")).toEqual([{ kind: "text", text: "[x](//example.com)" }]);
+    expect(inline("[x](https://example.com/a)")).toEqual([{ kind: "link", text: "x", href: "https://example.com/a" }]);
+    expect(inline("<script>alert(1)</script>")).toEqual([{ kind: "text", text: "<script>alert(1)</script>" }]);
+  });
+});
+
+describe("every blog post", () => {
+  it("has its own address, newest first, with a time that says its offset", () => {
+    expect(BLOG_POSTS.length).toBeGreaterThan(0);
+    expect(new Set(BLOG_POSTS.map((post) => post.slug)).size).toBe(BLOG_POSTS.length);
+    const times = BLOG_POSTS.map((post) => Date.parse(post.publishedAt));
+    expect([...times].sort((a, b) => b - a)).toEqual(times);
+    for (const post of BLOG_POSTS) {
+      expect(post.slug).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+      for (const at of [post.publishedAt, ...(post.updatedAt ? [post.updatedAt] : [])]) {
+        expect(Number.isNaN(Date.parse(at))).toBe(false);
+        expect(at).toMatch(/[+-]\d\d:\d\d$|Z$/);
+      }
+      expect(blogPost(post.slug)).toBe(post);
+    }
+    expect(blogPost("no-such-post")).toBeNull();
+  });
+
+  it("fits where search results and share cards show it", () => {
+    for (const post of BLOG_POSTS) {
+      expect(post.title.length).toBeGreaterThanOrEqual(20);
+      expect(post.title.length).toBeLessThanOrEqual(65);
+      expect(post.description.length).toBeGreaterThanOrEqual(110);
+      expect(post.description.length).toBeLessThanOrEqual(165);
+      // The description is plain text: it is shown as is.
+      expect(plain(post.description)).toBe(post.description);
+    }
+  });
+
+  it("opens with the answer, asks its headings as questions, and ends with questions people ask", () => {
+    for (const post of BLOG_POSTS) {
+      expect(plain(post.answer).split(/\s+/).length).toBeGreaterThanOrEqual(25);
+      expect(plain(post.answer).split(/\s+/).length).toBeLessThanOrEqual(80);
+      expect(post.sections.length).toBeGreaterThanOrEqual(3);
+      const ids = [...post.sections.map((section) => section.id), "questions"];
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const section of post.sections) {
+        expect(section.id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+        expect(section.heading.endsWith("?")).toBe(true);
+        expect(section.blocks.length).toBeGreaterThan(0);
+      }
+      expect(post.faq.length).toBeGreaterThanOrEqual(3);
+      for (const item of post.faq) expect(item.q.endsWith("?")).toBe(true);
+      expect(wordCount(post)).toBeGreaterThanOrEqual(400);
+      expect(readingMinutes(post)).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it("links only to pages that exist on this site, by their path", () => {
+    const known = new Set([...PUBLIC_PATHS, ...OTHER_PAGES]);
+    for (const post of BLOG_POSTS) {
+      for (const href of links(post)) {
+        // Links to this site are written as paths, so they follow the site wherever it runs.
+        expect(href.startsWith(SITE)).toBe(false);
+        if (href.startsWith("/")) expect(known.has(href.split("#")[0]), `${post.slug} links to ${href}`).toBe(true);
+      }
+    }
+  });
+
+  it("keeps to the house words", () => {
+    for (const post of BLOG_POSTS) {
+      const text = postTexts(post).map(plain).join("\n");
+      // "AI agent", "your agent" or the app's name, never "AI" or "an AI" on its own.
+      expect(text).not.toMatch(/\bAIs?\b(?! (agents?|apps?|answers)\b)/);
+      expect(text).not.toMatch(/\bship(s|ped|ping)?\b/i);
+      expect(text).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
+    }
+  });
+});
+
+describe("what search engines read", () => {
+  it("describes the blog and its posts", () => {
+    const graph = blogJsonLd()["@graph"];
+    const blog = graph.find((node) => node["@type"] === "Blog") as { url: string; blogPost: { url: string }[] };
+    expect(blog.url).toBe(`${SITE}/blog`);
+    expect(blog.blogPost.map((post) => post.url)).toEqual(BLOG_POSTS.map((post) => `${SITE}${blogPath(post.slug)}`));
+    expect(graph.some((node) => node["@type"] === "BreadcrumbList")).toBe(true);
+  });
+
+  it("describes each post as an article, with its place on the site and its questions", () => {
+    for (const post of BLOG_POSTS) {
+      const graph = postJsonLd(post)["@graph"] as Record<string, unknown>[];
+      const url = `${SITE}${blogPath(post.slug)}`;
+      const article = graph.find((node) => node["@type"] === "BlogPosting")!;
+      expect(article).toMatchObject({ headline: post.title, description: post.description, url, mainEntityOfPage: url, datePublished: post.publishedAt, dateModified: post.updatedAt ?? post.publishedAt, image: `${url}/opengraph-image` });
+      const trail = graph.find((node) => node["@type"] === "BreadcrumbList") as { itemListElement: { position: number; name: string; item: string }[] };
+      expect(trail.itemListElement.map((item) => item.item)).toEqual([SITE, `${SITE}/blog`, url]);
+      expect(trail.itemListElement.map((item) => item.position)).toEqual([1, 2, 3]);
+      const faq = graph.find((node) => node["@type"] === "FAQPage") as { mainEntity: { name: string; acceptedAnswer: { text: string } }[] };
+      expect(faq.mainEntity.map((item) => item.name)).toEqual(post.faq.map((item) => item.q));
+      // Answers are plain text there: no marks left in.
+      for (const item of faq.mainEntity) expect(item.acceptedAnswer.text).not.toMatch(/[`*]|\]\(/);
+      const publisher = graph.find((node) => node["@type"] === "Organization") as { name: string; logo: { url: string } };
+      expect(publisher.name).toBe("Post Social");
+      expect(publisher.logo.url).toBe(`${SITE}/post-social-icon-1024.png`);
+    }
+  });
+});
+
+describe("where posts are listed", () => {
+  it("puts the blog and every post in the public pages, so the sitemap and Markdown for agents include them", () => {
+    expect(PUBLIC_PATHS).toContain("/blog");
+    for (const post of BLOG_POSTS) expect(PUBLIC_PATHS).toContain(blogPath(post.slug));
+  });
+
+  it("lists every post in llms.txt", () => {
+    const text = llmsText();
+    expect(text).toContain("## Blog");
+    for (const post of BLOG_POSTS) expect(text).toContain(`- [${post.title}](${SITE}${blogPath(post.slug)}): ${post.description}`);
+  });
+
+  it("serves a feed that names every post and escapes its text", () => {
+    const feed = blogFeed();
+    expect(feed.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"')).toBe(true);
+    expect(feed).toContain(`<atom:link href="${SITE}${BLOG_FEED_PATH}" rel="self" type="application/rss+xml" />`);
+    for (const post of BLOG_POSTS) {
+      expect(feed).toContain(`<guid isPermaLink="true">${SITE}${blogPath(post.slug)}</guid>`);
+      expect(feed).toContain(`<pubDate>${new Date(post.publishedAt).toUTCString()}</pubDate>`);
+    }
+    expect(feed).not.toMatch(/&(?!amp;|lt;|gt;|quot;|apos;)/);
+    expect((feed.match(/<item>/g) ?? []).length).toBe(BLOG_POSTS.length);
+  });
+});
+
+// The first post states facts about the listing and the server. These keep it true.
+describe("the MCP Registry post", () => {
+  const post = blogPost("post-social-official-mcp-registry")!;
+  const listing = JSON.parse(readFileSync(path.resolve(__dirname, "../../server.json"), "utf8"));
+  const codes = post.sections.flatMap((section) => section.blocks).flatMap((block) => ("code" in block ? [block.code] : []));
+
+  it("shows the listing as it is in server.json", () => {
+    const shown = JSON.parse(codes.find((code) => code.includes('"remotes"'))!);
+    for (const key of ["name", "title", "description", "version", "websiteUrl", "remotes"]) expect(shown[key]).toEqual(listing[key]);
+    expect(shown.repository).toEqual({ url: listing.repository.url, source: listing.repository.source });
+    expect(post.answer).toContain(`\`${listing.name}\``);
+  });
+
+  it("gives the real address and the real number of tools", () => {
+    expect(post.answer).toContain(`\`${MCP_URL}\``);
+    for (const code of codes.filter((text) => text.includes("postsocial.xyz/mcp"))) expect(code).toContain(MCP_URL);
+    expect(postTexts(post).join("\n")).toContain("more than 50 tools");
+    // With stats and the inbox on, as on the live site.
+    expect(availableOperations({ analyticsPlatforms: ["instagram"], inbox: { all: true, workspaces: [] } }).length).toBeGreaterThan(50);
+  });
+
+  it("asks the registry for the listing by its own name", () => {
+    expect(codes).toContain(`curl "https://registry.modelcontextprotocol.io/v0.1/servers/${encodeURIComponent(listing.name)}/versions/latest"`);
+  });
+});

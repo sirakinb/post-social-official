@@ -3,6 +3,7 @@
 import { availableOperations, VIDEO_COVERS_HELP } from "../../backend/lib/api/operations";
 import type { Platform } from "../../backend/lib/connections/platforms";
 
+import { BLOG_POSTS, blogPath } from "@/lib/blog";
 import { automationNote, xPriceText } from "@/lib/pricing";
 import { SITE } from "@/lib/site";
 
@@ -61,6 +62,9 @@ export function llmsText() {
     "",
     "## Tools (MCP name = REST operationId; CLI command uses hyphens)",
     ...ops.map((op) => `- ${op.name} (${op.method} ${op.path}): ${op.description}`),
+    "",
+    "## Blog",
+    ...BLOG_POSTS.map((post) => `- [${post.title}](${SITE}${blogPath(post.slug)}): ${post.description}`),
     "",
   ].join("\n");
 }
