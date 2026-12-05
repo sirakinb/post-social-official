@@ -146,7 +146,7 @@ const automationFields = {
     items: {
       type: "object",
       required: ["label", "url"],
-      properties: { label: { type: "string", maxLength: LIMITS.buttonLabel }, url: { type: "string", description: "A web address." } },
+      properties: { label: { type: "string", maxLength: LIMITS.buttonLabel, description: "The words on the button." }, url: { type: "string", description: "The web address the button opens." } },
     },
     description: "Up to 3 link buttons on the DM. Clicks are counted.",
   },
@@ -250,7 +250,7 @@ const automationOperations: Operation[] = [
       "Lists DM conversations on the workspace's Instagram accounts and Facebook Pages, newest first: the person, the last message, unread count, and can_reply (Meta allows replies only within 24 hours of the person's last message; reply_until says until when).",
     method: "GET",
     path: "/v1/conversations",
-    input: { properties: { status: { type: "string", enum: ["open", "done", "archived", "all"], default: "open" }, account_id: id("connected Instagram account or Facebook Page"), ...paging } },
+    input: { properties: { status: { type: "string", enum: ["open", "done", "archived", "all"], default: "open", description: "Which conversations to list. all: every status." }, account_id: id("connected Instagram account or Facebook Page"), ...paging } },
     readOnly: true,
     run: (deps, caller, input) => listConversations({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, { ...input, workspace_id: caller.workspaceId }),
   },
@@ -261,7 +261,7 @@ const automationOperations: Operation[] = [
     description: "Shows one conversation's messages (oldest first), who sent each (the person, an automation, someone in Post Social, an AI agent, or the account in Instagram's or Facebook's own app), and whether a reply is allowed right now.",
     method: "GET",
     path: "/v1/conversations/{conversation_id}",
-    input: { properties: { conversation_id: id("conversation"), limit: { type: "integer", minimum: 1, maximum: 200, default: 50 } }, required: ["conversation_id"] },
+    input: { properties: { conversation_id: id("conversation"), limit: { type: "integer", minimum: 1, maximum: 200, default: 50, description: "How many of the most recent messages to return." } }, required: ["conversation_id"] },
     readOnly: true,
     run: (deps, caller, input) => getConversation({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
   },
@@ -273,7 +273,7 @@ const automationOperations: Operation[] = [
       "Sends a DM reply in a conversation. Allowed only within 24 hours of the person's last message (check can_reply first). Only send what the person asked you to send; it goes to a real person.",
     method: "POST",
     path: "/v1/conversations/{conversation_id}/messages",
-    input: { properties: { conversation_id: id("conversation"), text: { type: "string", maxLength: 1000 } }, required: ["conversation_id", "text"] },
+    input: { properties: { conversation_id: id("conversation"), text: { type: "string", maxLength: 1000, description: "The message to send." } }, required: ["conversation_id", "text"] },
     creates: true,
     strict: true,
     destructive: true,
@@ -287,7 +287,7 @@ const automationOperations: Operation[] = [
     description: "Marks a conversation done or archived (either leaves the open list until the person writes again), or open again. Archived ones show only with status archived. Nothing is deleted on Instagram or Facebook: Meta doesn't let apps delete DMs.",
     method: "PATCH",
     path: "/v1/conversations/{conversation_id}",
-    input: { properties: { conversation_id: id("conversation"), status: { type: "string", enum: ["open", "done", "archived"] } }, required: ["conversation_id", "status"] },
+    input: { properties: { conversation_id: id("conversation"), status: { type: "string", enum: ["open", "done", "archived"], description: "The conversation's new status." } }, required: ["conversation_id", "status"] },
     strict: true,
     destructive: true,
     run: (deps, caller, input) => setConversationStatus({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
@@ -302,7 +302,7 @@ const automationOperations: Operation[] = [
     path: "/v1/comments",
     input: {
       properties: {
-        filter: { type: "string", enum: ["all", "unreplied", "hidden"], default: "all" },
+        filter: { type: "string", enum: ["all", "unreplied", "hidden"], default: "all", description: "unreplied: not replied to, DMed or hidden yet. hidden: only hidden ones." },
         account_id: id("connected Instagram account or Facebook Page"),
         platform_post_id: { type: "string", description: "Only this post's comments." },
         ...paging,
@@ -318,7 +318,7 @@ const automationOperations: Operation[] = [
     description: "Posts a public reply under a comment, as the account. Only post what the person asked for.",
     method: "POST",
     path: "/v1/comments/{comment_id}/replies",
-    input: { properties: { comment_id: id("comment"), text: { type: "string", maxLength: 1000 } }, required: ["comment_id", "text"] },
+    input: { properties: { comment_id: id("comment"), text: { type: "string", maxLength: 1000, description: "The reply to post." } }, required: ["comment_id", "text"] },
     creates: true,
     strict: true,
     destructive: true,
@@ -332,7 +332,7 @@ const automationOperations: Operation[] = [
     description: "Sends the commenter a DM about their comment. Meta allows one per comment, within 7 days of it (check can_dm). Only send what the person asked for.",
     method: "POST",
     path: "/v1/comments/{comment_id}/dm",
-    input: { properties: { comment_id: id("comment"), text: { type: "string", maxLength: 1000 } }, required: ["comment_id", "text"] },
+    input: { properties: { comment_id: id("comment"), text: { type: "string", maxLength: 1000, description: "The message to send." } }, required: ["comment_id", "text"] },
     creates: true,
     strict: true,
     destructive: true,
@@ -346,7 +346,7 @@ const automationOperations: Operation[] = [
     description: "Hides a comment from everyone except its writer (hidden: true), or shows it again (hidden: false). Nothing is deleted.",
     method: "POST",
     path: "/v1/comments/{comment_id}/hide",
-    input: { properties: { comment_id: id("comment"), hidden: { type: "boolean", default: true } }, required: ["comment_id"] },
+    input: { properties: { comment_id: id("comment"), hidden: { type: "boolean", default: true, description: "true hides the comment; false shows it again." } }, required: ["comment_id"] },
     strict: true,
     destructive: true,
     openWorld: true,
@@ -373,7 +373,7 @@ const automationOperations: Operation[] = [
     description: "Lists people who commented on or messaged the workspace's Instagram accounts and Facebook Pages, most recent first, with their email (when captured), tags, notes, comment count and whether an automation DMed them. Search by handle, name or email; filter by tag or account.",
     method: "GET",
     path: "/v1/contacts",
-    input: { properties: { search: { type: "string" }, tag: { type: "string" }, account_id: id("connected Instagram account or Facebook Page"), ...paging } },
+    input: { properties: { search: { type: "string", description: "Matches handle, name or email." }, tag: { type: "string", description: "Only contacts with this tag." }, account_id: id("connected Instagram account or Facebook Page"), ...paging } },
     readOnly: true,
     run: (deps, caller, input) => listContacts({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, { ...input, workspace_id: caller.workspaceId }),
   },
@@ -387,9 +387,9 @@ const automationOperations: Operation[] = [
     input: {
       properties: {
         contact_id: id("contact"),
-        email: { type: ["string", "null"] },
-        tags: { type: "array", maxItems: 20, items: { type: "string", maxLength: 40 } },
-        notes: { type: ["string", "null"], maxLength: 2000 },
+        email: { type: ["string", "null"], description: "The contact's email, or null to clear it." },
+        tags: { type: "array", maxItems: 20, items: { type: "string", maxLength: 40 }, description: "The full list of tags; it replaces the current one." },
+        notes: { type: ["string", "null"], maxLength: 2000, description: "Notes on the contact, or null to clear them." },
       },
       required: ["contact_id"],
     },
@@ -514,7 +514,7 @@ export const operations: Operation[] = [
     description: "Returns a link the person opens to connect a social account in Post Social. Accounts can only be connected by the person, never by an AI.",
     method: "POST",
     path: "/v1/accounts/connect-link",
-    input: { properties: { platform: { type: "string", enum: PLATFORMS }, profile_id: { ...id("profile"), description: "The profile the new account goes into (from list_profiles). Optional." } }, required: ["platform"] },
+    input: { properties: { platform: { type: "string", enum: PLATFORMS, description: "The platform to connect." }, profile_id: { ...id("profile"), description: "The profile the new account goes into (from list_profiles). Optional." } }, required: ["platform"] },
     readOnly: true,
     run: async (deps, caller, input) => {
       if (!PLATFORMS.includes(input.platform as never)) throw new ApiError(400, `Choose a platform: ${PLATFORMS.join(", ")}.`);
@@ -547,7 +547,7 @@ export const operations: Operation[] = [
     input: {
       properties: {
         name: { type: "string", maxLength: 60, description: "The profile's name, unique in the workspace." },
-        description: { type: "string", maxLength: 280 },
+        description: { type: "string", maxLength: 280, description: "A short note on what the profile is for." },
         color: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$", description: "A colour like #9B6CFF." },
         timezone: { type: "string", description: "An IANA time zone, e.g. America/New_York." },
       },
@@ -565,10 +565,10 @@ export const operations: Operation[] = [
     input: {
       properties: {
         profile_id: id("profile"),
-        name: { type: "string", maxLength: 60 },
-        description: { type: "string", maxLength: 280 },
-        color: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" },
-        timezone: { type: "string" },
+        name: { type: "string", maxLength: 60, description: "A new name, unique in the workspace." },
+        description: { type: "string", maxLength: 280, description: "A new note on what the profile is for." },
+        color: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$", description: "A colour like #9B6CFF." },
+        timezone: { type: "string", description: "An IANA time zone, e.g. America/New_York." },
       },
       required: ["profile_id"],
     },
@@ -601,7 +601,7 @@ export const operations: Operation[] = [
     description: "Sets how this TikTok account receives AI posts: direct (the default) posts straight away; inbox sends each post to the creator's TikTok inbox to finish and post in TikTok. Posts that leave delivery_mode out follow this; an account set to inbox refuses direct posts. Change it only when the person asks.",
     method: "POST",
     path: "/v1/accounts/{account_id}/tiktok-delivery",
-    input: { properties: { account_id: id("connected TikTok account"), delivery: { type: "string", enum: ["direct", "inbox"] } }, required: ["account_id", "delivery"] },
+    input: { properties: { account_id: id("connected TikTok account"), delivery: { type: "string", enum: ["direct", "inbox"], description: "direct: posts go straight to TikTok. inbox: each post goes to the creator's TikTok inbox to finish there." } }, required: ["account_id", "delivery"] },
     destructive: true,
     run: (deps, caller, input) => setTiktokDelivery(deps.sql, caller, input),
   },
@@ -635,7 +635,7 @@ export const operations: Operation[] = [
     description: "Lists uploaded and imported media, newest first. Only media with status ready can be posted.",
     method: "GET",
     path: "/v1/media",
-    input: { properties: { media_type: { type: "string", enum: ["image", "video"] }, include_hidden: { type: "boolean", default: false }, ...paging } },
+    input: { properties: { media_type: { type: "string", enum: ["image", "video"], description: "Only images, or only videos." }, include_hidden: { type: "boolean", default: false, description: "true also lists media removed from the library." }, ...paging } },
     readOnly: true,
     run: (deps, caller, input) => listMedia(deps.sql, caller, { ...input, workspace_id: caller.workspaceId }),
   },
@@ -661,7 +661,7 @@ export const operations: Operation[] = [
     description: "Copies an image or video from a public https link into Post Social. It is checked in the background; poll get_media until status is ready (or failed, with a reason).",
     method: "POST",
     path: "/v1/media/import",
-    input: { properties: { url: { type: "string", format: "uri", description: "A public https link to the file." }, name: { type: "string", maxLength: 200 } }, required: ["url"] },
+    input: { properties: { url: { type: "string", format: "uri", description: "A public https link to the file." }, name: { type: "string", maxLength: 200, description: "A name for the file in the library. Left out, taken from the link." } }, required: ["url"] },
     openWorld: true,
     run: (deps, caller, input) => mediaActions.import(mediaDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
   },
@@ -674,7 +674,7 @@ export const operations: Operation[] = [
     path: "/v1/media/uploads",
     input: {
       properties: {
-        file_name: { type: "string", maxLength: 200 },
+        file_name: { type: "string", maxLength: 200, description: "The file's name with its extension, e.g. clip.mp4." },
         mime_type: { type: "string", description: "image/jpeg, image/png, image/webp, video/mp4 or video/quicktime. Left out, taken from the file name." },
         size_bytes: { type: "integer", minimum: 1, description: "Required, except with single_part: then the stored size is checked when the upload finishes." },
         single_part: { type: "boolean", description: "One upload link for the whole file instead of parts." },
@@ -692,7 +692,15 @@ export const operations: Operation[] = [
     input: {
       properties: {
         media_id: id("media"),
-        parts: { type: "array", items: { type: "object", required: ["part_number", "etag"], properties: { part_number: { type: "integer" }, etag: { type: "string" } } } },
+        parts: {
+          type: "array",
+          description: "Each part's number and the ETag its upload returned. Leave out when the tool can't read ETags.",
+          items: {
+            type: "object",
+            required: ["part_number", "etag"],
+            properties: { part_number: { type: "integer", description: "The part's number, from start_media_upload." }, etag: { type: "string", description: "The ETag header from that part's upload." } },
+          },
+        },
       },
       required: ["media_id"],
     },
@@ -764,8 +772,8 @@ export const operations: Operation[] = [
     path: "/v1/posts",
     input: {
       properties: {
-        status: { type: "string", enum: ["draft", "awaiting_approval", "approved", "scheduled", "processing", "published", "partially_published", "failed", "cancelled"] },
-        platform: { type: "string", enum: PLATFORMS },
+        status: { type: "string", enum: ["draft", "awaiting_approval", "approved", "scheduled", "processing", "published", "partially_published", "failed", "cancelled"], description: "Only posts with this status." },
+        platform: { type: "string", enum: PLATFORMS, description: "Only posts going to this platform." },
         ...paging,
       },
     },
@@ -942,9 +950,9 @@ export const operations: Operation[] = [
     path: "/v1/analytics",
     input: {
       properties: {
-        platform: { type: "string", enum: PLATFORMS },
+        platform: { type: "string", enum: PLATFORMS, description: "Only this platform's posts." },
         period: { type: "string", enum: [...ANALYTICS_PERIODS], default: "last_30_days", description: "Posts published in this period." },
-        sort: { type: "string", enum: ["published_at", "views", "likes", "comments", "shares", "saves", "reposts", "quotes"], default: "published_at" },
+        sort: { type: "string", enum: ["published_at", "views", "likes", "comments", "shares", "saves", "reposts", "quotes"], default: "published_at", description: "The stat to sort by, highest first. published_at: newest first." },
         include_outside: { type: "boolean", default: true, description: "false: only posts made through Post Social." },
         ...paging,
       },
@@ -962,8 +970,8 @@ export const operations: Operation[] = [
     path: "/v1/analytics/overview",
     input: {
       properties: {
-        platform: { type: "string", enum: PLATFORMS },
-        period: { type: "string", enum: Object.keys(DASHBOARD_PERIODS), default: "last_30_days" },
+        platform: { type: "string", enum: PLATFORMS, description: "Only this platform's accounts." },
+        period: { type: "string", enum: Object.keys(DASHBOARD_PERIODS), default: "last_30_days", description: "The period the numbers cover." },
       },
     },
     readOnly: true,
