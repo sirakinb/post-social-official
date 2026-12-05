@@ -90,6 +90,9 @@ website), never in the repo.
 - **Services:** `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`,
   `ALERT_EMAIL`, `POSTHOG_KEY`, `SCRAPECREATORS_API_KEY`
 - **Switches:** `ANALYTICS_PLATFORMS`, `ANALYTICS_PUBLIC_PLATFORMS`, `INBOX_WORKSPACES`,
+  `AUTOMATION_CHARGES_FROM` (optional, API and worker: the first day, `YYYY-MM-DD` UTC, that
+  automated DMs are charged for on that environment; it overrides the date in
+  `backend/lib/pricing.ts`, so dev can start before prod),
   `PUBLISH_ALLOWLIST` (dev only), `WORKER_CONCURRENCY`, `MEDIA_RETENTION_DAYS`,
   `LINK_BASE_URL`, `META_WEBHOOK_FORWARD_URL` and `META_WEBHOOK_FORWARD_IDS` (prod only: passes
   our test accounts' Meta webhooks on to dev)

@@ -4,7 +4,7 @@ import { BILLING_ERRORS, FLASH_COOKIE, noticeText, readFlash } from "@/lib/beta/
 import { callServer, callServerResult, loadViewer } from "@/lib/beta/workspace";
 import { cn } from "@/lib/utils";
 import { FREE_ACCOUNTS, PRICE_BANDS, X_PRICES } from "@/lib/pricing";
-import { addCard, manageBilling, saveXCap } from "./actions";
+import { addCard, manageBilling, saveAutomationCap, saveXCap } from "./actions";
 
 export const metadata = { title: "Billing · Post Social" };
 
@@ -21,6 +21,23 @@ export type BillingStatus = {
   estimate?: { monthly_total: number } | null;
   // monthly_cap is the cap in force (null: not capped); set_cap is the one the workspace chose.
   x: { spent: number; posts: number; monthly_cap: number | null; set_cap: number; free_monthly: number };
+  // Automated DMs (comment-to-DM): everyone automations DMed this month, and how many of them
+  // are charged for. people_limit is how many charged-for people this month allows (null: no
+  // limit, because charging hasn't started or the plan isn't billed).
+  automations?: {
+    people: number;
+    billable_people: number;
+    spent: number;
+    charging: boolean;
+    charges_from: string | null;
+    set_cap: number;
+    people_limit: number | null;
+    paused: boolean;
+    free_people: number;
+    band_people: number;
+    price_per_person: number;
+    price_per_person_after: number;
+  };
   can_manage: boolean;
   available: boolean;
   upcoming: { total: number; period_start: string | null; period_end: string | null; lines: Line[] } | null;
@@ -32,6 +49,10 @@ export type BillingStatus = {
 };
 
 const cents = (n: number) => `${Math.round(n * 100)}¢`;
+// A per-person rate: whole cents, or "½¢".
+const rate = (n: number) => (Math.round(n * 1000) === 5 ? "½¢" : cents(n));
+const count = (n: number) => n.toLocaleString("en-US");
+const peopleText = (n: number) => `${count(n)} ${n === 1 ? "person" : "people"}`;
 const money = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const day = (iso: string | null, opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }) => (iso ? new Date(iso).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" }) : "");
 const BRANDS: Record<string, string> = { visa: "Visa", mastercard: "Mastercard", amex: "American Express", discover: "Discover" };
@@ -102,6 +123,9 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   // "paused" warning then, only the note to add a card.
   const xLimit = status && status.x.monthly_cap !== null && status.x.monthly_cap > 0 ? status.x.monthly_cap : null;
   const near = Boolean(status && xLimit !== null && status.x.spent >= xLimit * 0.8);
+  const dms = status?.automations ?? null;
+  const dmPrice = dms ? `the first ${count(dms.free_people)} people a month are free, then ${rate(dms.price_per_person)} a person up to ${count(dms.band_people)} and ${rate(dms.price_per_person_after)} after that` : "";
+  const dmNear = Boolean(dms && dms.people_limit !== null && dms.billable_people >= dms.people_limit * 0.8);
 
   return (
     <div className="flex w-full max-w-[1100px] flex-col gap-6 px-4 sm:px-8 pb-14 pt-5">
@@ -119,6 +143,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
         </p>
       )}
       {saved === "x_cap" && <p role="status" className="rounded-lg border border-ps-line px-4 py-3 text-sm text-ps-text">X limit saved.</p>}
+      {saved === "automation_cap" && <p role="status" className="rounded-lg border border-ps-line px-4 py-3 text-sm text-ps-text">Automated DM limit saved.</p>}
       {workspace && status && !status.plan.comped && pastDue && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ps-attention/40 px-4 py-3 text-sm text-ps-text">
           <span>Your last payment didn&apos;t go through. Update your card so your paid plan and X posts keep working.</span>
@@ -152,10 +177,11 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       ) : !status ? (
         <p role="alert" className="text-sm text-ps-failed-text">Billing could not be loaded. {result?.error ?? "Refresh the page to try again."}</p>
       ) : status.plan.comped ? (
-        <Panel title={`${status.plan.name} plan`} note="This workspace isn't billed, including X posts.">
+        <Panel title={`${status.plan.name} plan`} note="This workspace isn't billed, including X posts and automated DMs.">
           <p className="px-5 py-4 text-sm text-ps-muted">
             {status.connected_accounts} of {status.plan.account_limit ?? "unlimited"} accounts connected
-            {status.x.posts > 0 ? ` · ${status.x.posts} X ${status.x.posts === 1 ? "post" : "posts"} this month` : ""}.
+            {status.x.posts > 0 ? ` · ${status.x.posts} X ${status.x.posts === 1 ? "post" : "posts"} this month` : ""}
+            {dms && dms.people > 0 ? ` · ${peopleText(dms.people)} DMed by automations this month` : ""}.
           </p>
         </Panel>
       ) : (
@@ -220,6 +246,11 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
                 Plus {status.x.posts} X {status.x.posts === 1 ? "post" : "posts"} this month, {money(status.x.spent)}{status.x.free_monthly > 0 ? ` with the first ${money(status.x.free_monthly)} free` : ""}.
               </p>
             )}
+            {dms && dms.spent > 0 && (
+              <p className="mt-2 text-xs text-ps-subtle">
+                Plus {peopleText(dms.billable_people)} DMed by automations this month, {money(dms.spent)} with the first {count(dms.free_people)} free.
+              </p>
+            )}
           </section>
 
           <div className="grid gap-4 lg:grid-cols-2">
@@ -270,8 +301,60 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
               </div>
             </Panel>
 
+            {dms && (
+              <Panel title="Automated DMs">
+                <div className="px-5 py-4">
+                  <div className="flex items-baseline justify-between text-sm">
+                    <span className="text-ps-text tabular-nums">{peopleText(dms.people_limit !== null ? dms.billable_people : dms.people)} this month</span>
+                    {dms.people_limit !== null && <span className="text-xs text-ps-subtle">limit {peopleText(dms.people_limit)}</span>}
+                  </div>
+                  {dms.people_limit !== null && (
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ps-fg/[0.06]">
+                      <div className={cn("h-full rounded-full", dmNear ? "bg-ps-attention" : "bg-ps-plum")} style={{ width: `${Math.min(100, (dms.billable_people / Math.max(1, dms.people_limit)) * 100)}%` }} />
+                    </div>
+                  )}
+                  {dmNear && (
+                    <p role="status" className="mt-2 text-xs text-ps-attention">
+                      {!dms.paused
+                        ? paying ? "Close to your limit for automated DMs." : "Close to this month's free people."
+                        : paying
+                          ? "You've reached this month's limit, so automations aren't messaging new people. Raise the limit below to keep going."
+                          : `This month's ${count(dms.free_people)} free people are used up, so automations aren't messaging new people. Add a card to keep going.`}
+                    </p>
+                  )}
+                  <p className="mt-3 text-xs text-ps-subtle">
+                    {!dms.charging
+                      ? dms.charges_from
+                        ? `Automated DMs are free until ${day(`${dms.charges_from}T00:00:00Z`, { month: "long", day: "numeric" })}. From then, ${dmPrice}, added to your monthly bill. A person counts once a month.`
+                        : "Everyone your automations DM counts here once a month. You aren't charged for automated DMs."
+                      : paying
+                        ? `A person counts once a month, however many DMs they get: ${dmPrice}, added to your monthly bill (${money(dms.spent)} so far). At the limit, automations stop messaging new people until next month or until you raise it.`
+                        : `A person counts once a month, however many DMs they get. The first ${count(dms.free_people)} people a month are free; to message more, add a card (${rate(dms.price_per_person)} a person up to ${count(dms.band_people)}, then ${rate(dms.price_per_person_after)}).`}
+                  </p>
+                  {dms.charging && !paying && manage && (
+                    <form action={addCard} data-rewardful="true" className="mt-3">
+                      <Hidden id={workspace.id} />
+                      <button type="submit" className={primary}>Add a card</button>
+                    </form>
+                  )}
+                  {dms.charging && status.can_manage && paying && (
+                    <form action={saveAutomationCap} className="mt-3 flex items-center gap-2">
+                      <Hidden id={workspace.id} />
+                      <label className="flex items-center gap-1.5">
+                        <span className="text-xs text-ps-muted">Monthly limit</span>
+                        <span aria-hidden="true" className="text-ps-subtle">$</span>
+                        <input name="monthly_cap" type="number" min={0} max={10000} step={1} defaultValue={dms.set_cap} aria-label="Automated DMs monthly limit in dollars" className="h-8 w-20 rounded-lg border border-ps-fg/[0.12] bg-transparent px-2 text-sm tabular-nums" />
+                      </label>
+                      <button type="submit" className={quiet}>Save</button>
+                    </form>
+                  )}
+                </div>
+              </Panel>
+            )}
+
             <Panel
               title="Card and receipts"
+              className={dms ? "lg:col-span-2" : undefined}
               action={
                 manage && paying ? (
                   <form action={manageBilling}>

@@ -14,7 +14,7 @@ vi.mock("@/lib/beta/workspace", () => ({
     return server.status ? { data: server.status, error: null } : { data: null, error: "Something broke on the server." };
   },
 }));
-vi.mock("./actions", () => ({ addCard: async () => {}, manageBilling: async () => {}, saveXCap: async () => {} }));
+vi.mock("./actions", () => ({ addCard: async () => {}, manageBilling: async () => {}, saveXCap: async () => {}, saveAutomationCap: async () => {} }));
 const jar = vi.hoisted(() => ({ flash: undefined as string | undefined }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => (name === "ps_flash" && jar.flash ? { value: jar.flash } : undefined) }) }));
 
@@ -136,6 +136,64 @@ describe("BillingPage", () => {
     server.status = { ...paid, x: { ...paid.x, spent: 9, monthly_cap: 10 } };
     render(await BillingPage({ searchParams: Promise.resolve({}) }));
     expect(screen.getByText("Close to your X limit.")).toBeInTheDocument();
+  });
+
+  describe("automated DMs", () => {
+    const dms = { people: 40, billable_people: 0, spent: 0, charging: false, charges_from: null as string | null, set_cap: 10, people_limit: null as number | null, paused: false, free_people: 100, band_people: 1000, price_per_person: 0.02, price_per_person_after: 0.005 };
+    const panel = () => within(screen.getByRole("region", { name: "Automated DMs" }));
+
+    it("shows the people reached, and says they aren't charged for before charging starts", async () => {
+      server.status = { ...paid, automations: dms };
+      render(await BillingPage({ searchParams: Promise.resolve({}) }));
+      expect(panel().getByText("40 people this month")).toBeInTheDocument();
+      expect(panel().getByText("Everyone your automations DM counts here once a month. You aren't charged for automated DMs.")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Automated DMs monthly limit in dollars")).toBeNull();
+      expect(panel().queryByText(/^limit /)).toBeNull();
+    });
+
+    it("says when charging starts and what it will cost once a date is set", async () => {
+      server.status = { ...paid, automations: { ...dms, charges_from: "2027-01-05" } };
+      render(await BillingPage({ searchParams: Promise.resolve({}) }));
+      expect(panel().getByText("Automated DMs are free until January 5. From then, the first 100 people a month are free, then 2¢ a person up to 1,000 and ½¢ after that, added to your monthly bill. A person counts once a month.")).toBeInTheDocument();
+    });
+
+    it("lets a paying workspace set its limit, and shows this month against it", async () => {
+      server.status = { ...paid, automations: { ...dms, people: 250, billable_people: 250, spent: 3, charging: true, charges_from: "2026-01-01", people_limit: 600 } };
+      render(await BillingPage({ searchParams: Promise.resolve({ saved: "automation_cap" }) }));
+      expect(screen.getByText("Automated DM limit saved.")).toBeInTheDocument();
+      expect(panel().getByText("250 people this month")).toBeInTheDocument();
+      expect(panel().getByText("limit 600 people")).toBeInTheDocument();
+      expect(panel().getByLabelText("Automated DMs monthly limit in dollars")).toHaveValue(10);
+      expect(panel().getByText(/\(\$3\.00 so far\)\. At the limit, automations stop messaging new people until next month or until you raise it\./)).toBeInTheDocument();
+      expect(within(screen.getByRole("region", { name: "Your rate" })).getByText("Plus 250 people DMed by automations this month, $3.00 with the first 100 free.")).toBeInTheDocument();
+      expect(panel().queryByRole("status")).toBeNull();
+    });
+
+    it("warns near the limit and says when automations are paused", async () => {
+      server.status = { ...paid, automations: { ...dms, people: 500, billable_people: 500, spent: 8, charging: true, people_limit: 600 } };
+      const { unmount } = render(await BillingPage({ searchParams: Promise.resolve({}) }));
+      expect(panel().getByRole("status")).toHaveTextContent("Close to your limit for automated DMs.");
+      unmount();
+      server.status = { ...paid, automations: { ...dms, people: 600, billable_people: 600, spent: 10, charging: true, people_limit: 600, paused: true } };
+      render(await BillingPage({ searchParams: Promise.resolve({}) }));
+      expect(panel().getByRole("status")).toHaveTextContent("You've reached this month's limit, so automations aren't messaging new people. Raise the limit below to keep going.");
+    });
+
+    it("asks a workspace without a card to add one once the free people are used up", async () => {
+      server.status = { ...base, automations: { ...dms, people: 100, billable_people: 100, charging: true, people_limit: 100, paused: true } };
+      render(await BillingPage({ searchParams: Promise.resolve({}) }));
+      expect(panel().getByRole("status")).toHaveTextContent("This month's 100 free people are used up, so automations aren't messaging new people. Add a card to keep going.");
+      expect(panel().getByText("A person counts once a month, however many DMs they get. The first 100 people a month are free; to message more, add a card (2¢ a person up to 1,000, then ½¢).")).toBeInTheDocument();
+      expect(panel().getByRole("button", { name: "Add a card" })).toBeInTheDocument();
+      expect(screen.queryByLabelText("Automated DMs monthly limit in dollars")).toBeNull();
+    });
+
+    it("still loads when the server hasn't sent automated DMs yet", async () => {
+      server.status = paid;
+      render(await BillingPage({ searchParams: Promise.resolve({}) }));
+      expect(screen.queryByRole("region", { name: "Automated DMs" })).toBeNull();
+      expect(screen.getByRole("region", { name: "Card and receipts" })).toBeInTheDocument();
+    });
   });
 
   it("confirms a checkout on return and shows the next charge, card and receipts", async () => {

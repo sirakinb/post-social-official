@@ -3,6 +3,7 @@
 // accounts (not reviewers); every change is audited. The worker does the sending
 // (worker/src/inbox/runner.ts).
 import { ApiError, membership, requireUuid, type Caller, type Sql } from "../access";
+import { automationPause, chargesFromSetting } from "../automation-billing";
 import type { Settings } from "../connections/platforms";
 import { liveAccountPosts, postOnAccount, type LiveAccount, type LivePost } from "./account-posts";
 import type { MatchMode } from "./match";
@@ -222,7 +223,9 @@ export async function listAutomations(deps: InboxDeps, caller: Caller, input: { 
      ORDER BY c.created_at DESC LIMIT 200`,
     [workspaceId, accountId],
   );
-  return { enabled: true, automations };
+  // paused: set when automations have stopped messaging new people this month (the free people
+  // are used up without a card, or the monthly limit is reached), with what to do about it.
+  return { enabled: true, automations, paused: await automationPause(deps.sql, workspaceId, chargesFromSetting(deps.setting)) };
 }
 
 export async function getAutomation(deps: InboxDeps, caller: Caller, input: { automation_id?: unknown; limit?: unknown }) {

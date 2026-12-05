@@ -2,8 +2,10 @@
 // answers each stored comment event: picks the automation, sends the DM (Meta's "private
 // reply", one per comment, within 7 days) with tracked link buttons, posts the optional
 // public reply, and logs what happened. A comment is answered at most once per automation,
-// even when an event is retried.
+// even when an event is retried. Each person DMed counts once a month toward the bill
+// (backend/lib/automation-billing.ts); past the workspace's limit the DM is skipped.
 import type { Sql } from "../../../backend/lib/access";
+import { AUTOMATION_NEEDS_CARD_REASON, AUTOMATION_OVER_CAP_REASON, chargesFromSetting, releaseAutomationPerson, reserveAutomationPerson, type Reservation } from "../../../backend/lib/automation-billing";
 import type { Settings } from "../../../backend/lib/connections/platforms";
 import { inboxSwitch } from "../../../backend/lib/inbox/automations";
 import { personalize, pickAutomation, pickVariation, type AutomationRule } from "../../../backend/lib/inbox/match";
@@ -271,6 +273,22 @@ export async function answerComment(deps: InboxDeps, entryId: string, comment: C
   let replyStatus: "sent" | "failed" | "none" = "none";
   let messageId: string | null = null;
   if (platform === "threads") return answerOnThreads(deps, account, rule, run.id, commentId, username, random);
+  // Each person an automation DMs counts once a month toward the bill, and is counted before
+  // the DM goes so the workspace's monthly limit holds. A comment with no author counts as
+  // its own person.
+  const person = { workspaceId: rule.workspace_id, accountId: account.id, personId: commenterId ?? `comment:${commentId}` };
+  let counted: Reservation;
+  try {
+    counted = await reserveAutomationPerson(deps.sql, person, chargesFromSetting(deps.setting));
+  } catch (error) {
+    deps.log?.("inbox person count failed", { automation: rule.id, error: (error as Error).message });
+    await deps.sql(`UPDATE public.automation_runs SET status = 'failed', reason = $2 WHERE id = $1`, [run.id, "Something went wrong on Post Social's side, so this DM wasn't sent. If it keeps happening, contact support."]);
+    return "failed";
+  }
+  if (counted === "needs_card" || counted === "over_cap") {
+    await deps.sql(`UPDATE public.automation_runs SET reason = $2 WHERE id = $1`, [run.id, counted === "needs_card" ? AUTOMATION_NEEDS_CARD_REASON : AUTOMATION_OVER_CAP_REASON]);
+    return "skipped";
+  }
   try {
     const token = await tokenFor(deps, account);
     const message = await buildMessage(deps, rule, run.id, dmText);
@@ -289,6 +307,8 @@ export async function answerComment(deps: InboxDeps, entryId: string, comment: C
   } catch (error) {
     status = "failed";
     reason = (error as Error).message.slice(0, 300);
+    // No DM, so no charge: a person counted just now isn't counted after all.
+    if (counted === "new") await releaseAutomationPerson(deps.sql, person).catch((releaseError: Error) => deps.log?.("inbox person release failed", { automation: rule.id, error: releaseError.message }));
   }
   await deps.sql(
     `UPDATE public.automation_runs SET status = $2, reason = $3, dm_text = $4, reply_status = $5 WHERE id = $1`,

@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-04T22:45:00-05:00",
+    kind: "New",
+    title: "Automated DMs: 100 people a month free, then pay per person",
+    body: "Comment-to-DM automations are now billed by the people they message. A person counts once a month, however many DMs they get, and only when a DM was actually sent. The first 100 people each month are free, with no card needed. After that it's 2¢ a person up to 1,000 people, then half a cent. The Billing page shows this month's people and cost, and lets you set a monthly limit ($10 to start): at the limit, automations stop messaging new people until next month or until you raise it. Your AI agent can read the numbers and change the limit too.",
+  },
+  {
     at: "2026-12-04T06:00:00-05:00",
     kind: "Improved",
     title: "Connecting Bluesky is more forgiving",
