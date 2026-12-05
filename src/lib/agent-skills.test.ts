@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { SKILLS, SKILLS_SCHEMA, skillsIndex } from "./agent-skills";
+import { SERVER_VERSION } from "../../backend/lib/api/mcp";
 import { mcpServerCard } from "./mcp-server-card";
 
 describe("agent skills index", () => {
@@ -21,7 +22,7 @@ describe("agent skills index", () => {
 describe("MCP server card", () => {
   it("names the server, says where to connect and sign in, and lists its capabilities", () => {
     const card = mcpServerCard();
-    expect(card.serverInfo).toMatchObject({ name: "post-social", version: "1.0.0" });
+    expect(card.serverInfo).toMatchObject({ name: "post-social", version: SERVER_VERSION });
     expect(card.endpoint).toBe("https://www.postsocial.xyz/mcp");
     expect(card.capabilities).toEqual({ tools: { listChanged: false } });
     expect(card.remotes[0].authentication.protectedResourceMetadata).toBe("https://www.postsocial.xyz/.well-known/oauth-protected-resource/mcp");
