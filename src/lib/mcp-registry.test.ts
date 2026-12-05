@@ -37,6 +37,16 @@ describe("server.json (official MCP Registry listing)", () => {
     expect(listing.name.startsWith("xyz.postsocial/")).toBe(true);
   });
 
+  it("links the public source repository, by address and by GitHub's own id for it", () => {
+    // The id stays the same if the repository is renamed and changes if it is deleted and
+    // made again under the same name, which is what lets a directory spot an impostor.
+    expect(listing.repository).toEqual({
+      url: "https://github.com/sirakinb/post-social-official",
+      source: "github",
+      id: "1394110583",
+    });
+  });
+
   it("lists icons that are files on our own site", () => {
     expect(listing.icons.length).toBeGreaterThan(0);
     for (const icon of listing.icons) {
