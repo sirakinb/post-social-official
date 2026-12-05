@@ -578,6 +578,17 @@ apps under API keys, Connected apps.
   there and raise `version` in its `.claude-plugin/plugin.json`.
 - `integrations/openai/` is the package for the ChatGPT and Codex plugin directory
   (`npm run plugin:openai` builds the ZIP).
+- `server.json` at the repo root is our listing on the official MCP Registry
+  (https://registry.modelcontextprotocol.io), which other directories copy from. Its name,
+  `xyz.postsocial/post-social`, is ours because of a TXT record on `postsocial.xyz`
+  (`v=MCPv1; k=ecdsap384; ...`, in Cloudflare); the matching private key is on Aki's Mac at
+  `~/.mcp-registry/key.pem` and nowhere else. A published version can't be edited, so to
+  change the listing raise `SERVER_VERSION` in `backend/lib/api/mcp.ts` and `version` in
+  `server.json` together (a test holds them level), merge, then publish from Aki's Mac after
+  the release is live:
+  `mcp-publisher validate`, then
+  `MCP_PRIVATE_KEY="$(openssl ec -in ~/.mcp-registry/key.pem -noout -text | sed -n '/priv:/,/pub:/p' | sed '1d;$d' | tr -d ' :\n')" mcp-publisher login dns --algorithm ecdsap384 --domain postsocial.xyz`,
+  then `mcp-publisher publish`. The tool is `brew install mcp-publisher`.
 - `/docs` (setup for Claude, ChatGPT, Claude Code, Cursor, the CLI and REST) and
   `/llms.txt` are generated from the operations list, like the API itself.
 
