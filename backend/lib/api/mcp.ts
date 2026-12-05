@@ -7,7 +7,7 @@ import { availableOperations, runOperation, type ApiDeps, type Operation } from 
 import { describeError } from "./rest";
 
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-export const SERVER_VERSION = "1.0.0";
+export const SERVER_VERSION = "1.0.1";
 
 const INSTRUCTIONS = [
   "Post Social publishes to the person's connected social accounts (Instagram, Facebook Pages, Threads, YouTube Shorts, TikTok, LinkedIn, Bluesky and X).",
