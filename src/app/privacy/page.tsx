@@ -308,9 +308,10 @@ export default function PrivacyPage() {
               <p className="mt-2 text-sm leading-relaxed">
                 On our public website and the billing page, Rewardful, which runs
                 our affiliate program, sets a referral cookie when a visitor
-                arrives through an affiliate&apos;s link. When you add a card, the
-                referral ID is passed to Stripe and Rewardful so the affiliate can
-                be credited for the payment.
+                arrives through an affiliate&apos;s link. If you sign up after
+                arriving that way, we keep the referral ID with your workspace.
+                When you add a card, the referral ID is passed to Stripe and
+                Rewardful so the affiliate can be credited for the payment.
               </p>
               <p className="mt-2 text-sm leading-relaxed">
                 The support chat on our website and in the app is run by Crisp.

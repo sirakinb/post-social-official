@@ -13,6 +13,8 @@ vi.mock("@/lib/insforge/server", () => ({
     },
   }),
 }));
+const jar = vi.hoisted(() => ({ cookies: {} as Record<string, string> }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => (name in jar.cookies ? { value: jar.cookies[name] } : undefined) }) }));
 vi.mock("@/lib/sign-in/session", () => ({ sessionToken: async () => "person-token", signedOutPath: async (next: string) => `/beta/login?next=${encodeURIComponent(next)}` }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
@@ -29,6 +31,7 @@ let answers: Record<string, unknown> = {};
 
 beforeEach(() => {
   calls.length = 0;
+  jar.cookies = {};
   state.insforgeReads = 0;
   state.user = { id: "u1", email: "ada@example.com", profile: { name: "Ada" } };
   vi.stubEnv("API_BASE_URL", "https://api.postsocial.test/api");
@@ -67,6 +70,19 @@ describe("every page's start: the person and their workspace", () => {
     answers = { my_workspaces: { workspaces: [] }, provision_workspace: { workspace_id: "w-new" } };
     await loadViewer("/beta");
     expect(calls.map((call) => call.body.action)).toEqual(["my_workspaces", "provision_workspace", "my_workspaces"]);
+  });
+
+  it("sends the affiliate referral this browser holds with the new workspace, and nothing without one", async () => {
+    vi.stubEnv("PAGE_READS", "api");
+    answers = { my_workspaces: { workspaces: [] }, provision_workspace: { workspace_id: "w-new" } };
+    jar.cookies = { "rewardful.referral": JSON.stringify({ id: "98288128-0d5f-45a9-88b3-ef95b229f798", link_token: "ada" }) };
+    await loadViewer("/beta");
+    expect(calls[1].body).toEqual({ action: "provision_workspace", referral: "98288128-0d5f-45a9-88b3-ef95b229f798" });
+
+    calls.length = 0;
+    jar.cookies = {};
+    await loadViewer("/beta");
+    expect(calls[1].body).toEqual({ action: "provision_workspace" });
   });
 
   it("sends a signed-out visitor to sign in, to come back to the page", async () => {

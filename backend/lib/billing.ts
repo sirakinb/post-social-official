@@ -70,6 +70,7 @@ type BillingRow = {
   subscription_status: string | null;
   billed_quantity: number | null;
   x_monthly_cap_cents: number;
+  affiliate_referral: string | null;
 };
 
 function requireStripe(deps: BillingDeps): Stripe {
@@ -87,7 +88,7 @@ async function workspaceState(sql: Sql, workspaceId: string) {
   const [row] = await sql<{ plan_id: string; plan_name: string; account_limit: number; connected: number } & Partial<BillingRow>>(
     `SELECT p.id AS plan_id, p.name AS plan_name, p.max_connected_accounts AS account_limit,
             (SELECT count(*)::int FROM public.connected_accounts a WHERE a.workspace_id = $1 AND a.health <> 'disconnected') AS connected,
-            b.stripe_customer_id, b.stripe_subscription_id, b.subscription_status, b.billed_quantity, b.x_monthly_cap_cents
+            b.stripe_customer_id, b.stripe_subscription_id, b.subscription_status, b.billed_quantity, b.x_monthly_cap_cents, b.affiliate_referral
      FROM public.plans p
      LEFT JOIN public.workspace_billing b ON b.workspace_id = $1
      WHERE p.id = coalesce((SELECT plan_id FROM public.workspace_plans WHERE workspace_id = $1), 'tester')`,
@@ -273,8 +274,7 @@ function datafastMetadata(input: Params) {
 // client_reference_id, and documents the referral id as a UUID. Anything else is dropped, so a
 // bad value only skips attribution: Stripe rejects a blank client_reference_id, and we never
 // want the referral to stop a payment.
-function rewardfulReferral(input: Params) {
-  const value = input.referral;
+export function referralId(value: unknown) {
   return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ? value : null;
 }
 
@@ -288,7 +288,9 @@ export async function startCheckout(deps: BillingDeps, caller: Caller, input: Pa
   const state = await workspaceState(deps.sql, workspaceId);
   if (state.plan_id !== "free" && state.plan_id !== "paid") throw new ApiError(409, "This workspace isn't billed. Contact support@postsocial.xyz to change that.");
   if (state.stripe_subscription_id && PAID_STATUSES.has(state.subscription_status ?? "")) throw new ApiError(409, "Billing is already set up. Use Update on the Billing page to change your card.");
-  const referral = rewardfulReferral(input);
+  // The referral this browser holds, or else the one saved with the workspace at sign-up
+  // (backend/lib/signup.ts): the card is often added later, on another device.
+  const referral = referralId(input.referral) ?? referralId(state.affiliate_referral);
   // Receipts go to the person paying; without this, Stripe Link's saved email would win.
   const email = state.stripe_customer_id || isAgentCaller(caller) ? null : await signedInEmail(deps.sql, caller.userId);
   const session = await stripe.request<{ url: string }>("POST", "/v1/checkout/sessions", {

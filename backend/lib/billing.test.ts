@@ -7,7 +7,7 @@ const WORKSPACE = "22222222-2222-4222-8222-222222222222";
 const REFERRAL = "98288128-0d5f-45a9-88b3-ef95b229f798";
 const person = { userId: "11111111-1111-4111-8111-111111111111", displayName: "Ada", entryPoint: "ui" as const };
 
-type State = { plan_id: string; plan_name: string; connected: number; stripe_customer_id?: string | null; stripe_subscription_id?: string | null; subscription_status?: string | null; billed_quantity?: number | null; x_monthly_cap_cents?: number; workspaceGone?: boolean };
+type State = { plan_id: string; plan_name: string; connected: number; stripe_customer_id?: string | null; stripe_subscription_id?: string | null; subscription_status?: string | null; billed_quantity?: number | null; x_monthly_cap_cents?: number; affiliate_referral?: string | null; workspaceGone?: boolean };
 
 // A database that answers the few queries billing makes, and records the rest.
 function fakeSql(state: State, role = "owner") {
@@ -152,6 +152,21 @@ describe("startCheckout", () => {
     const { stripe, calls } = fakeStripe({ "GET /v1/prices": { data: [{ id: "price_accounts" }] }, "POST /v1/checkout/sessions": { url: "https://checkout.stripe.com/c/pay/cs_test" } });
     await startCheckout({ sql, stripe, webAppUrl: "" }, person, { workspace_id: WORKSPACE, referral: REFERRAL });
     expect(calls.find((c) => c.path === "/v1/checkout/sessions")!.params!).toMatchObject({ client_reference_id: REFERRAL, metadata: { workspace_id: WORKSPACE }, subscription_data: { metadata: { workspace_id: WORKSPACE } } });
+  });
+
+  it("falls back to the referral saved at sign-up when this browser has none", async () => {
+    const saved = "5d2a7c1e-3b4f-4a6d-9e8c-0f1a2b3c4d5e";
+    const { sql } = fakeSql({ plan_id: "free", plan_name: "Free", connected: 2, affiliate_referral: saved });
+    const { stripe, calls } = fakeStripe({ "GET /v1/prices": { data: [{ id: "price_accounts" }] }, "POST /v1/checkout/sessions": { url: "https://checkout.stripe.com/c/pay/cs_test" } });
+    for (const referral of [undefined, "", "not-a-uuid"]) {
+      calls.length = 0;
+      await startCheckout({ sql, stripe, webAppUrl: "" }, person, { workspace_id: WORKSPACE, referral });
+      expect(calls.find((c) => c.path === "/v1/checkout/sessions")!.params!).toMatchObject({ client_reference_id: saved, metadata: { workspace_id: WORKSPACE } });
+    }
+    // The referral this browser holds comes first.
+    calls.length = 0;
+    await startCheckout({ sql, stripe, webAppUrl: "" }, person, { workspace_id: WORKSPACE, referral: REFERRAL });
+    expect(calls.find((c) => c.path === "/v1/checkout/sessions")!.params!.client_reference_id).toBe(REFERRAL);
   });
 
   it("drops a referral that isn't a UUID", async () => {

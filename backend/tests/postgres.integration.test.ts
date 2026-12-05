@@ -10,13 +10,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Caller } from "../lib/access";
 import { createKey } from "../lib/api/keys";
 import { accountsPage, activityPage, apiPage, appFrame, calendarPage, composerPage, draftsPage, inboxAccountsList, mediaByIds, mediaPage, myWorkspaces } from "../lib/api/pages";
-import { addXUsageToInvoice, handleStripeEvent, recordSubscription, type Stripe } from "../lib/billing";
+import { addXUsageToInvoice, handleStripeEvent, recordSubscription, startCheckout, type Stripe } from "../lib/billing";
 import { assertUtc, DatabaseError, poolConfig, poolSql, userSql } from "../lib/database";
 import { optOut } from "../lib/nudges";
 import { findRecipients, runUpdateSweep } from "../lib/update-emails";
 import { X_PRICES } from "../lib/pricing";
 import { scramVerifier, setPasswordStatement } from "../lib/scram";
-import { provisionWorkspace } from "../lib/signup";
+import { provisionWorkspace, saveReferral } from "../lib/signup";
 import { recordWorkerBeat, secondsSinceWorkerBeat } from "../lib/worker-heartbeat";
 import { createService } from "../service";
 
@@ -339,6 +339,46 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
         [people.ada.workspaceId],
       );
       expect(row).toEqual({ subscription_status: "active", billed_quantity: 3, stripe_customer_id: customer });
+    });
+
+    it("keeps the affiliate referral from sign-up and sends it with a checkout started without one", async () => {
+      const referral = "98288128-0d5f-45a9-88b3-ef95b229f798";
+      const later = "5d2a7c1e-3b4f-4a6d-9e8c-0f1a2b3c4d5e";
+      const ben: Caller = { userId: people.ben.id, displayName: `ben ${suffix}`, entryPoint: "ui" };
+      const saved = async (workspaceId: string) => (await sql<{ affiliate_referral: string | null }>(`SELECT affiliate_referral FROM public.workspace_billing WHERE workspace_id = $1`, [workspaceId]))[0]?.affiliate_referral ?? null;
+
+      // Ben's workspace is minutes old: the app asking for it with a referral saves the referral.
+      await expect(provisionWorkspace(sql, ben, { referral })).resolves.toEqual({ workspace_id: people.ben.workspaceId });
+      expect(await saved(people.ben.workspaceId)).toBe(referral);
+      // A later one never replaces it, and nobody saves one on a workspace they didn't create.
+      await saveReferral(sql, people.ben.workspaceId, people.ben.id, later);
+      expect(await saved(people.ben.workspaceId)).toBe(referral);
+      await saveReferral(sql, people.ada.workspaceId, people.ben.id, later);
+      expect(await saved(people.ada.workspaceId)).toBeNull();
+      // Nor on a workspace that isn't new: sign-up is the only moment it is saved.
+      await sql(`UPDATE public.workspaces SET created_at = created_at - interval '1 hour' WHERE id = $1`, [people.ada.workspaceId]);
+      try {
+        await saveReferral(sql, people.ada.workspaceId, people.ada.id, later);
+        expect(await saved(people.ada.workspaceId)).toBeNull();
+      } finally {
+        await sql(`UPDATE public.workspaces SET created_at = created_at + interval '1 hour' WHERE id = $1`, [people.ada.workspaceId]);
+      }
+      // The cap on X spending is what it would be with no billing row at all.
+      expect(await sql(`SELECT x_monthly_cap_cents, stripe_customer_id FROM public.workspace_billing WHERE workspace_id = $1`, [people.ben.workspaceId])).toEqual([{ x_monthly_cap_cents: 1000, stripe_customer_id: null }]);
+
+      const sent: Array<Record<string, unknown>> = [];
+      const checkout: Stripe = {
+        async request(method, path, params) {
+          if (path === "/v1/prices") return { data: [{ id: "price_pg" }] } as never;
+          if (method === "POST" && path === "/v1/checkout/sessions") sent.push(params as Record<string, unknown>);
+          return { url: "https://checkout.stripe.com/c/pay/cs_pg" } as never;
+        },
+      };
+      await startCheckout({ sql, stripe: checkout, webAppUrl: "" }, ben, { workspace_id: people.ben.workspaceId });
+      expect(sent[0]).toMatchObject({ client_reference_id: referral, metadata: { workspace_id: people.ben.workspaceId } });
+      // The referral the browser holds at checkout comes first.
+      await startCheckout({ sql, stripe: checkout, webAppUrl: "" }, ben, { workspace_id: people.ben.workspaceId, referral: later });
+      expect(sent[1].client_reference_id).toBe(later);
     });
 
     it("adds each month's unbilled X posts to a renewal invoice, and never twice", async () => {
