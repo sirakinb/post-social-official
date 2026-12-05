@@ -51,6 +51,12 @@ Do these in order. Each step says who does it.
   (and their AI agents) can post everywhere from one place.
 - Production site: **www.postsocial.xyz**. Changelog: postsocial.xyz/changelog
   (entries in `src/lib/changelog.ts`, newest first, written for customers).
+- Blog: postsocial.xyz/blog. A post is one data file in `src/content/blog/`, added
+  to the list in `src/lib/blog.ts`. The page, share image, RSS feed, sitemap,
+  `llms.txt` entry, Markdown version and the data search engines read are all
+  built from it. Tests in `src/lib/blog.test.ts` hold every post to the rules:
+  the answer first, headings written as questions, a questions section, links
+  that lead somewhere, and the house words.
 - Eight platforms live since 2026-10-13 (v1): TikTok, Instagram, Facebook
   Pages, Threads, YouTube, LinkedIn, Bluesky, X.
 - **Launched 2026-10-21 ~00:51 UTC**: open sign-up and live Stripe billing. The
