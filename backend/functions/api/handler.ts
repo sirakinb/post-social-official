@@ -1,7 +1,7 @@
 // HTTP layer for the `api` InsForge function:
 //   /v1/...            REST API (Authorization: Bearer <API key or OAuth access token>)
 //   /v1/openapi.json   the API description (public)
-//   /mcp               MCP server (streamable HTTP), same credentials
+//   /mcp               MCP server (streamable HTTP), same credentials (the tool list alone is public)
 //   /.well-known/...   OAuth discovery for AI apps (public)
 //   /oauth/register, /oauth/token, /oauth/revoke   OAuth endpoints for AI apps
 //   /oauth/consent     the consent page's decision, with the person's sign-in token
@@ -13,7 +13,7 @@
 import { isPageRead, pageActions } from "../../lib/api/pages";
 import { ApiError, type AgentCaller, type Caller, type Sql } from "../../lib/access";
 import { callerForKey, keyActions } from "../../lib/api/keys";
-import { handleMcp } from "../../lib/api/mcp";
+import { handleMcp, toolListWithoutSignIn } from "../../lib/api/mcp";
 import { openApiDocument } from "../../lib/api/openapi";
 import { bodyInput, describeError, errorBody, handleRest } from "../../lib/api/rest";
 import { availableOperations, type ApiDeps } from "../../lib/api/operations";
@@ -135,7 +135,13 @@ export function createApiHandler(deps: ApiHandlerDeps) {
       const flood = await addressLimit(deps, request);
       if (flood) return json(429, errorBody(429, "Too many requests from this network. Try again shortly."), { ...OPEN_CORS, "Retry-After": String(flood) });
       const caller = await agentFor(deps, request, "mcp");
-      if (!caller) return unauthorized("Sign in to Post Social, or send an API key: Authorization: Bearer ps_live_...");
+      if (!caller) {
+        // With no credentials at all, the tool list alone is answered (see toolListWithoutSignIn).
+        // A key or token that is wrong or expired always gets the 401, so the app renews it.
+        const tools = request.headers.has("authorization") ? null : toolListWithoutSignIn(deps, await smallJsonBody(request, 4096));
+        if (tools) return json(200, tools, OPEN_CORS);
+        return unauthorized("Sign in to Post Social, or send an API key: Authorization: Bearer ps_live_...");
+      }
       if (caller.overLimit) return json(429, errorBody(429, caller.overLimit), { ...OPEN_CORS, "Retry-After": secondsToMidnightUtc() });
       const wait = await takeLimit(deps.sql, "api_credential", caller.credentialId);
       if (wait) return json(429, errorBody(429, tooFast(wait)), { ...OPEN_CORS, "Retry-After": String(wait) });
@@ -295,6 +301,30 @@ async function bodyInputAllowingArrays(request: Request) {
   const text = await request.text();
   if (text.length > 256 * 1024) throw new Error("too large");
   return JSON.parse(text) as unknown;
+}
+
+// The body as JSON when it is at most maxBytes, otherwise null. It stops reading at the limit,
+// so someone who hasn't signed in can't make the service take in a large body.
+async function smallJsonBody(request: Request, maxBytes: number): Promise<unknown> {
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const bytes = new Uint8Array(maxBytes);
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (size + value.byteLength > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      bytes.set(value, size);
+      size += value.byteLength;
+    }
+    return JSON.parse(new TextDecoder().decode(bytes.subarray(0, size))) as unknown;
+  } catch {
+    return null;
+  }
 }
 
 // Token and revocation requests are form-encoded (some apps send JSON; both are accepted).
