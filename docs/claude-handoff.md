@@ -92,7 +92,7 @@ Do these in order. Each step says who does it.
 | Payments | Stripe live account "Pentridgemedia - Main" | Product "Post Social". |
 | Analytics | PostHog project "Post Social" (id 642504) | Masking on. |
 | Public stats | ScrapeCreators (prepaid credits) | Used until each platform approves official stats. |
-| Tracker | Aligno (alignopm.com), Aki's own PM tool | Aki sometimes says "a lino". |
+| Tracker | Linear (linear.app/pentridge, team `PEN`) | Since 2026-12-04. Before that it was Aligno (alignopm.com), Aki's own PM tool; he sometimes says "a lino". |
 | Old backend | Convex deployment `vibrant-donkey-218` | Runs only a tiny forwarder. TikTok sign-in no longer uses it (our own domain since 2026-11-20). Meta's data-deletion and deauthorize addresses still name it (`infra/README.md`): move those before pausing it. |
 
 **Warning:** `aid258ua.us-west.insforge.app` is **Aligno's** backend with real
@@ -178,7 +178,7 @@ and watches the run. Secrets it needs (Aki adds them in GitHub): `INSFORGE_USER_
   services allow, without asking again.
 - Claude may start new sessions/threads to run commands (including on Aki's
   Mac) without asking.
-- Check with Aki before pushing. Aki moving an Aligno card to In Progress
+- Check with Aki before pushing. Aki moving a Linear issue to In Progress
   authorizes a PR for it.
 - Secrets go into InsForge by Aki, never in files or memory.
 
@@ -374,7 +374,45 @@ claude.ai/code/artifact/939f0984-2119-4896-b260-15f20a7010af.
 
 ---
 
-## Aligno board and card style
+## Linear and issue style
+
+Work is tracked in Linear since 2026-12-04 (Aki: "aren't we using linear now?"). New
+work items, findings and follow-ups go there, not in Aligno.
+
+- Workspace `pentridge` (linear.app/pentridge), team `PEN`. Issues are `PEN-N`.
+- Statuses: Backlog, Todo, In Progress, In Review, Done. Labels: Feature,
+  Improvement, Bug, "Waiting on others". There are no severity or source labels;
+  use Linear's own priority field.
+- Every issue belongs to a project. On 2026-12-05 they were: ManyChat-style
+  automations, Inbox and comment-to-DM launch, Whole-account analytics, Reliability
+  and cleanup, Platform reviews, AWS migration.
+- Aki moving an issue to In Progress authorizes a PR for it.
+- **GitHub is connected.** A pull request whose branch or title contains the issue
+  key attaches itself to the issue. Use Linear's suggested branch name
+  (`akib/pen-N-...`) or put `PEN-N` in the PR title.
+- **Statuses move by themselves.** A PR merged into `dev` or `staging` moves its
+  issues to In Review; merged into `main`, to Done. So Done means live on prod.
+  Release PRs (`dev` to `staging`, `staging` to `main`) list every issue they carry
+  as "Fixes PEN-N" in the body, so the merge to `main` closes them.
+- **Issue format** (must be readable by a non-technical person):
+  - Title: what changes, everyday words, verb first. No code names, paths,
+    acronyms, or PR numbers.
+  - Description, in order: "What's going on:", "Why it matters:", "Done when:",
+    optional "What Aki needs to do:", then "Technical notes (for Claude):"
+    (the only place for jargon).
+- Log side findings as new Backlog issues instead of fixing them mid-task.
+- **Access:** Linear's API (`https://api.linear.app/graphql`, a personal API key
+  in the `Authorization` header) or the Linear app in Zapier. Aki supplies the key
+  as a secret; it never goes in a file, memory or chat. Ask for one project's
+  issues at a time: a query for every project's issues at once is refused as too
+  complex.
+
+---
+
+## Aligno board and card style (the tracker before Linear)
+
+Kept for history, and because the scheduled checks and the hourly work picker
+below were written for Aligno and have not been rewritten for Linear.
 
 - REST API: `https://alignopm.com/api/v1`, bearer `alg_live_…` key,
   `workspace_id` on every request, `{data}/{error}` envelope, DELETE is a soft
@@ -417,6 +455,10 @@ fired into the "Aligno tracker setup" thread, and the picker into the "Aligno
 work picker" thread. The prompts refer to shared rules (live-DB read-only rules
 and card style above); paste those rules into the new project memory first, or
 put them in the prompt.
+
+These prompts file and read cards in Aligno, as they were written. Work has been
+tracked in Linear since 2026-12-04, so before recreating a check or the picker, ask
+Aki whether it should file in Linear instead.
 
 **Shared read-only database rules for checks:** probe
 `GET https://syydd6ck.us-east.insforge.app/api/database/records/workspaces?select=id&limit=1`
@@ -496,12 +538,12 @@ creates it, so create each one from the thread you want it to post into.
 
 > - Owner is Aki (GitHub sirakinb), US Eastern time. Plain, conversational replies; minimize his manual steps. When he must run commands, batch them into one block. Prefer preview URLs over local dev.
 > - Merges and prod deploys always wait for Aki's word in the thread. Once he says merge/deploy, do the whole rollout wherever connected services allow.
-> - Check with Aki before pushing. An Aligno card moved to In Progress authorizes a PR for it.
+> - Check with Aki before pushing. A Linear issue moved to In Progress authorizes a PR for it.
 > - Claude may start new threads/sessions to run commands, including on Aki's Mac (/Users/sirakinb/Documents/Thought-Social), without asking. Use temporary git worktrees so his working copy isn't touched.
 > - Never put secrets in files, memory, or chat. Aki adds secrets to InsForge himself. If a key gets pasted in chat, tell him to rotate it.
 > - Real outbound emails to users need Aki's approval in the thread, and always cc aki.b@pentridgemedia.com.
 > - The cloud key for syydd6ck.us-east.insforge.app (Post Social prod) can write: keep to reads unless Aki asks. aid258ua.us-west.insforge.app is Aligno's backend, not Post Social: never touch it.
-> - Aligno cards follow the plain-language card style in docs/claude-handoff.md.
+> - Work is tracked in Linear (team PEN), not Aligno. Issues follow the plain-language style in docs/claude-handoff.md, and release pull requests list each issue they carry as "Fixes PEN-N".
 > - Read docs/claude-handoff.md, AGENTS.md and docs/environments.md before starting work.
 
 ---
