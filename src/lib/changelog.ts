@@ -14,10 +14,16 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    at: "2026-12-05T17:30:00-05:00",
+    at: "2026-12-05T17:45:00-05:00",
     kind: "New",
     title: "The Post Social blog",
     body: "Post Social now has a blog at postsocial.xyz/blog, for product news and guides on publishing with AI agents. The first post is about our listing in the official MCP Registry: what the listing holds, how to check it is really us, and how to connect Claude, ChatGPT or any AI agent. There is an RSS feed, and every post can be read as Markdown by your agent.",
+  },
+  {
+    at: "2026-12-05T17:30:00-05:00",
+    kind: "Improved",
+    title: "The pricing page adds up automated DMs",
+    body: "The calculator on the pricing page has a second slider for the people your comment-to-DM automations message each month, so the total shows your accounts and your automated DMs together. The home page now explains comment-to-DM too: someone comments your keyword, they get your DM with link buttons, and you can set it up in the app or ask Claude or ChatGPT to do it.",
   },
   {
     at: "2026-12-04T22:45:00-05:00",
