@@ -43,6 +43,20 @@ export function toolDefinition(operation: Operation) {
   };
 }
 
+const toolList = (deps: Pick<ApiDeps, "analyticsPlatforms" | "inbox">) => ({ tools: availableOperations(deps).map(toolDefinition) });
+
+// The one thing this server answers without sign-in: a request for the tool list on its own.
+// Directories that list MCP servers ask for it that way to show and rate the tools, and it says
+// nothing /v1/openapi.json doesn't already say in public. Returns null for anything else
+// (initialize included), so the caller answers 401 and AI apps still know to offer sign-in.
+export function toolListWithoutSignIn(deps: Pick<ApiDeps, "analyticsPlatforms" | "inbox">, raw: unknown): unknown | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const message = raw as Message;
+  if (message.jsonrpc !== "2.0" || message.method !== "tools/list") return null;
+  if (typeof message.id !== "string" && typeof message.id !== "number") return null;
+  return rpcResult(message.id, toolList(deps));
+}
+
 // Notes which app is behind this key or connection, for the logs. Never stops the app
 // connecting if it can't be saved.
 async function rememberClient(deps: ApiDeps, caller: AgentCaller, info: unknown) {
@@ -77,7 +91,7 @@ export async function handleMcp(deps: ApiDeps, caller: AgentCaller, raw: unknown
     case "ping":
       return rpcResult(message.id, {});
     case "tools/list":
-      return rpcResult(message.id, { tools: availableOperations(deps).map(toolDefinition) });
+      return rpcResult(message.id, toolList(deps));
     case "tools/call": {
       const name = String(message.params?.name ?? "");
       const operation = availableOperations(deps).find((o) => o.name === name);
