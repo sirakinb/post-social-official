@@ -82,7 +82,13 @@ describe("LandingPage", () => {
     // The example: what you ask your agent, the comment, and the DM with its button.
     const example = within(section).getByRole("figure");
     expect(example.textContent).toContain("When someone comments GUIDE on my last reel, DM them the link to my guide.");
-    expect(example.textContent).toContain("GUIDE please");
+    // The commenter is a person with a name and a photo, and her comment carries the keyword.
+    expect(within(example).getByText("Sofia comments on your reel")).toBeInTheDocument();
+    expect(within(example).getByText("sofia.ramirez")).toBeInTheDocument();
+    expect(example.textContent).toContain("GUIDE please! I need this.");
+    expect(example.querySelector('[data-src="/landing/commenter-sofia.webp"]')).toHaveAttribute("data-alt", "Sofia's profile photo");
+    expect(within(example).getByText("Sofia gets your DM")).toBeInTheDocument();
+    expect(example.textContent).toContain("Hi @sofia.ramirez, here's the guide you asked for.");
     expect(example.textContent).toContain("Get the guide");
     // It follows the platforms and comes before the questions.
     const platforms = document.getElementById("platforms") as HTMLElement;

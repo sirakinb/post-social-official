@@ -100,14 +100,15 @@ function Feature({ label, title, text, points, src, alt, width, height, flip }: 
 }
 
 // Comment-to-DM, drawn rather than screenshotted: what you ask your agent, the comment that
-// sets it off, and the DM the commenter gets. An example, not a real conversation.
+// sets it off, and the DM the commenter gets. An example, not a real conversation: Sofia is
+// made up, and her photo is generated, not a real person's.
 function DmFlow() {
   const step = "text-[11px] font-medium uppercase tracking-[0.14em] text-[#FAF6F0]/45";
   return (
-    <figure aria-label="An example: you ask your AI agent to set up the automation, someone comments the keyword, and they get your DM with a link button" className="lp-screen m-0">
+    <figure aria-label="An example: you ask your AI agent to set up the automation, Sofia comments the keyword GUIDE on your reel, and she gets your DM with a link button" className="lp-screen m-0">
       <div className="space-y-6 rounded-[14px] bg-[#120D22] p-5 sm:p-7">
         <div>
-          <p className={step}>You ask</p>
+          <p className={step}>You ask your AI agent</p>
           <div className="mt-2.5 flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
             <span className="flex flex-none gap-1.5">
               <AiMark app="claude" size={14} />
@@ -117,18 +118,24 @@ function DmFlow() {
           </div>
         </div>
         <div>
-          <p className={step}>They comment</p>
-          <div className="mt-2.5 flex items-center gap-3">
-            <span aria-hidden="true" className="size-8 flex-none rounded-full bg-[linear-gradient(135deg,#9b6cff,#ffc48a)]" />
-            <p className="rounded-2xl rounded-bl-md bg-white/[0.07] px-4 py-2.5 text-[15px] text-[#FAF6F0]/90">
-              <span className="text-[#FAF6F0]/50">jay</span> GUIDE please
-            </p>
+          <p className={step}>Sofia comments on your reel</p>
+          <div className="mt-2.5 flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+            <Image src="/landing/commenter-sofia.webp" alt="Sofia's profile photo" width={44} height={44} className="size-11 flex-none rounded-full object-cover" />
+            <div className="min-w-0">
+              <p className="text-sm">
+                <span className="font-semibold text-[#FAF6F0]">sofia.ramirez</span>
+                <span className="ml-2 text-[#FAF6F0]/40">2m</span>
+              </p>
+              <p className="mt-0.5 text-[15px] leading-relaxed text-[#FAF6F0]/90">
+                <span className="font-semibold text-[#FFC48A]">GUIDE</span> please! I need this.
+              </p>
+            </div>
           </div>
         </div>
         <div>
-          <p className={step}>They get your DM</p>
+          <p className={step}>Sofia gets your DM</p>
           <div className="ml-auto mt-2.5 max-w-[88%] rounded-2xl rounded-br-md border border-[#9b6cff]/30 bg-[#9b6cff]/[0.14] p-4">
-            <p className="text-[15px] leading-relaxed text-[#FAF6F0]/90">Hi @jay, here&apos;s the guide you asked for.</p>
+            <p className="text-[15px] leading-relaxed text-[#FAF6F0]/90">Hi @sofia.ramirez, here&apos;s the guide you asked for.</p>
             <span className="mt-3 flex h-9 items-center justify-center rounded-xl bg-white/[0.1] text-sm font-medium text-[#FAF6F0]">Get the guide</span>
           </div>
         </div>
