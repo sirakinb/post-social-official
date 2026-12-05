@@ -11,7 +11,8 @@ import { Fraunces, GeistPixelGrid } from "./fonts";
 
 // The landing. It opens at dusk (lanterns leaving the lake the way posts leave for every
 // platform) with the product video, then keeps to a few short sections: posting from your AI agent,
-// three steps, the dashboard, platforms and questions. Light on app screens on purpose.
+// three steps, the dashboard, platforms, comment-to-DM automations and questions. Light on app
+// screens on purpose.
 
 type Platform = "tiktok" | "instagram" | "facebook" | "threads" | "youtube" | "linkedin" | "bluesky" | "x";
 
@@ -34,7 +35,8 @@ const FAQ = [
   { q: "What can I publish?", a: "Videos and photo posts on TikTok; photos, Reels and carousels on Instagram; text, links, photos, Reels and videos on Facebook Pages; text, photos, videos and carousels on Threads; Shorts on YouTube; and text, photos and videos on LinkedIn, Bluesky and X. What a given account can post depends on its type and the platform's rules, and Post Social checks each file before it goes out." },
   { q: "Can my AI agent publish for me?", a: "Yes. Connect Claude, ChatGPT, or any AI agent, or call the API from your own automations. Your agent drafts, schedules and publishes exactly as you direct it." },
   { q: "Can I schedule posts?", a: "Yes. Publish now or pick a date and time, then see everything on the calendar and move it if plans change." },
-  { q: "How much does it cost?", a: "Your first 2 accounts are free. After that it's $5 per account each month for accounts 3 to 10, $2.50 for 11 to 100, and $1 from 101 up. It's usage based, so you only pay for the accounts you connect, for as long as they're connected. X posts cost a few cents each and need a card, with a monthly cap you set." },
+  { q: "How much does it cost?", a: "Your first 2 accounts are free. After that it's $5 per account each month for accounts 3 to 10, $2.50 for 11 to 100, and $1 from 101 up. It's usage based, so you only pay for the accounts you connect, for as long as they're connected. X posts cost a few cents each and need a card, with a monthly cap you set. Comment-to-DM automations are free for the first 100 people they message each month, then 2 cents a person." },
+  { q: "Can it DM people who comment on my posts?", a: "Yes, on Instagram and Facebook Pages. Choose a keyword and write the DM: everyone who comments that keyword gets it, with up to 3 link buttons, and you see how many were sent and clicked. On Threads, which has no DMs, it replies under the comment instead. Set it up in the app, or ask your AI agent to." },
   { q: "Do you need my social passwords?", a: "No. Each account connects through the platform's own sign-in page, and you can disconnect it at any time." },
   { q: "Is Post Social only for developers?", a: "No. If you can ask an AI agent for something in plain language, you can use Post Social. The web app does everything too, no code required." },
 ];
@@ -94,6 +96,44 @@ function Feature({ label, title, text, points, src, alt, width, height, flip }: 
       </div>
       <Screen src={src} alt={alt} width={width} height={height} className={cn(flip && "md:order-1")} />
     </div>
+  );
+}
+
+// Comment-to-DM, drawn rather than screenshotted: what you ask your agent, the comment that
+// sets it off, and the DM the commenter gets. An example, not a real conversation.
+function DmFlow() {
+  const step = "text-[11px] font-medium uppercase tracking-[0.14em] text-[#FAF6F0]/45";
+  return (
+    <figure aria-label="An example: you ask your AI agent to set up the automation, someone comments the keyword, and they get your DM with a link button" className="lp-screen m-0">
+      <div className="space-y-6 rounded-[14px] bg-[#120D22] p-5 sm:p-7">
+        <div>
+          <p className={step}>You ask</p>
+          <div className="mt-2.5 flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+            <span className="flex flex-none gap-1.5">
+              <AiMark app="claude" size={14} />
+              <AiMark app="openai" size={14} />
+            </span>
+            <p className="text-[15px] leading-relaxed text-[#FAF6F0]/85">When someone comments GUIDE on my last reel, DM them the link to my guide.</p>
+          </div>
+        </div>
+        <div>
+          <p className={step}>They comment</p>
+          <div className="mt-2.5 flex items-center gap-3">
+            <span aria-hidden="true" className="size-8 flex-none rounded-full bg-[linear-gradient(135deg,#9b6cff,#ffc48a)]" />
+            <p className="rounded-2xl rounded-bl-md bg-white/[0.07] px-4 py-2.5 text-[15px] text-[#FAF6F0]/90">
+              <span className="text-[#FAF6F0]/50">jay</span> GUIDE please
+            </p>
+          </div>
+        </div>
+        <div>
+          <p className={step}>They get your DM</p>
+          <div className="ml-auto mt-2.5 max-w-[88%] rounded-2xl rounded-br-md border border-[#9b6cff]/30 bg-[#9b6cff]/[0.14] p-4">
+            <p className="text-[15px] leading-relaxed text-[#FAF6F0]/90">Hi @jay, here&apos;s the guide you asked for.</p>
+            <span className="mt-3 flex h-9 items-center justify-center rounded-xl bg-white/[0.1] text-sm font-medium text-[#FAF6F0]">Get the guide</span>
+          </div>
+        </div>
+      </div>
+    </figure>
   );
 }
 
@@ -253,6 +293,35 @@ export default function LandingPage() {
                 </li>
               ))}
             </ul>
+          </div>
+        </section>
+
+        {/* ===== Comment to DM ===== */}
+        <section id="automations" className="mx-auto max-w-6xl scroll-mt-8 px-5 pt-24 sm:px-8 md:pt-32">
+          <div className="grid items-center gap-12 md:grid-cols-2">
+            <div>
+              <Label>Comment to DM</Label>
+              <h2 className="lp-h2 mt-3">
+                They comment your keyword. <span className="lp-display lp-ink">They get your link.</span>
+              </h2>
+              <p className="mt-5 max-w-xl leading-relaxed text-[#FAF6F0]/65 md:text-lg">
+                Put a word like GUIDE in your caption. Everyone who comments it on Instagram or your Facebook Page gets your DM, with link buttons, and a reply under their comment if you want one. Set it up in the app, or ask Claude or ChatGPT to do it for you.
+              </p>
+              <ul className="mt-6 space-y-2.5 text-[15px] text-[#FAF6F0]/75">
+                {[
+                  "Instagram and Facebook Pages, on one post or every post",
+                  "Up to 3 link buttons, with every click counted",
+                  "Set up, change or pause it from Claude, ChatGPT or any AI agent",
+                  "Free for the first 100 people each month",
+                ].map((item) => (
+                  <li key={item} className="flex gap-2.5">
+                    <Check />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <DmFlow />
           </div>
         </section>
 

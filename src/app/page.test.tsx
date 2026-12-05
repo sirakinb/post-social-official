@@ -69,6 +69,33 @@ describe("LandingPage", () => {
     expect(document.body.textContent).not.toMatch(/\d+%|free trial|testimonial|eight destinations/i);
   });
 
+  it("shows comment-to-DM right after the platforms, saying only what it does today", () => {
+    render(<LandingPage />);
+    const section = document.getElementById("automations") as HTMLElement;
+    expect(within(section).getByRole("heading", { level: 2, name: "They comment your keyword. They get your link." })).toBeInTheDocument();
+    expect(within(section).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Instagram and Facebook Pages, on one post or every post",
+      "Up to 3 link buttons, with every click counted",
+      "Set up, change or pause it from Claude, ChatGPT or any AI agent",
+      "Free for the first 100 people each month",
+    ]);
+    // The example: what you ask your agent, the comment, and the DM with its button.
+    const example = within(section).getByRole("figure");
+    expect(example.textContent).toContain("When someone comments GUIDE on my last reel, DM them the link to my guide.");
+    expect(example.textContent).toContain("GUIDE please");
+    expect(example.textContent).toContain("Get the guide");
+    // It follows the platforms and comes before the questions.
+    const platforms = document.getElementById("platforms") as HTMLElement;
+    const faq = document.getElementById("faq") as HTMLElement;
+    expect(platforms.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section.compareDocumentPosition(faq) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Nothing it can't do yet: no flows, broadcasts, email capture or follow gates.
+    expect(section.textContent).not.toMatch(/flow|broadcast|sequence|email|follow|WhatsApp|TikTok/i);
+    // The questions cover it too, with the price.
+    expect(within(faq).getByText("Can it DM people who comment on my posts?")).toBeInTheDocument();
+    expect(faq.textContent).toContain("Comment-to-DM automations are free for the first 100 people they message each month, then 2 cents a person.");
+  });
+
   it("plays the product video in the hero, with captions", () => {
     render(<LandingPage />);
     const video = document.querySelector("#demo video") as HTMLVideoElement;
