@@ -24,10 +24,10 @@ describe("counting the people automations DM", () => {
     await expect(reserveAutomationPerson(after.sql, person, "2027-01-05", new Date("2027-01-05T12:00:00Z"))).resolves.toBe("over_cap");
     expect(after.calls[0].params[3]).toBe(true);
 
-    // No start date anywhere: never charging.
+    // No setting: the date in the code decides, and that day has passed.
     const unset = fakeSql([{ reserve_automation_person: "new" }]);
     await reserveAutomationPerson(unset.sql, person, null);
-    expect(unset.calls[0].params[3]).toBe(false);
+    expect(unset.calls[0].params[3]).toBe(true);
   });
 
   it("uncounts a person whose DM failed, only if they were counted just now", async () => {
@@ -76,7 +76,7 @@ describe("automationPause", () => {
   const state = (row: { plan: string; status: string | null; cap_cents: number; used: number }) => fakeSql([row]).sql;
 
   it("is never paused before charging starts or on a plan that isn't billed", async () => {
-    await expect(automationPause(state({ plan: "free", status: null, cap_cents: 1000, used: 5000 }), "w1", null, now)).resolves.toBeNull();
+    await expect(automationPause(state({ plan: "free", status: null, cap_cents: 1000, used: 5000 }), "w1", "2999-01-01", now)).resolves.toBeNull();
     await expect(automationPause(state({ plan: "free", status: null, cap_cents: 1000, used: 5000 }), "w1", on, new Date("2027-01-01T00:00:00Z"))).resolves.toBeNull();
     await expect(automationPause(state({ plan: "tester", status: null, cap_cents: 1000, used: 5000 }), "w1", on, now)).resolves.toBeNull();
   });

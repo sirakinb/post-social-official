@@ -30,7 +30,7 @@ export default function TermsPage() {
           <h1 className="font-display text-3xl font-semibold text-ink">
             Terms of Service
           </h1>
-          <p className="mt-2 text-sm text-ink-subtle">Effective July 21, 2026 · Updated November 15, 2026</p>
+          <p className="mt-2 text-sm text-ink-subtle">Effective July 21, 2026 · Updated December 4, 2026</p>
 
           <div className="mt-8 space-y-6 text-ink-muted">
             <section>

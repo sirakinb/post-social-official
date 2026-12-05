@@ -441,7 +441,7 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       expect(await automationThisMonth(sql, ws)).toEqual({ people: 600, billable_people: 600, spent: 10 });
       expect(await reserveAutomationPerson(sql, { ...person, personId: "one-more" }, "2026-01-01")).toBe("over_cap");
       expect(await automationPause(sql, ws, "2026-01-01")).toMatchObject({ reason: "over_cap" });
-      expect(await automationPause(sql, ws, null)).toBeNull();
+      expect(await automationPause(sql, ws, "2999-01-01")).toBeNull();
     });
 
     it("adds each month's automated DMs to a renewal invoice, less what was billed already, and never twice", async () => {

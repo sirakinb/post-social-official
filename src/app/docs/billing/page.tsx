@@ -106,7 +106,7 @@ export default function BillingDocsPage() {
             <p>
               Comment-to-DM automations are billed by the people they message. A person counts once a calendar month, however many DMs they get. The first{" "}
               {AUTOMATION_PRICES.freePeople} people each month are free, with no card needed. After that it&apos;s {cents(AUTOMATION_PRICES.perPerson)} a person up to{" "}
-              {AUTOMATION_PRICES.bandPeople.toLocaleString("en-US")} people, then half a cent a person. This starts on {automationStartDay()}; until then automated DMs are free.
+              {AUTOMATION_PRICES.bandPeople.toLocaleString("en-US")} people, then half a cent a person. Automated DMs have been billed this way since {automationStartDay()}.
             </p>
             <p>
               Only people an automation sent a DM to count. Comments that got no DM, DMs that failed, and replies you type yourself in the Inbox don&apos;t.

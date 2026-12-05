@@ -26,10 +26,11 @@ export const xPriceText = () => `${centsText(X_PRICES.post)} each, ${centsText(X
 // Automated DMs (comment-to-DM): billed by the people an automation DMs in a calendar month
 // (UTC). A person counts once a month, however many DMs they get. The first 100 are free, the
 // next 900 are 2 cents each, and everyone after that is half a cent. startsOn is the first day
-// (UTC, YYYY-MM-DD) people are charged for; while it is null nothing is charged or capped, so
-// people already using automations get their notice first. AUTOMATION_CHARGES_FROM, a setting
-// on the API and the worker, overrides it (dev can start early).
-export const AUTOMATION_PRICES = { freePeople: 100, bandPeople: 1000, perPerson: 0.02, perPersonAfter: 0.005, defaultMonthlyCap: 10, startsOn: null as string | null } as const;
+// (UTC, YYYY-MM-DD) people are charged for: 2026-12-04, for every workspace (the owner was the
+// only one using automations then, so there was nobody to give notice to). With null nothing
+// would be charged or capped. AUTOMATION_CHARGES_FROM, a setting on the API and the worker,
+// overrides it for one environment.
+export const AUTOMATION_PRICES = { freePeople: 100, bandPeople: 1000, perPerson: 0.02, perPersonAfter: 0.005, defaultMonthlyCap: 10, startsOn: "2026-12-04" as string | null } as const;
 
 // The two rates in tenths of a cent, so half a cent stays a whole number (the database
 // function reserve_automation_person counts in the same unit).
@@ -50,10 +51,13 @@ export const automationBill = (people: number) => automationCents(people) / 100;
 // The first moment people are charged for, or null while charging hasn't been switched on.
 // `override` is the AUTOMATION_CHARGES_FROM setting; anything that isn't a date is ignored.
 export function automationChargesFrom(override?: string | null): Date | null {
-  const day = [override, AUTOMATION_PRICES.startsOn].find((value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim()));
-  if (!day) return null;
-  const date = new Date(`${day.trim()}T00:00:00Z`);
-  return Number.isNaN(date.getTime()) ? null : date;
+  for (const value of [override, AUTOMATION_PRICES.startsOn]) {
+    const day = typeof value === "string" ? value.trim() : "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+    const date = new Date(`${day}T00:00:00Z`);
+    if (!Number.isNaN(date.getTime())) return date;
+  }
+  return null;
 }
 
 export const automationCharging = (override?: string | null, now = new Date()) => {

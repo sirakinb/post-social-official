@@ -23,23 +23,25 @@ describe("automated DM prices", () => {
     expect(automationCents(Number.NaN)).toBe(0);
     expect(automationCents(150.9)).toBe(100);
   });
-  it("charges nothing until a start date is set, and from that day on", () => {
-    // No date in the code yet: only the setting can switch charging on.
-    expect(AUTOMATION_PRICES.startsOn).toBeNull();
-    expect(automationChargesFrom()).toBeNull();
-    expect(automationCharging(undefined, new Date("2030-01-01T00:00:00Z"))).toBe(false);
+  it("charges from the start date on, which a setting can move for one environment", () => {
+    // Live for everyone since December 4, 2026.
+    expect(AUTOMATION_PRICES.startsOn).toBe("2026-12-04");
+    expect(automationChargesFrom()?.toISOString()).toBe("2026-12-04T00:00:00.000Z");
+    expect(automationCharging(undefined, new Date("2026-12-03T23:59:59Z"))).toBe(false);
+    expect(automationCharging(undefined, new Date("2026-12-04T00:00:00Z"))).toBe(true);
+    // The setting wins over the date in the code.
     expect(automationChargesFrom("2027-01-05")?.toISOString()).toBe("2027-01-05T00:00:00.000Z");
     expect(automationCharging("2027-01-05", new Date("2027-01-04T23:59:59Z"))).toBe(false);
     expect(automationCharging("2027-01-05", new Date("2027-01-05T00:00:00Z"))).toBe(true);
-    // Anything that isn't a date is ignored.
-    expect(automationChargesFrom("soon")).toBeNull();
-    expect(automationChargesFrom("2027-13-45")).toBeNull();
-    expect(automationChargesFrom("")).toBeNull();
+    // Anything that isn't a date is ignored, leaving the date in the code.
+    for (const junk of ["soon", "2027-13-45", ""]) expect(automationChargesFrom(junk)?.toISOString()).toBe("2026-12-04T00:00:00.000Z");
   });
-  it("puts the prices into words, and only says them publicly once there is a start date", () => {
+  it("puts the prices into words, and only says them publicly when there is a start date", () => {
     expect(automationPriceText()).toBe("the first 100 people a month are free, then 2 cents a person up to 1,000 and half a cent after that");
-    expect(automationNote()).toBeNull();
-    expect(automationStartDay()).toBeNull();
+    expect(automationStartDay()).toBe("December 4, 2026");
+    expect(automationNote()).toContain("charged from December 4, 2026");
+    expect(automationNote(null)).toBeNull();
+    expect(automationStartDay(null)).toBeNull();
     expect(automationStartDay("2027-01-05")).toBe("January 5, 2027");
     expect(automationNote("2027-01-05")).toBe(
       "Automated DMs (comment-to-DM automations) are charged from January 5, 2027 by the people they message, each counted once a month: the first 100 people a month are free, then 2 cents a person up to 1,000 and half a cent after that, under a monthly limit the person sets (past the free people a card is needed).",

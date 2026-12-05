@@ -119,14 +119,14 @@ describe("billingStatus for automated DMs", () => {
   const from = "2026-01-01"; // charging already on
   const deps = (sql: Sql, automationChargesFrom: string | null = from) => ({ sql, stripe: null, webAppUrl: "", automationChargesFrom });
 
-  it("shows the people reached but charges and limits nothing before charging starts", async () => {
+  it("shows the people reached but charges and limits nothing where charging hasn't started", async () => {
     const { sql } = fakeSql({ plan_id: "free", plan_name: "Free", connected: 2, dms: { people: 340, billable: 0 } });
-    const status = await billingStatus(deps(sql, null), person, { workspace_id: WORKSPACE });
-    expect(status.automations).toMatchObject({ people: 340, billable_people: 0, spent: 0, charging: false, charges_from: null, monthly_cap: null, people_limit: null, paused: false, free_people: 100, band_people: 1000, price_per_person: 0.02, price_per_person_after: 0.005 });
+    const status = await billingStatus(deps(sql, "2999-01-05"), person, { workspace_id: WORKSPACE });
+    expect(status.automations).toMatchObject({ people: 340, billable_people: 0, spent: 0, charging: false, charges_from: "2999-01-05", monthly_cap: null, people_limit: null, paused: false, free_people: 100, band_people: 1000, price_per_person: 0.02, price_per_person_after: 0.005 });
     expect(status.upcoming?.lines.map((l) => l.label)).toEqual(["Connected accounts"]);
-    // A date in the future is shown, and still nothing is charged.
-    const later = await billingStatus(deps(sql, "2999-01-05"), person, { workspace_id: WORKSPACE });
-    expect(later.automations).toMatchObject({ charging: false, charges_from: "2999-01-05", people_limit: null });
+    // With no setting, the date in the code decides: charging since December 4, 2026.
+    const live = await billingStatus(deps(sql, null), person, { workspace_id: WORKSPACE });
+    expect(live.automations).toMatchObject({ charging: true, charges_from: "2026-12-04", people_limit: 100 });
   });
 
   it("holds a workspace without a card to the free people", async () => {

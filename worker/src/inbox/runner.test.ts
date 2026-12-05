@@ -99,10 +99,14 @@ describe("comment-to-DM", () => {
     expect(reserved.params).toEqual(["w1", "acc", "fan", true, 100, 1000, 20, 5]);
     // Counted before anything is sent.
     expect(db.writes.indexOf(reserved)).toBeLessThan(db.writes.findIndex((w) => w.query.includes("INSERT INTO public.tracked_links")));
-    // No start date set: the person is still counted, as not charged for.
+    // An environment set to start later: the person is still counted, as not charged for.
     const free = fakeSql();
-    await answerComment(deps(free, fakeGraph()), "1784", comment);
+    await answerComment({ ...deps(free, fakeGraph()), setting: (name) => (name === "AUTOMATION_CHARGES_FROM" ? "2999-01-01" : "") }, "1784", comment);
     expect(free.writes.find((w) => w.query.includes("reserve_automation_person"))!.params[3]).toBe(false);
+    // No setting at all: charging is on (the date in the code has passed).
+    const live = fakeSql();
+    await answerComment(deps(live, fakeGraph()), "1784", comment);
+    expect(live.writes.find((w) => w.query.includes("reserve_automation_person"))!.params[3]).toBe(true);
   });
 
   it("sends nothing past the monthly limit or the free people, and says why in the activity", async () => {
