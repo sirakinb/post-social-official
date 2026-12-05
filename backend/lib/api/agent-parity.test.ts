@@ -8,11 +8,12 @@ const mocks = vi.hoisted(() => ({
   disconnectAccount: vi.fn(),
   billingStatus: vi.fn(),
   setXCap: vi.fn(),
+  setAutomationCap: vi.fn(),
   automationPosts: vi.fn(),
 }));
 vi.mock("../analytics-dashboard", async (actual) => ({ ...(await actual<object>()), analyticsDashboard: mocks.analyticsDashboard }));
 vi.mock("../connections/service", async (actual) => ({ ...(await actual<object>()), disconnectAccount: mocks.disconnectAccount }));
-vi.mock("../billing", async (actual) => ({ ...(await actual<object>()), billingStatus: mocks.billingStatus, setXCap: mocks.setXCap }));
+vi.mock("../billing", async (actual) => ({ ...(await actual<object>()), billingStatus: mocks.billingStatus, setXCap: mocks.setXCap, setAutomationCap: mocks.setAutomationCap }));
 vi.mock("../inbox/automations", async (actual) => ({ ...(await actual<object>()), automationPosts: mocks.automationPosts }));
 vi.mock("../access", async (actual) => ({ ...(await actual<object>()), membership: vi.fn(async () => ({ role: "owner", actor_id: "a" })) }));
 
@@ -96,6 +97,35 @@ describe("agent tools for app features", () => {
     expect(mocks.setXCap.mock.calls[0][2]).toEqual({ workspace_id: WORKSPACE, monthly_cap: 12.5 });
     await expect(runOperation(op("set_x_monthly_limit"), deps(noSql), caller, {})).rejects.toMatchObject({ status: 400 });
     await expect(runOperation(op("set_x_monthly_limit"), deps(noSql), { ...caller, mode: "test" }, { monthly_limit: 5 })).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("reads automated DM usage and sets its monthly limit for the caller's workspace (PEN-49)", async () => {
+    expect(availableOperations(deps(noSql)).map((o) => o.name)).toContain("set_automation_monthly_limit");
+    const hit = matchRoute("POST", "/v1/billing/automation-limit");
+    expect(hit && "operation" in hit ? hit.operation.name : null).toBe("set_automation_monthly_limit");
+    expect(op("set_automation_monthly_limit")).toMatchObject({ destructive: true, strict: true });
+
+    // get_billing passes this environment's start-date setting on, so the answer says whether charging is on.
+    mocks.billingStatus.mockResolvedValue({ automations: { people: 12, charging: true } });
+    await expect(runOperation(op("get_billing"), deps(noSql, { setting: (name) => (name === "AUTOMATION_CHARGES_FROM" ? "2027-01-05" : "") }), caller, {})).resolves.toMatchObject({ automations: { people: 12 } });
+    expect(mocks.billingStatus.mock.calls[0][0]).toMatchObject({ automationChargesFrom: "2027-01-05" });
+
+    mocks.setAutomationCap.mockResolvedValue({ monthly_cap: 20, people_limit: 1400 });
+    await expect(runOperation(op("set_automation_monthly_limit"), deps(noSql), caller, { monthly_limit: 20 })).resolves.toEqual({ monthly_limit: 20, people_limit: 1400 });
+    expect(mocks.setAutomationCap.mock.calls[0][2]).toEqual({ workspace_id: WORKSPACE, monthly_cap: 20 });
+    await expect(runOperation(op("set_automation_monthly_limit"), deps(noSql), caller, {})).rejects.toMatchObject({ status: 400 });
+    await expect(runOperation(op("set_automation_monthly_limit"), deps(noSql), { ...caller, mode: "test" }, { monthly_limit: 5 })).rejects.toMatchObject({ status: 403 });
+    // The tool notes carry the prices and the day they started.
+    expect(op("set_automation_monthly_limit").description).toContain("charged from December 4, 2026");
+    expect(op("get_billing").description).toContain("the first 100 people a month are free, then 2 cents a person up to 1,000 and half a cent after that");
+  });
+
+  it("tells the agent when automations are paused for new people", async () => {
+    const sql = (async (query: string) => (query.includes("AS cap_cents") ? [{ plan: "free", status: null, cap_cents: 1000, used: 100 }] : [])) as unknown as Sql;
+    const on = deps(sql, { setting: (name) => (name === "AUTOMATION_CHARGES_FROM" ? "2026-01-01" : "") });
+    await expect(runOperation(op("list_automations"), on, caller, {})).resolves.toMatchObject({ enabled: true, automations: [], paused: { reason: "needs_card" } });
+    // An environment set to start later never pauses anyone.
+    await expect(runOperation(op("list_automations"), deps(sql, { setting: (name) => (name === "AUTOMATION_CHARGES_FROM" ? "2999-01-01" : "") }), caller, {})).resolves.toMatchObject({ paused: null });
   });
 
   it("lists an account's posts for an automation in the caller's workspace", async () => {

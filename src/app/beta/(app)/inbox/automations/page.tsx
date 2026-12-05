@@ -15,7 +15,7 @@ export default async function AutomationsPage({ searchParams }: { searchParams: 
   const { workspace, client } = await loadViewer("/beta/inbox/automations", params.workspace);
   if (!workspace) return <p className="p-8 text-ps-muted">You are not a member of any workspace yet.</p>;
   const { accounts, account } = await inboxAccounts(client, workspace.id, params.account);
-  const data = await callServer<{ enabled: boolean; automations: AutomationRow[] }>("automations", { workspace_id: workspace.id, ...(account ? { account_id: account } : {}) });
+  const data = await callServer<{ enabled: boolean; automations: AutomationRow[]; paused?: { reason: string; message: string } | null }>("automations", { workspace_id: workspace.id, ...(account ? { account_id: account } : {}) });
   if (!data?.enabled) notFound();
   const canEdit = workspace.role !== "reviewer";
   const query = new URLSearchParams(inboxQuery(params.workspace, account)).toString();
@@ -35,6 +35,13 @@ export default async function AutomationsPage({ searchParams }: { searchParams: 
           </Link>
         )}
       </div>
+
+      {data.paused && (
+        <p role="status" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ps-attention/40 px-4 py-3 text-sm text-ps-text">
+          <span>{data.paused.message}</span>
+          <Link href="/beta/billing" className="flex h-8 flex-none items-center rounded-lg border border-ps-fg/[0.12] px-3 text-xs hover:border-ps-fg/25">Open Billing</Link>
+        </p>
+      )}
 
       {data.automations.length === 0 ? (
         <Card className="mt-6">

@@ -257,6 +257,19 @@ More gotchas:
 - X posts on top: **$0.02 per post, $0.25 with a link**. Free tier gets $1 of X
   a month. Each customer has a monthly X cap, default $10: in-app warning at
   80% (no email yet), X posting pauses at 100%. Never say "X charges us".
+- Automated DMs (comment-to-DM), decided and **live since 2026-12-04**
+  (PEN-49): billed by the people an automation DMs in a calendar month,
+  each counted once. First **100 people free**, then **2¢ a person up to
+  1,000**, then **half a cent**. Monthly limit like X's (default $10, warning at
+  80%, automations stop messaging new people at 100%); without a card the free
+  100 are the limit. Prices live in `AUTOMATION_PRICES`
+  (`backend/lib/pricing.ts`); the rules in `backend/lib/automation-billing.ts`.
+  `startsOn` there is the first charged day; it also switches on the wording in
+  the docs, Terms, pricing page and the notes agents read. Aki started it the
+  same day for everyone with no notice period, because he was the only one
+  using automations. Any later price rise needs the Terms' 30 days' notice.
+  `AUTOMATION_CHARGES_FROM` (a setting on the API and worker) overrides the
+  date for one environment.
 - New sign-ups start on Free (2 accounts); a card is needed beyond that.
   Beta workspaces (Aki, Emmanuel) stay on the unbilled Tester plan (up to 50
   accounts). Aki can ask to move a beta user to Free to start billing them.
