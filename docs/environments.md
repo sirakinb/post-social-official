@@ -562,6 +562,13 @@ days and rotate on every use. The worker's hourly sign-in sweep removes expired 
 tokens and app registrations that were never approved within 30 days. People disconnect
 apps under API keys, Connected apps.
 
+One request is answered without sign-in: `tools/list` on its own, sent with no
+`Authorization` header at all. Directories that list MCP servers (mcptry and others) ask for
+it that way to show and rate the tools, and it says nothing `/api/v1/openapi.json` doesn't
+already say in public. Connecting (`initialize`) and everything else still get the 401, which
+is what makes AI apps offer sign-in, and so does any request with a key or token that is
+wrong or expired.
+
 ## CLI, Claude Code plugin and docs
 
 - `cli/` is the `postsocial` npm package (one bundled file, no dependencies). Build with

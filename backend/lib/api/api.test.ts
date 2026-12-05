@@ -32,6 +32,25 @@ describe("operations list", () => {
     expect(new Set(routes).size).toBe(routes.length);
   });
 
+  // The tool list is what an AI reads to choose and fill in a tool, and what directories rate.
+  it("describes every tool and every argument, nested ones included", () => {
+    const undescribed: string[] = [];
+    const walk = (schema: Record<string, unknown> | undefined, path: string) => {
+      const properties = (schema?.properties ?? {}) as Record<string, Record<string, unknown>>;
+      for (const [name, property] of Object.entries(properties)) {
+        if (typeof property.description !== "string" || property.description.trim().length < 10) undescribed.push(`${path}.${name}`);
+        walk(property, `${path}.${name}`);
+        walk(property.items as Record<string, unknown> | undefined, `${path}.${name}[]`);
+      }
+    };
+    for (const op of operations) {
+      expect(op.description.length, op.name).toBeGreaterThanOrEqual(40);
+      expect(op.title, op.name).toBeTruthy();
+      walk(op.input, op.name);
+    }
+    expect(undescribed).toEqual([]);
+  });
+
   it("marks every operation that deletes or cancels as destructive, and reads as read-only", () => {
     for (const op of operations) {
       if (/^(delete|cancel)_/.test(op.name)) expect(op.destructive, op.name).toBe(true);
@@ -294,6 +313,47 @@ describe("api function", () => {
     }
     expect((await handler()(new Request("https://fn/mcp", { method: "POST", body: "{}" }))).status).toBe(401);
     expect((await handler()(new Request("https://fn/mcp"))).status).toBe(405);
+  });
+
+  // Directories that list MCP servers ask for the tool list without signing in, after the 401.
+  it("gives the tool list on its own to anyone, the same list a signed-in app gets", async () => {
+    const post = (body: unknown, headers: Record<string, string> = {}) =>
+      handler()(new Request("https://fn/mcp", { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) }));
+    const open = await post({ jsonrpc: "2.0", id: 7, method: "tools/list" });
+    expect(open.status).toBe(200);
+    expect(open.headers.get("www-authenticate")).toBeNull();
+    const signedIn = await handleMcp(deps(), caller(), { jsonrpc: "2.0", id: 7, method: "tools/list" });
+    expect(await open.json()).toEqual(signedIn);
+  });
+
+  it("still asks for sign-in for everything else on the MCP server", async () => {
+    const post = (body: unknown, headers: Record<string, string> = {}) =>
+      handler()(new Request("https://fn/mcp", { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) }));
+    const refused = [
+      // AI apps offer sign-in when connecting is refused, so connecting stays refused.
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: PROTOCOL_VERSIONS[0] } },
+      { jsonrpc: "2.0", id: 2, method: "ping" },
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "get_workspace", arguments: {} } },
+      { jsonrpc: "2.0", id: 4, method: "resources/list" },
+      { jsonrpc: "2.0", method: "tools/list" },
+      { jsonrpc: "2.0", id: null, method: "tools/list" },
+      { id: 5, method: "tools/list" },
+      [{ jsonrpc: "2.0", id: 6, method: "tools/list" }],
+      "not json",
+      // Larger than any request for the tool list: refused without reading it all.
+      JSON.stringify({ jsonrpc: "2.0", id: 8, method: "tools/list", params: { padding: "x".repeat(5000) } }),
+    ];
+    for (const body of refused) {
+      const response = await post(body);
+      const sent = JSON.stringify(body).slice(0, 80);
+      expect(response.status, sent).toBe(401);
+      expect(response.headers.get("www-authenticate"), sent).toMatch(/^Bearer .*resource_metadata=/);
+    }
+    // A key or token that is wrong or expired must hear so, or the app would never renew it.
+    for (const authorization of ["Bearer ps_live_wrong", "Bearer ps_at_expired", "Basic abc"]) {
+      const response = await post({ jsonrpc: "2.0", id: 7, method: "tools/list" }, { Authorization: authorization });
+      expect(response.status, authorization).toBe(401);
+    }
   });
 
   it("serves the API description without a key", async () => {
