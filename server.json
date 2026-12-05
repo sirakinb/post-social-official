@@ -3,8 +3,13 @@
   "name": "xyz.postsocial/post-social",
   "title": "Post Social",
   "description": "Schedule, publish and track social posts on TikTok, Instagram, YouTube, LinkedIn, X and three more.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "websiteUrl": "https://www.postsocial.xyz",
+  "repository": {
+    "url": "https://github.com/sirakinb/post-social-official",
+    "source": "github",
+    "id": "1394110583"
+  },
   "icons": [
     {
       "src": "https://www.postsocial.xyz/post-social-icon-1024.png",
