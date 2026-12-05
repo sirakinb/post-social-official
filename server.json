@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "xyz.postsocial/post-social",
+  "title": "Post Social",
+  "description": "Schedule, publish and track social posts on TikTok, Instagram, YouTube, LinkedIn, X and three more.",
+  "version": "1.0.0",
+  "websiteUrl": "https://www.postsocial.xyz",
+  "icons": [
+    {
+      "src": "https://www.postsocial.xyz/post-social-icon-1024.png",
+      "mimeType": "image/png",
+      "sizes": ["1024x1024"]
+    },
+    {
+      "src": "https://www.postsocial.xyz/post-social-icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://www.postsocial.xyz/mcp"
+    }
+  ]
+}
