@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Sql } from "./access";
 import { flushReports, setErrorReporter } from "./telemetry";
-import { accountLimitMessage, addXUsageToInvoice, billFinalXUsage, billingStatus, confirmCheckout, formEncode, handleStripeEvent, setXCap, startCheckout, syncAccountQuantity, verifyStripeSignature, type Stripe } from "./billing";
+import { accountLimitMessage, addUsageToInvoice, billFinalUsage, billingStatus, confirmCheckout, formEncode, handleStripeEvent, setAutomationCap, setXCap, startCheckout, syncAccountQuantity, verifyStripeSignature, type Stripe } from "./billing";
 
 const WORKSPACE = "22222222-2222-4222-8222-222222222222";
 const REFERRAL = "98288128-0d5f-45a9-88b3-ef95b229f798";
 const person = { userId: "11111111-1111-4111-8111-111111111111", displayName: "Ada", entryPoint: "ui" as const };
 
-type State = { plan_id: string; plan_name: string; connected: number; stripe_customer_id?: string | null; stripe_subscription_id?: string | null; subscription_status?: string | null; billed_quantity?: number | null; x_monthly_cap_cents?: number; workspaceGone?: boolean };
+type State = { plan_id: string; plan_name: string; connected: number; stripe_customer_id?: string | null; stripe_subscription_id?: string | null; subscription_status?: string | null; billed_quantity?: number | null; x_monthly_cap_cents?: number; automation_monthly_cap_cents?: number; dms?: { people: number; billable: number }; workspaceGone?: boolean };
 
 // A database that answers the few queries billing makes, and records the rest.
 function fakeSql(state: State, role = "owner") {
@@ -16,6 +16,8 @@ function fakeSql(state: State, role = "owner") {
     if (query.includes("FROM public.workspace_members m")) return [{ role, actor_id: "actor-1" }];
     if (query.includes("FROM public.plans p")) return [state];
     if (query.includes("FROM auth.users")) return [{ email: "ada@example.com" }];
+    // This month's people DMed by automations.
+    if (query.includes("FROM public.automation_people")) return [state.dms ?? { people: 0, billable: 0 }];
     writes.push({ query, params });
     // Saving a subscription answers with a row unless the workspace is gone.
     if (query.includes("INSERT INTO public.workspace_billing")) return state.workspaceGone ? [] : [{ set_billing_plan: null }];
@@ -110,6 +112,44 @@ describe("billingStatus", () => {
     const { sql } = fakeSql({ plan_id: "free", plan_name: "Free", connected: 2, x_monthly_cap_cents: 1000 });
     const status = await billingStatus({ sql, stripe: null, webAppUrl: "" }, person, { workspace_id: WORKSPACE });
     expect(status.x).toMatchObject({ monthly_cap: 0, set_cap: 10, free_monthly: 0, price_per_post: 0.05 });
+  });
+});
+
+describe("billingStatus for automated DMs", () => {
+  const from = "2026-01-01"; // charging already on
+  const deps = (sql: Sql, automationChargesFrom: string | null = from) => ({ sql, stripe: null, webAppUrl: "", automationChargesFrom });
+
+  it("shows the people reached but charges and limits nothing before charging starts", async () => {
+    const { sql } = fakeSql({ plan_id: "free", plan_name: "Free", connected: 2, dms: { people: 340, billable: 0 } });
+    const status = await billingStatus(deps(sql, null), person, { workspace_id: WORKSPACE });
+    expect(status.automations).toMatchObject({ people: 340, billable_people: 0, spent: 0, charging: false, charges_from: null, monthly_cap: null, people_limit: null, paused: false, free_people: 100, band_people: 1000, price_per_person: 0.02, price_per_person_after: 0.005 });
+    expect(status.upcoming?.lines.map((l) => l.label)).toEqual(["Connected accounts"]);
+    // A date in the future is shown, and still nothing is charged.
+    const later = await billingStatus(deps(sql, "2999-01-05"), person, { workspace_id: WORKSPACE });
+    expect(later.automations).toMatchObject({ charging: false, charges_from: "2999-01-05", people_limit: null });
+  });
+
+  it("holds a workspace without a card to the free people", async () => {
+    const { sql } = fakeSql({ plan_id: "free", plan_name: "Free", connected: 2, dms: { people: 100, billable: 100 } });
+    const status = await billingStatus(deps(sql), person, { workspace_id: WORKSPACE });
+    expect(status.automations).toMatchObject({ charging: true, charges_from: from, monthly_cap: 0, set_cap: 10, people_limit: 100, paused: true, spent: 0 });
+  });
+
+  it("gives a paying workspace its own limit, and adds the people to the next bill", async () => {
+    const paying = { plan_id: "paid", plan_name: "Paid", connected: 2, stripe_subscription_id: "sub_1", subscription_status: "active", billed_quantity: 2 };
+    const { sql } = fakeSql({ ...paying, dms: { people: 250, billable: 250 } });
+    const status = await billingStatus(deps(sql), person, { workspace_id: WORKSPACE });
+    expect(status.automations).toMatchObject({ billable_people: 250, spent: 3, monthly_cap: 10, set_cap: 10, people_limit: 600, paused: false });
+    expect(status.upcoming).toMatchObject({ total: 3, lines: [{ label: "Connected accounts", amount: 0 }, { label: "Automated DMs", detail: "250 people this month · first 100 free", amount: 3 }] });
+
+    const atLimit = fakeSql({ ...paying, automation_monthly_cap_cents: 2000, dms: { people: 1400, billable: 1400 } });
+    expect((await billingStatus(deps(atLimit.sql), person, { workspace_id: WORKSPACE })).automations).toMatchObject({ set_cap: 20, people_limit: 1400, paused: true, spent: 20 });
+  });
+
+  it("never limits a comped (tester) workspace", async () => {
+    const { sql } = fakeSql({ plan_id: "tester", plan_name: "Tester", connected: 30, dms: { people: 900, billable: 0 } });
+    const status = await billingStatus(deps(sql), person, { workspace_id: WORKSPACE });
+    expect(status.automations).toMatchObject({ people: 900, monthly_cap: null, people_limit: null, paused: false });
   });
 });
 
@@ -276,6 +316,23 @@ describe("setXCap", () => {
   });
 });
 
+describe("setAutomationCap", () => {
+  it("saves the limit in cents, says how many people it allows, and checks the range", async () => {
+    const { sql, writes } = fakeSql({ plan_id: "paid", plan_name: "Paid", connected: 1 });
+    await expect(setAutomationCap({ sql, stripe: null, webAppUrl: "" }, person, { workspace_id: WORKSPACE, monthly_cap: "20" })).resolves.toEqual({ monthly_cap: 20, people_limit: 1400 });
+    expect(writes[0].query).toContain("automation_monthly_cap_cents");
+    expect(writes[0].params).toEqual([WORKSPACE, 2000]);
+    for (const bad of ["-1", "10001", "lots", "", null]) {
+      await expect(setAutomationCap({ sql, stripe: null, webAppUrl: "" }, person, { workspace_id: WORKSPACE, monthly_cap: bad })).rejects.toMatchObject({ status: 400 });
+    }
+  });
+
+  it("is only for owners and admins", async () => {
+    const { sql } = fakeSql({ plan_id: "paid", plan_name: "Paid", connected: 1 }, "member");
+    await expect(setAutomationCap({ sql, stripe: null, webAppUrl: "" }, person, { workspace_id: WORKSPACE, monthly_cap: 5 })).rejects.toMatchObject({ status: 403 });
+  });
+});
+
 describe("handleStripeEvent", () => {
   it("answers a subscription event for a workspace that no longer exists as received, and bills nothing", async () => {
     const { sql, writes } = fakeSql({ plan_id: "paid", plan_name: "Paid", connected: 0, workspaceGone: true });
@@ -315,7 +372,7 @@ describe("handleStripeEvent", () => {
   });
 });
 
-describe("addXUsageToInvoice", () => {
+describe("addUsageToInvoice", () => {
   const invoice = { id: "in_1", customer: "cus_1", status: "draft", billing_reason: "subscription_cycle" };
   function db(months: Array<{ month: string; posts: number; link_posts: number; total_cents: number; billed_cents: number }>, alreadySaved = false) {
     const queries: Array<{ query: string; params: unknown[] }> = [];
@@ -334,7 +391,7 @@ describe("addXUsageToInvoice", () => {
       { month: "2026-10-01", posts: 30, link_posts: 0, total_cents: 60, billed_cents: 0 },
     ]);
     const { stripe, calls } = fakeStripe();
-    await expect(addXUsageToInvoice({ sql, stripe, webAppUrl: "" }, invoice)).resolves.toEqual({ added: 216 });
+    await expect(addUsageToInvoice({ sql, stripe, webAppUrl: "" }, invoice)).resolves.toEqual({ added: 216 });
     expect(calls).toHaveLength(2);
     expect(calls[0].params).toMatchObject({ customer: "cus_1", invoice: "in_1", currency: "usd", amount: 156, description: "X posts, September 2026: 80 posts (2 with a link)" });
     expect(calls[1].params).toMatchObject({ amount: 60, description: "X posts, October 2026: 30 posts" });
@@ -342,27 +399,100 @@ describe("addXUsageToInvoice", () => {
 
   it("bills X posts on one last invoice when a paid plan ends, and creates none when there's nothing to bill", async () => {
     const owed = fakeStripe({ "POST /v1/invoices": { id: "in_final" } });
-    await expect(billFinalXUsage({ sql: db([{ month: "2026-11-01", posts: 4, link_posts: 0, total_cents: 20, billed_cents: 0 }]).sql, stripe: owed.stripe, webAppUrl: "" }, "cus_1")).resolves.toEqual({ added: 20 });
+    await expect(billFinalUsage({ sql: db([{ month: "2026-11-01", posts: 4, link_posts: 0, total_cents: 20, billed_cents: 0 }]).sql, stripe: owed.stripe, webAppUrl: "" }, "cus_1")).resolves.toEqual({ added: 20 });
     expect(owed.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /v1/invoices", "POST /v1/invoiceitems", "POST /v1/invoices/in_final/finalize"]);
     expect(owed.calls[1].params).toMatchObject({ invoice: "in_final", amount: 20 });
 
     const nothing = fakeStripe({ "POST /v1/invoices": { id: "in_empty" } });
-    await expect(billFinalXUsage({ sql: db([]).sql, stripe: nothing.stripe, webAppUrl: "" }, "cus_1")).resolves.toEqual({ added: 0 });
+    await expect(billFinalUsage({ sql: db([]).sql, stripe: nothing.stripe, webAppUrl: "" }, "cus_1")).resolves.toEqual({ added: 0 });
     expect(nothing.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /v1/invoices", "DELETE /v1/invoices/in_empty"]);
   });
 
   it("never adds a line twice, and leaves other invoices alone", async () => {
     const { stripe, calls } = fakeStripe();
-    await addXUsageToInvoice({ sql: db([{ month: "2026-10-01", posts: 100, link_posts: 0, total_cents: 200, billed_cents: 0 }], true).sql, stripe, webAppUrl: "" }, invoice);
-    await addXUsageToInvoice({ sql: db([{ month: "2026-10-01", posts: 100, link_posts: 0, total_cents: 200, billed_cents: 0 }]).sql, stripe, webAppUrl: "" }, { ...invoice, status: "open" });
-    await addXUsageToInvoice({ sql: db([{ month: "2026-10-01", posts: 100, link_posts: 0, total_cents: 200, billed_cents: 0 }]).sql, stripe, webAppUrl: "" }, { ...invoice, billing_reason: "subscription_create" });
+    await addUsageToInvoice({ sql: db([{ month: "2026-10-01", posts: 100, link_posts: 0, total_cents: 200, billed_cents: 0 }], true).sql, stripe, webAppUrl: "" }, invoice);
+    await addUsageToInvoice({ sql: db([{ month: "2026-10-01", posts: 100, link_posts: 0, total_cents: 200, billed_cents: 0 }]).sql, stripe, webAppUrl: "" }, { ...invoice, status: "open" });
+    await addUsageToInvoice({ sql: db([{ month: "2026-10-01", posts: 100, link_posts: 0, total_cents: 200, billed_cents: 0 }]).sql, stripe, webAppUrl: "" }, { ...invoice, billing_reason: "subscription_create" });
     expect(calls).toEqual([]);
   });
 
   it("forgets the saved line when Stripe fails, so the retry adds it", async () => {
     const { sql, queries } = db([{ month: "2026-10-01", posts: 100, link_posts: 0, total_cents: 200, billed_cents: 0 }]);
     const stripe: Stripe = { request: async () => { throw new Error("Stripe down"); } };
-    await expect(addXUsageToInvoice({ sql, stripe, webAppUrl: "" }, invoice)).rejects.toThrow("Stripe down");
+    await expect(addUsageToInvoice({ sql, stripe, webAppUrl: "" }, invoice)).rejects.toThrow("Stripe down");
     expect(queries.at(-1)!.query).toContain("DELETE FROM public.x_invoice_lines");
+  });
+});
+
+describe("automated DMs on the invoice", () => {
+  const invoice = { id: "in_1", customer: "cus_1", status: "draft", billing_reason: "subscription_cycle" };
+  function db(months: Array<{ month: string; people: number; billed_cents: number }>, opts: { alreadySaved?: boolean; x?: Array<Record<string, unknown>> } = {}) {
+    const queries: Array<{ query: string; params: unknown[] }> = [];
+    const sql = (async (query: string, params: unknown[] = []) => {
+      queries.push({ query, params });
+      if (query.includes("FROM public.x_charges c")) return (opts.x ?? []).map((m) => ({ workspace_id: WORKSPACE, ...m }));
+      if (query.includes("INSERT INTO public.x_invoice_lines")) return [{ month: params[2] }];
+      if (query.includes("FROM public.automation_people p")) return months.map((m) => ({ workspace_id: WORKSPACE, ...m }));
+      if (query.includes("INSERT INTO public.automation_invoice_lines")) return opts.alreadySaved ? [] : [{ month: params[2] }];
+      return [];
+    }) as Sql;
+    return { sql, queries };
+  }
+
+  it("adds each month's people past the free 100, minus what was billed already", async () => {
+    const { sql, queries } = db([
+      { month: "2026-11-01", people: 650, billed_cents: 300 }, // $11.00 for the month, $3.00 on the last invoice
+      { month: "2026-12-01", people: 2500, billed_cents: 0 },
+      { month: "2027-01-01", people: 80, billed_cents: 0 }, // inside the free people: no line
+    ]);
+    const { stripe, calls } = fakeStripe();
+    await expect(addUsageToInvoice({ sql, stripe, webAppUrl: "" }, invoice)).resolves.toEqual({ added: 800 + 2550 });
+    expect(calls).toHaveLength(2);
+    expect(calls[0].params).toMatchObject({ customer: "cus_1", invoice: "in_1", currency: "usd", amount: 800, description: "Automated DMs, November 2026: 650 people, first 100 free, $3.00 billed already", metadata: { workspace_id: WORKSPACE, month: "2026-11-01", usage: "automated_dms" } });
+    expect(calls[1].params).toMatchObject({ amount: 2550, description: "Automated DMs, December 2026: 2,500 people, first 100 free" });
+    // Only people counted as charged for are billed.
+    expect(queries.find((q) => q.query.includes("FROM public.automation_people p"))!.query).toContain("WHERE p.billable");
+  });
+
+  it("goes on the same invoice as X posts, and on the last invoice when a paid plan ends", async () => {
+    const both = db([{ month: "2026-11-01", people: 200, billed_cents: 0 }], { x: [{ month: "2026-11-01", posts: 4, link_posts: 0, total_cents: 20, billed_cents: 0 }] });
+    const renewal = fakeStripe();
+    await expect(addUsageToInvoice({ sql: both.sql, stripe: renewal.stripe, webAppUrl: "" }, invoice)).resolves.toEqual({ added: 220 });
+    expect(renewal.calls.map((c) => (c.params as { description: string }).description)).toEqual(["X posts, November 2026: 4 posts", "Automated DMs, November 2026: 200 people, first 100 free"]);
+
+    const final = fakeStripe({ "POST /v1/invoices": { id: "in_final" } });
+    await expect(billFinalUsage({ sql: db([{ month: "2026-11-01", people: 101, billed_cents: 0 }]).sql, stripe: final.stripe, webAppUrl: "" }, "cus_1")).resolves.toEqual({ added: 2 });
+    expect(final.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /v1/invoices", "POST /v1/invoiceitems", "POST /v1/invoices/in_final/finalize"]);
+    expect(final.calls[0].params).toMatchObject({ description: "Usage since your last bill (your paid plan ended)" });
+    expect(final.calls[1].params).toMatchObject({ invoice: "in_final", amount: 2, description: "Automated DMs, November 2026: 101 people, first 100 free" });
+  });
+
+  it("forgets every line saved for a last invoice that had to be thrown away, so the retry bills them", async () => {
+    // X posts are added, then Stripe fails on the automated DMs: the draft is deleted, X line and all.
+    const { sql, queries } = db([{ month: "2026-11-01", people: 300, billed_cents: 0 }], { x: [{ month: "2026-11-01", posts: 4, link_posts: 0, total_cents: 20, billed_cents: 0 }] });
+    const calls: string[] = [];
+    const stripe: Stripe = {
+      request: async (method, path, params) => {
+        calls.push(`${method} ${path}`);
+        if (path === "/v1/invoiceitems" && String((params as { description?: string })?.description).startsWith("Automated DMs")) throw new Error("Stripe down");
+        return { id: "in_final" } as never;
+      },
+    };
+    await expect(billFinalUsage({ sql, stripe, webAppUrl: "" }, "cus_1")).rejects.toThrow("Stripe down");
+    expect(calls.at(-1)).toBe("DELETE /v1/invoices/in_final");
+    const forgotten = queries.filter((q) => q.query.startsWith("DELETE FROM public.") && q.query.endsWith("WHERE stripe_invoice_id = $1")).map((q) => [q.query.split(" ")[2], q.params]);
+    expect(forgotten).toEqual([["public.x_invoice_lines", ["in_final"]], ["public.automation_invoice_lines", ["in_final"]]]);
+  });
+
+  it("never adds a line twice, and forgets the saved line when Stripe fails so the retry adds it", async () => {
+    const repeat = fakeStripe();
+    await addUsageToInvoice({ sql: db([{ month: "2026-11-01", people: 300, billed_cents: 0 }], { alreadySaved: true }).sql, stripe: repeat.stripe, webAppUrl: "" }, invoice);
+    expect(repeat.calls).toEqual([]);
+
+    const { sql, queries } = db([{ month: "2026-11-01", people: 300, billed_cents: 0 }]);
+    const down: Stripe = { request: async () => { throw new Error("Stripe down"); } };
+    await expect(addUsageToInvoice({ sql, stripe: down, webAppUrl: "" }, invoice)).rejects.toThrow("Stripe down");
+    expect(queries.at(-1)!.query).toContain("FROM public.automation_invoice_lines");
+    expect(queries.at(-1)!.params).toEqual(["in_1", "2026-11-01"]);
   });
 });

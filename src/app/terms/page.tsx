@@ -1,5 +1,10 @@
 import Link from "next/link";
 import { Brand } from "@/components/brand";
+import { AUTOMATION_PRICES } from "@/lib/pricing";
+
+// Added to "Fees and billing" once automated DMs have a start date (see AUTOMATION_PRICES).
+const AUTOMATION_TERMS =
+  " Direct messages sent by your automations are charged by the number of people messaged in a calendar month, at the listed rates, after the free monthly allowance and up to the monthly limit you set; at that limit, or at the end of the free allowance without a payment card on file, automations stop messaging new people until the next month or until you raise the limit. People messaged after a subscription ends are charged on a final invoice.";
 
 export const metadata = {
   title: "Terms of Service — Post Social",
@@ -121,7 +126,7 @@ export default function TermsPage() {
                 that limit, new X posts are not sent until the next month or
                 until you raise the limit. X
                 posts made after a subscription ends are charged on a final
-                invoice.
+                invoice.{AUTOMATION_PRICES.startsOn ? AUTOMATION_TERMS : ""}
               </p>
               <p className="mt-2 text-sm leading-relaxed">
                 Subscriptions renew monthly until cancelled, and you authorize

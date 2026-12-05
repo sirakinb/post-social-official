@@ -10,7 +10,7 @@ const automation = {
 };
 
 // A stand-in database for one account and one automation; records every write.
-function fakeSql(opts: { alreadySent?: number; claimed?: boolean; platform?: string } = {}) {
+function fakeSql(opts: { alreadySent?: number; claimed?: boolean; platform?: string; counted?: string | Error } = {}) {
   const acct = { ...account, platform: opts.platform ?? "instagram", ...(opts.platform === "facebook" ? { external_account_id: "page1", webhook_id: "page1" } : {}), ...(opts.platform === "threads" ? { external_account_id: "t1", webhook_id: "t1", handle: "maker" } : {}) };
   const writes: Array<{ query: string; params: unknown[] }> = [];
   const sql = (async (query: string, params: unknown[]) => {
@@ -20,6 +20,12 @@ function fakeSql(opts: { alreadySent?: number; claimed?: boolean; platform?: str
     if (query.includes("INSERT INTO public.automation_runs")) {
       writes.push({ query, params });
       return opts.claimed === false ? [] : [{ id: "run1" }];
+    }
+    // Counting the person toward this month's bill (reserve_automation_person).
+    if (query.includes("public.reserve_automation_person")) {
+      writes.push({ query, params });
+      if (opts.counted instanceof Error) throw opts.counted;
+      return [{ reserve_automation_person: opts.counted ?? "new" }];
     }
     if (query.includes("FROM public.inbox_accounts ia JOIN")) return [{ ...acct, webhook_id: null }];
     if (query.includes("INSERT INTO public.contacts")) return [{ id: "ct1" }];
@@ -83,6 +89,72 @@ describe("comment-to-DM", () => {
     expect(await answerComment(deps(fakeSql({ alreadySent: 1 }), graph), "1784", comment)).toBe("skipped");
     expect(await answerComment(deps(fakeSql({ claimed: false }), graph), "1784", comment)).toBe("already handled");
     expect(graph.calls).toHaveLength(0);
+  });
+
+  it("counts the person toward this month before the DM goes, with the prices and whether charging has started", async () => {
+    const db = fakeSql();
+    const graph = fakeGraph();
+    expect(await answerComment({ ...deps(db, graph), setting: (name) => (name === "AUTOMATION_CHARGES_FROM" ? "2026-01-01" : "") }, "1784", comment)).toBe("sent");
+    const reserved = db.writes.find((w) => w.query.includes("reserve_automation_person"))!;
+    expect(reserved.params).toEqual(["w1", "acc", "fan", true, 100, 1000, 20, 5]);
+    // Counted before anything is sent.
+    expect(db.writes.indexOf(reserved)).toBeLessThan(db.writes.findIndex((w) => w.query.includes("INSERT INTO public.tracked_links")));
+    // No start date set: the person is still counted, as not charged for.
+    const free = fakeSql();
+    await answerComment(deps(free, fakeGraph()), "1784", comment);
+    expect(free.writes.find((w) => w.query.includes("reserve_automation_person"))!.params[3]).toBe(false);
+  });
+
+  it("sends nothing past the monthly limit or the free people, and says why in the activity", async () => {
+    for (const [counted, reason] of [
+      ["over_cap", "Not sent: this workspace reached its monthly limit for automated DMs. Raise the limit on the Billing page, or sending starts again next month."],
+      ["needs_card", "Not sent: this month's 100 free people are used up. Add a card on the Billing page to keep sending."],
+    ]) {
+      const db = fakeSql({ counted });
+      const graph = fakeGraph();
+      expect(await answerComment(deps(db, graph), "1784", comment)).toBe("skipped");
+      expect(graph.calls).toHaveLength(0);
+      const noted = db.writes.find((w) => w.query.includes("UPDATE public.automation_runs SET reason"))!;
+      expect(noted.params).toEqual(["run1", reason]);
+      // The run stays skipped: nothing marks it sent, and no conversation is logged.
+      expect(db.writes.some((w) => w.query.includes("UPDATE public.automation_runs SET status") || w.query.includes("INSERT INTO public.messages"))).toBe(false);
+    }
+  });
+
+  it("still DMs someone already counted this month, at no extra count", async () => {
+    const db = fakeSql({ counted: "counted" });
+    const graph = fakeGraph();
+    expect(await answerComment(deps(db, graph), "1784", comment)).toBe("sent");
+    expect(graph.calls[0].url).toBe("https://graph.instagram.com/v25.0/me/messages");
+  });
+
+  it("uncounts a person when their DM fails, unless they were already counted", async () => {
+    const failing = (async (url: string) => (String(url).includes("me/messages") ? new Response(JSON.stringify({ error: { message: "This user can't be messaged" } }), { status: 400 }) : new Response("{}"))) as typeof fetch;
+    const fresh = fakeSql();
+    expect(await answerComment({ ...deps(fresh, fakeGraph()), http: failing }, "1784", comment)).toBe("failed");
+    const released = fresh.writes.find((w) => w.query.includes("DELETE FROM public.automation_people"))!;
+    expect(released.params).toEqual(["w1", "acc", "fan"]);
+    const earlier = fakeSql({ counted: "counted" });
+    expect(await answerComment({ ...deps(earlier, fakeGraph()), http: failing }, "1784", comment)).toBe("failed");
+    expect(earlier.writes.some((w) => w.query.includes("DELETE FROM public.automation_people"))).toBe(false);
+  });
+
+  it("marks the run failed, without sending, when the person can't be counted", async () => {
+    const db = fakeSql({ counted: new Error("connection reset") });
+    const graph = fakeGraph();
+    expect(await answerComment(deps(db, graph), "1784", comment)).toBe("failed");
+    expect(graph.calls).toHaveLength(0);
+    const failed = db.writes.find((w) => w.query.includes("UPDATE public.automation_runs SET status = 'failed'"))!;
+    expect(failed.params[1]).toBe("Something went wrong on Post Social's side, so this DM wasn't sent. If it keeps happening, contact support.");
+  });
+
+  it("counts a comment with no author as its own person, and never counts Threads (no DMs there)", async () => {
+    const db = fakeSql();
+    await answerComment(deps(db, fakeGraph()), "1784", { id: "c9", text: "guide", media: { id: "p1" } });
+    expect(db.writes.find((w) => w.query.includes("reserve_automation_person"))!.params[2]).toBe("comment:c9");
+    const threads = fakeSql({ platform: "threads" });
+    await answerComment(deps(threads, fakeGraph()), "t1", { id: "r1", text: "guide", from: { id: "jay", username: "jay" }, media: { id: "p1" } }, "threads");
+    expect(threads.writes.some((w) => w.query.includes("reserve_automation_person"))).toBe(false);
   });
 
   it("ignores comments without a keyword", async () => {

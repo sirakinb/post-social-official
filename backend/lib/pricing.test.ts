@@ -1,5 +1,51 @@
 import { describe, expect, it } from "vitest";
-import { MONTHLY_CREDIT, X_PRICES, monthlyBill, unitsFromAccountDays, xPriceText } from "./pricing";
+import { AUTOMATION_PRICES, MONTHLY_CREDIT, X_PRICES, automationBill, automationCents, automationCharging, automationChargesFrom, automationNote, automationPriceText, automationStartDay, monthlyBill, unitsFromAccountDays, xPriceText } from "./pricing";
+
+describe("automated DM prices", () => {
+  it("keeps the first 100 people a month free", () => {
+    expect(automationCents(0)).toBe(0);
+    expect(automationCents(100)).toBe(0);
+    expect(AUTOMATION_PRICES).toMatchObject({ freePeople: 100, bandPeople: 1000, perPerson: 0.02, perPersonAfter: 0.005, defaultMonthlyCap: 10 });
+  });
+  it("charges 2 cents a person up to 1,000, then half a cent", () => {
+    expect(automationCents(101)).toBe(2);
+    expect(automationBill(250)).toBe(3);
+    expect(automationBill(1000)).toBe(18);
+    expect(automationBill(2500)).toBe(25.5);
+    expect(automationBill(10000)).toBe(63);
+  });
+  it("bills whole cents: an odd half cent waits for the next person", () => {
+    expect(automationCents(1001)).toBe(1800);
+    expect(automationCents(1002)).toBe(1801);
+  });
+  it("ignores nonsense input", () => {
+    expect(automationCents(-5)).toBe(0);
+    expect(automationCents(Number.NaN)).toBe(0);
+    expect(automationCents(150.9)).toBe(100);
+  });
+  it("charges nothing until a start date is set, and from that day on", () => {
+    // No date in the code yet: only the setting can switch charging on.
+    expect(AUTOMATION_PRICES.startsOn).toBeNull();
+    expect(automationChargesFrom()).toBeNull();
+    expect(automationCharging(undefined, new Date("2030-01-01T00:00:00Z"))).toBe(false);
+    expect(automationChargesFrom("2027-01-05")?.toISOString()).toBe("2027-01-05T00:00:00.000Z");
+    expect(automationCharging("2027-01-05", new Date("2027-01-04T23:59:59Z"))).toBe(false);
+    expect(automationCharging("2027-01-05", new Date("2027-01-05T00:00:00Z"))).toBe(true);
+    // Anything that isn't a date is ignored.
+    expect(automationChargesFrom("soon")).toBeNull();
+    expect(automationChargesFrom("2027-13-45")).toBeNull();
+    expect(automationChargesFrom("")).toBeNull();
+  });
+  it("puts the prices into words, and only says them publicly once there is a start date", () => {
+    expect(automationPriceText()).toBe("the first 100 people a month are free, then 2 cents a person up to 1,000 and half a cent after that");
+    expect(automationNote()).toBeNull();
+    expect(automationStartDay()).toBeNull();
+    expect(automationStartDay("2027-01-05")).toBe("January 5, 2027");
+    expect(automationNote("2027-01-05")).toBe(
+      "Automated DMs (comment-to-DM automations) are charged from January 5, 2027 by the people they message, each counted once a month: the first 100 people a month are free, then 2 cents a person up to 1,000 and half a cent after that, under a monthly limit the person sets (past the free people a card is needed).",
+    );
+  });
+});
 
 describe("monthlyBill", () => {
   it("keeps the first 2 accounts free", () => {

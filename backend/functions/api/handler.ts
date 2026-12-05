@@ -36,6 +36,7 @@ import {
 import { usageReport } from "../../lib/usage";
 import { provisionWorkspace } from "../../lib/signup";
 import { optOut, validLinkToken } from "../../lib/nudges";
+import { chargesFromSetting } from "../../lib/automation-billing";
 import { billingActions, handleStripeEvent, verifyStripeSignature } from "../../lib/billing";
 import { mediaLinks } from "../../lib/media/links";
 import { tiktokCreatorInfo } from "../../lib/connections/tiktok-creator";
@@ -425,7 +426,7 @@ async function personRoute(deps: ApiHandlerDeps, request: Request) {
         return tiktokCreatorInfo({ sql, setting: deps.setting }, caller, input);
       },
     };
-    const billing = billingActions({ sql: deps.sql, stripe: deps.stripe ?? null, webAppUrl: deps.webAppUrl, allowedOrigins: deps.allowedOrigins });
+    const billing = billingActions({ sql: deps.sql, stripe: deps.stripe ?? null, webAppUrl: deps.webAppUrl, allowedOrigins: deps.allowedOrigins, automationChargesFrom: chargesFromSetting(deps.setting) });
     const inbox: InboxDeps = { sql: deps.sql, inbox: deps.inbox ?? { all: false, workspaces: [] }, setting: deps.setting };
     const inboxActions = {
       inbox_status: async (_sql: Sql, _caller: Caller, input: Record<string, unknown>) => ({ enabled: typeof input.workspace_id === "string" && inboxOn(inbox.inbox, input.workspace_id) }),

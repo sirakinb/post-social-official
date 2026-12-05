@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-05T09:00:00-05:00",
+    kind: "New",
+    title: "See how many people your automations reach",
+    body: "The Billing page now shows how many people your comment-to-DM automations messaged this month. A person counts once a month, however many DMs they get, and only when a DM was actually sent. Your AI agent can read the same number.",
+  },
+  {
     at: "2026-12-04T06:00:00-05:00",
     kind: "Improved",
     title: "Connecting Bluesky is more forgiving",

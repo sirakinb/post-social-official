@@ -2,13 +2,15 @@
 // Social accounts", whose quantity is the number of connected accounts (at least 1). The price
 // is graduated (first 2 free, then $5, $2.50, $1), so Stripe works out the sliding scale: a
 // card can be added at any account count, costs $0 a month until the 3rd account, and is what
-// X posts are billed to. Each account added
+// X posts and automated DMs are billed to (both are added to the monthly invoice as their own
+// lines, see addUsageToInvoice). Each account added
 // later is charged at once for the days left in the billing month; removing one lowers the
 // next bill without a refund. An active subscription puts the workspace on the Paid plan;
 // without one it stays on Free (2 accounts). Cards, invoices and cancelling happen on
 // Stripe's own pages (Checkout and the customer portal); we never see card details.
 import { ApiError, isAgentCaller, membership, requireUuid, type Caller, type Sql } from "./access";
-import { FREE_ACCOUNTS, X_PRICES, monthlyBill } from "./pricing";
+import { automationThisMonth, peopleWithin } from "./automation-billing";
+import { AUTOMATION_PRICES, FREE_ACCOUNTS, X_PRICES, automationCents, automationCharging, automationChargesFrom, monthlyBill } from "./pricing";
 import { originAllowedFor } from "./connections/service";
 import { trackEvent } from "./telemetry";
 import { PAID_STATUSES } from "./x-billing";
@@ -57,7 +59,9 @@ export function createStripe(secretKey: string, fetchImpl: typeof fetch = fetch)
 
 // allowedOrigins: web app addresses (WEB_APP_ORIGINS) Stripe may send people back to, so a
 // preview or local copy of the app gets them back to itself; anything else uses webAppUrl.
-export type BillingDeps = { sql: Sql; stripe: Stripe | null; webAppUrl: string; allowedOrigins?: string[] };
+// automationChargesFrom: this environment's AUTOMATION_CHARGES_FROM setting, when it has one
+// (see automationChargesFrom in ./pricing).
+export type BillingDeps = { sql: Sql; stripe: Stripe | null; webAppUrl: string; allowedOrigins?: string[]; automationChargesFrom?: string | null };
 
 function returnBase(deps: BillingDeps, input: Params) {
   const origin = typeof input.return_origin === "string" ? input.return_origin : "";
@@ -70,6 +74,7 @@ type BillingRow = {
   subscription_status: string | null;
   billed_quantity: number | null;
   x_monthly_cap_cents: number;
+  automation_monthly_cap_cents: number;
 };
 
 function requireStripe(deps: BillingDeps): Stripe {
@@ -87,7 +92,7 @@ async function workspaceState(sql: Sql, workspaceId: string) {
   const [row] = await sql<{ plan_id: string; plan_name: string; account_limit: number; connected: number } & Partial<BillingRow>>(
     `SELECT p.id AS plan_id, p.name AS plan_name, p.max_connected_accounts AS account_limit,
             (SELECT count(*)::int FROM public.connected_accounts a WHERE a.workspace_id = $1 AND a.health <> 'disconnected') AS connected,
-            b.stripe_customer_id, b.stripe_subscription_id, b.subscription_status, b.billed_quantity, b.x_monthly_cap_cents
+            b.stripe_customer_id, b.stripe_subscription_id, b.subscription_status, b.billed_quantity, b.x_monthly_cap_cents, b.automation_monthly_cap_cents
      FROM public.plans p
      LEFT JOIN public.workspace_billing b ON b.workspace_id = $1
      WHERE p.id = coalesce((SELECT plan_id FROM public.workspace_plans WHERE workspace_id = $1), 'tester')`,
@@ -159,7 +164,8 @@ export async function syncAccountQuantity(deps: BillingDeps, workspaceId: string
   return quantity;
 }
 
-// The Billing page: plan, accounts, this month's estimate, X cap, and what the person can do.
+// The Billing page: plan, accounts, this month's estimate, the X and automated DM limits, and
+// what the person can do.
 export async function billingStatus(deps: BillingDeps, caller: Caller, input: Params) {
   const workspaceId = requireUuid(input.workspace_id, "Workspace");
   const member = await membership(deps.sql, caller, workspaceId, false);
@@ -172,6 +178,14 @@ export async function billingStatus(deps: BillingDeps, caller: Caller, input: Pa
   const setCap = (state.x_monthly_cap_cents ?? 1000) / 100;
   const effectiveCap = comped ? null : billable ? setCap : Math.min(setCap, X_PRICES.freeMonthly);
   const xSpend = await xSpendThisMonth(deps.sql, workspaceId);
+  // Automated DMs: nothing is charged or held back before charging starts or on a comped
+  // plan (monthly_cap and people_limit are null then). Without a working card the free
+  // people are the limit.
+  const dms = await automationThisMonth(deps.sql, workspaceId);
+  const charging = automationCharging(deps.automationChargesFrom);
+  const setDmCap = (state.automation_monthly_cap_cents ?? AUTOMATION_PRICES.defaultMonthlyCap * 100) / 100;
+  const dmLimited = !comped && charging;
+  const peopleLimit = dmLimited ? (billable ? peopleWithin(setDmCap) : AUTOMATION_PRICES.freePeople) : null;
   return {
     plan: { id: state.plan_id, name: state.plan_name, comped, account_limit: state.account_limit },
     // A working card on the paid plan: the same test the backend uses for X and accounts.
@@ -181,9 +195,22 @@ export async function billingStatus(deps: BillingDeps, caller: Caller, input: Pa
     subscription: state.stripe_subscription_id ? { status: state.subscription_status } : null,
     estimate: comped ? null : { monthly_total: bill.total, credit: bill.credit, bands: bill.bands.filter((b) => b.units > 0) },
     x: { ...xSpend, monthly_cap: effectiveCap, set_cap: (state.x_monthly_cap_cents ?? 1000) / 100, price_per_post: X_PRICES.post, price_per_link_post: X_PRICES.postWithLink, free_monthly: X_PRICES.freeMonthly },
+    automations: {
+      ...dms,
+      charging,
+      charges_from: automationChargesFrom(deps.automationChargesFrom)?.toISOString().slice(0, 10) ?? null,
+      monthly_cap: dmLimited ? (billable ? setDmCap : 0) : null,
+      set_cap: setDmCap,
+      people_limit: peopleLimit,
+      paused: peopleLimit !== null && dms.billable_people >= peopleLimit,
+      free_people: AUTOMATION_PRICES.freePeople,
+      band_people: AUTOMATION_PRICES.bandPeople,
+      price_per_person: AUTOMATION_PRICES.perPerson,
+      price_per_person_after: AUTOMATION_PRICES.perPersonAfter,
+    },
     can_manage: member.role === "owner" || member.role === "admin",
     available: Boolean(deps.stripe),
-    ...(await stripeDetails(deps, state, bill.total, xSpend.spent, comped)),
+    ...(await stripeDetails(deps, state, bill.total, xSpend.spent, dms, comped)),
   };
 }
 
@@ -199,17 +226,23 @@ const monthStart = () => {
 
 // What Stripe knows: the next invoice, the card, billing details and past invoices. Each
 // part is best effort, so the page still loads if Stripe is slow or down.
-async function stripeDetails(deps: BillingDeps, state: Awaited<ReturnType<typeof workspaceState>>, estimate: number, xSpent: number, comped: boolean) {
+async function stripeDetails(deps: BillingDeps, state: Awaited<ReturnType<typeof workspaceState>>, estimate: number, xSpent: number, dms: { billable_people: number; spent: number }, comped: boolean) {
   const xLine = (amount: number) => ({ label: "X posts", detail: "This month so far", amount });
   const xBillable = Math.max(0, Math.round((xSpent - X_PRICES.freeMonthly) * 100) / 100);
+  // Usage on top of the accounts: X posts and the people automations DMed, this month so far.
+  const usageLines = [
+    ...(xSpent > 0 ? [xLine(xBillable)] : []),
+    ...(dms.spent > 0 ? [{ label: "Automated DMs", detail: `${dms.billable_people.toLocaleString("en-US")} people this month · first ${AUTOMATION_PRICES.freePeople} free`, amount: dms.spent }] : []),
+  ];
+  const usage = xBillable + dms.spent;
   const fallbackEnd = new Date(Date.UTC(monthStart().getUTCFullYear(), monthStart().getUTCMonth() + 1, 0));
   const ourUpcoming = {
-    total: Math.round((estimate + xBillable) * 100) / 100,
+    total: Math.round((estimate + usage) * 100) / 100,
     period_start: monthStart().toISOString(),
     period_end: fallbackEnd.toISOString(),
     lines: [
       { label: "Connected accounts", detail: `${state.connected} connected · ${Math.min(state.connected, FREE_ACCOUNTS)} free`, amount: estimate },
-      ...(xSpent > 0 ? [xLine(xBillable)] : []),
+      ...usageLines,
     ],
   };
   const empty = { ends_at: null as string | null, upcoming: comped ? null : ourUpcoming, card: null as Card | null, link: null as { email: string | null } | null, details: null as { email: string | null; name: string | null; address: string | null } | null, invoices: [] as Array<Record<string, unknown>> };
@@ -234,12 +267,12 @@ async function stripeDetails(deps: BillingDeps, state: Awaited<ReturnType<typeof
   const card = method?.card ?? null;
   const upcoming = preview
     ? {
-        total: Math.round((preview.total / 100 + xBillable) * 100) / 100,
+        total: Math.round((preview.total / 100 + usage) * 100) / 100,
         period_start: iso(preview.period_start),
         period_end: iso(preview.next_payment_attempt ?? preview.period_end),
         lines: [
           { label: "Connected accounts", detail: `${state.connected} connected · ${Math.min(state.connected, FREE_ACCOUNTS)} free`, amount: preview.total / 100 },
-          ...(xSpent > 0 ? [xLine(xBillable)] : []),
+          ...usageLines,
         ],
       }
     : ourUpcoming;
@@ -360,6 +393,21 @@ export async function setXCap(deps: BillingDeps, caller: Caller, input: Params) 
   return { monthly_cap: cents / 100 };
 }
 
+// The most automated DMs can cost the workspace in a month. $0 keeps them to the free people.
+export async function setAutomationCap(deps: BillingDeps, caller: Caller, input: Params) {
+  const workspaceId = requireUuid(input.workspace_id, "Workspace");
+  await managerOf(deps.sql, caller, workspaceId);
+  const dollars = Number(input.monthly_cap);
+  if (input.monthly_cap === null || input.monthly_cap === "" || !Number.isFinite(dollars) || dollars < 0 || dollars > 10000) throw new ApiError(400, "Set a monthly limit for automated DMs between $0 and $10,000.");
+  const cents = Math.round(dollars * 100);
+  await deps.sql(
+    `INSERT INTO public.workspace_billing (workspace_id, automation_monthly_cap_cents) VALUES ($1, $2)
+     ON CONFLICT (workspace_id) DO UPDATE SET automation_monthly_cap_cents = EXCLUDED.automation_monthly_cap_cents, updated_at = now()`,
+    [workspaceId, cents],
+  );
+  return { monthly_cap: cents / 100, people_limit: peopleWithin(cents / 100) };
+}
+
 // The database refuses an account over the plan's limit ("Your Free plan allows 2 connected
 // accounts..."). On Free, say how to get more instead.
 export function accountLimitMessage(error: unknown, webAppUrl?: string): string | null {
@@ -379,6 +427,7 @@ export function billingActions(deps: BillingDeps) {
     billing_confirm: (_sql: Sql, caller: Caller, input: Params) => confirmCheckout(deps, caller, input),
     billing_portal: (_sql: Sql, caller: Caller, input: Params) => openPortal(deps, caller, input),
     billing_x_cap: (_sql: Sql, caller: Caller, input: Params) => setXCap(deps, caller, input),
+    billing_automation_cap: (_sql: Sql, caller: Caller, input: Params) => setAutomationCap(deps, caller, input),
   };
 }
 
@@ -408,26 +457,38 @@ type StripeEvent = { type: string; data: { object: Record<string, unknown> } };
 
 const MONTH_NAME = (month: string) => new Date(`${month}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
-// A renewal invoice is a draft for about an hour before Stripe charges it: add the X posts
-// not billed yet, month by month, less any free allowance.
-export async function addXUsageToInvoice(deps: BillingDeps, invoice: { id: string; customer: string; status?: string; billing_reason?: string }) {
+// A renewal invoice is a draft for about an hour before Stripe charges it: add the usage not
+// billed yet, month by month: X posts (less any free allowance) and the people automations
+// DMed past the free ones. `added` is the total in cents.
+export async function addUsageToInvoice(deps: BillingDeps, invoice: { id: string; customer: string; status?: string; billing_reason?: string }) {
   if (invoice.status !== "draft" || invoice.billing_reason !== "subscription_cycle") return { added: 0 };
-  return addUnbilledX(deps, invoice.id, invoice.customer);
+  return addUnbilled(deps, invoice.id, invoice.customer);
 }
 
-// When a paid plan ends there's no renewal invoice, so X posts since the last one would never
-// be billed: put them on one last invoice, charged to the card on file. Nothing is created
-// when there's nothing to bill.
-export async function billFinalXUsage(deps: BillingDeps, customer: string) {
+async function addUnbilled(deps: BillingDeps, invoiceId: string, customer: string) {
+  const x = await addUnbilledX(deps, invoiceId, customer);
+  const dms = await addUnbilledAutomation(deps, invoiceId, customer);
+  return { added: x.added + dms.added };
+}
+
+// When a paid plan ends there's no renewal invoice, so X posts and automated DMs since the
+// last one would never be billed: put them on one last invoice, charged to the card on file.
+// Nothing is created when there's nothing to bill.
+export async function billFinalUsage(deps: BillingDeps, customer: string) {
   const stripe = requireStripe(deps);
   const invoice = await stripe.request<{ id: string }>("POST", "/v1/invoices", {
     customer,
     collection_method: "charge_automatically",
     auto_advance: false,
     pending_invoice_items_behavior: "exclude",
-    description: "X posts since your last bill (your paid plan ended)",
+    description: "Usage since your last bill (your paid plan ended)",
   });
-  const { added } = await addUnbilledX(deps, invoice.id, customer).catch(async (error) => {
+  const { added } = await addUnbilled(deps, invoice.id, customer).catch(async (error) => {
+    // The draft goes, and with it any lines already added: forget them too, so the retry
+    // bills them instead of finding them marked as billed on an invoice that no longer exists.
+    for (const table of ["x_invoice_lines", "automation_invoice_lines"]) {
+      await deps.sql(`DELETE FROM public.${table} WHERE stripe_invoice_id = $1`, [invoice.id]).catch(() => null);
+    }
     await stripe.request("DELETE", `/v1/invoices/${invoice.id}`).catch(() => null);
     throw error;
   });
@@ -489,6 +550,53 @@ async function addUnbilledX(deps: BillingDeps, invoiceId: string, customer: stri
   return { added };
 }
 
+// Adds every month's automated DMs not billed yet to a draft invoice: the people counted as
+// billable that month, priced on the sliding scale, less what earlier invoices billed for the
+// same month (a month usually spans two invoices).
+async function addUnbilledAutomation(deps: BillingDeps, invoiceId: string, customer: string) {
+  const stripe = requireStripe(deps);
+  const months = await deps.sql<{ workspace_id: string; month: string; people: number; billed_cents: number }>(
+    `WITH ws AS (SELECT workspace_id FROM public.workspace_billing WHERE stripe_customer_id = $1),
+          monthly AS (
+            SELECT p.workspace_id, p.month, count(*)::int AS people
+            FROM public.automation_people p JOIN ws USING (workspace_id)
+            WHERE p.billable
+            GROUP BY 1, 2)
+     SELECT m.workspace_id, to_char(m.month, 'YYYY-MM-DD') AS month, m.people,
+            coalesce((SELECT sum(l.cents)::int FROM public.automation_invoice_lines l
+                      WHERE l.workspace_id = m.workspace_id AND l.month = m.month), 0) AS billed_cents
+     FROM monthly m ORDER BY m.month`,
+    [customer],
+  );
+  let added = 0;
+  for (const m of months) {
+    const cents = automationCents(m.people) - m.billed_cents;
+    if (cents <= 0) continue;
+    // Saved first, so a repeated webhook can't add the same line twice.
+    const [saved] = await deps.sql(
+      `INSERT INTO public.automation_invoice_lines (stripe_invoice_id, workspace_id, month, cents) VALUES ($1, $2, $3, $4)
+       ON CONFLICT DO NOTHING RETURNING month`,
+      [invoiceId, m.workspace_id, m.month, cents],
+    );
+    if (!saved) continue;
+    try {
+      await stripe.request("POST", "/v1/invoiceitems", {
+        customer,
+        invoice: invoiceId,
+        currency: "usd",
+        amount: cents,
+        description: `Automated DMs, ${MONTH_NAME(m.month)}: ${m.people.toLocaleString("en-US")} ${m.people === 1 ? "person" : "people"}, first ${AUTOMATION_PRICES.freePeople} free${m.billed_cents > 0 ? `, $${(m.billed_cents / 100).toFixed(2)} billed already` : ""}`,
+        metadata: { workspace_id: m.workspace_id, month: m.month, usage: "automated_dms" },
+      });
+    } catch (error) {
+      await deps.sql(`DELETE FROM public.automation_invoice_lines WHERE stripe_invoice_id = $1 AND month = $2`, [invoiceId, m.month]);
+      throw error;
+    }
+    added += cents;
+  }
+  return { added };
+}
+
 // This month's X spend so far, for the Billing page.
 async function xSpendThisMonth(sql: Sql, workspaceId: string) {
   const [row] = await sql<{ cents: number; posts: number }>(
@@ -500,10 +608,10 @@ async function xSpendThisMonth(sql: Sql, workspaceId: string) {
 }
 
 // Subscription changes from Stripe (card added, payment failed for good, cancelled), and
-// renewal invoices to add X posts to.
+// renewal invoices to add X posts and automated DMs to.
 export async function handleStripeEvent(deps: BillingDeps, event: StripeEvent) {
   if (event.type === "invoice.created") {
-    const result = await addXUsageToInvoice(deps, event.data.object as { id: string; customer: string; status?: string; billing_reason?: string });
+    const result = await addUsageToInvoice(deps, event.data.object as { id: string; customer: string; status?: string; billing_reason?: string });
     return { handled: true, ...result };
   }
   if (!event.type.startsWith("customer.subscription.")) return { handled: false };
@@ -515,7 +623,7 @@ export async function handleStripeEvent(deps: BillingDeps, event: StripeEvent) {
   // Answered as received, so Stripe stops retrying an event nothing can be done with.
   if (paid === null) return { handled: false, reason: "workspace_gone" };
   if (event.type === "customer.subscription.deleted" && deps.stripe) {
-    const final = await billFinalXUsage(deps, subscription.customer);
+    const final = await billFinalUsage(deps, subscription.customer);
     return { handled: true, ...final };
   }
   // The last step of the funnel: a workspace going paid.

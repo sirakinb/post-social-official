@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PricingCalculator } from "@/components/landing/pricing-calculator";
 import { Label, PrimaryCta, SiteFooter, SiteHeader } from "@/components/landing/site-chrome";
+import { AUTOMATION_PRICES, automationStartDay } from "@/lib/pricing";
 import { Fraunces, GeistPixelGrid } from "../fonts";
 
 export const metadata: Metadata = {
@@ -19,7 +20,7 @@ export default function PricingPage() {
           <h1 className="lp-h2 mt-3">
             <span className="lp-display lp-ink">Start free.</span> Pay only for the accounts you use.
           </h1>
-          <p className="mx-auto mt-4 max-w-xl leading-relaxed text-[#FAF6F0]/65">Your first 2 accounts are free, no card needed. After that it&apos;s usage based: you pay per account you connect. X posts are 5¢ each (25¢ with a link) and need a card.</p>
+          <p className="mx-auto mt-4 max-w-xl leading-relaxed text-[#FAF6F0]/65">Your first 2 accounts are free, no card needed. After that it&apos;s usage based: you pay per account you connect. X posts are 5¢ each (25¢ with a link) and need a card.{automationStartDay() ? ` Comment-to-DM automations are free for the first ${AUTOMATION_PRICES.freePeople} people a month, then ${Math.round(AUTOMATION_PRICES.perPerson * 100)}¢ a person.` : ""}</p>
         </div>
         <div className="mt-12">
           <PricingCalculator initial={2} cta={<PrimaryCta />} />

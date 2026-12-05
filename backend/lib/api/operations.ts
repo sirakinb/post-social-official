@@ -5,7 +5,8 @@ import { ApiError, requireUuid, type AgentCaller, type Sql } from "../access";
 import { DISPLAY_NAMES, PLATFORMS, type Platform, type Settings } from "../connections/platforms";
 import { ANALYTICS_PERIODS, listAnalytics, postAnalytics, refreshAnalytics } from "../analytics";
 import { DASHBOARD_PERIODS, analyticsDashboard } from "../analytics-dashboard";
-import { billingStatus, setXCap, syncAccountQuantity, type Stripe } from "../billing";
+import { chargesFromSetting } from "../automation-billing";
+import { billingStatus, setAutomationCap, setXCap, syncAccountQuantity, type Stripe } from "../billing";
 import { disconnectAccount } from "../connections/service";
 import { mediaActions, type MediaDeps } from "../media/service";
 import { mediaForPosts } from "../media/links";
@@ -14,7 +15,7 @@ import { postActions } from "../publishing/service";
 import { listAccounts, listMedia, listPosts, listResults } from "./reads";
 import { createProfile, deleteProfile, listProfiles, moveAccount, setTiktokDelivery, updateProfile } from "../connections/profiles";
 import { PERIODS, usageReport } from "../usage";
-import { xPriceText } from "../pricing";
+import { automationNote, xPriceText } from "../pricing";
 import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../inbox/inbox";
 import { LIMITS, MATCH_MODES, automationPosts, createAutomation, deleteAutomation, getAutomation, listAutomations, updateAutomation, type InboxSwitch } from "../inbox/automations";
 
@@ -167,12 +168,12 @@ const automationOperations: Operation[] = [
     name: "list_automations",
     inbox: true,
     title: "Comment-to-DM automations",
-    description: `Lists the workspace's comment-to-DM automations: when someone comments a keyword on an Instagram or Facebook Page post, they get a DM. ${AUTOMATION_STATS}`,
+    description: `Lists the workspace's comment-to-DM automations: when someone comments a keyword on an Instagram or Facebook Page post, they get a DM. ${AUTOMATION_STATS} paused is set when automations have stopped messaging new people this month (the free people are used up without a card, or the monthly limit for automated DMs is reached), with what to do about it.`,
     method: "GET",
     path: "/v1/automations",
     input: { properties: { account_id: id("connected Instagram account or Facebook Page") } },
     readOnly: true,
-    run: (deps, caller, input) => listAutomations({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, { ...input, workspace_id: caller.workspaceId }),
+    run: (deps, caller, input) => listAutomations({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF, setting: deps.setting }, caller, { ...input, workspace_id: caller.workspaceId }),
   },
   {
     name: "get_automation",
@@ -888,14 +889,14 @@ export const operations: Operation[] = [
   },
   {
     name: "get_billing",
-    title: "Billing and X spending",
+    title: "Billing, X spending and automated DMs",
     description:
-      "Shows the workspace's plan, whether it has a working card, connected accounts and this month's estimated bill, X spending this month against its monthly limit, the next invoice, the card on file and past invoices. Cards are added and changed on the Billing page in Post Social.",
+      `Shows the workspace's plan, whether it has a working card, connected accounts and this month's estimated bill, X spending this month against its monthly limit, the next invoice, the card on file and past invoices. Also automated DMs (automations): the people comment-to-DM automations messaged this month (a person counts once a month), what that costs, the monthly limit and whether automations are paused for new people; charging false means automated DMs aren't charged for yet.${automationNote() ? ` ${automationNote()}` : ""} Cards are added and changed on the Billing page in Post Social.`,
     method: "GET",
     path: "/v1/billing",
     input: { properties: {} },
     readOnly: true,
-    run: (deps, caller) => billingStatus({ sql: deps.sql, stripe: deps.stripe ?? null, webAppUrl: deps.webAppUrl }, caller, { workspace_id: caller.workspaceId }),
+    run: (deps, caller) => billingStatus({ sql: deps.sql, stripe: deps.stripe ?? null, webAppUrl: deps.webAppUrl, automationChargesFrom: chargesFromSetting(deps.setting) }, caller, { workspace_id: caller.workspaceId }),
   },
   {
     name: "set_x_monthly_limit",
@@ -912,6 +913,23 @@ export const operations: Operation[] = [
       if (input.monthly_limit === undefined || input.monthly_limit === null || input.monthly_limit === "") throw new ApiError(400, "Send monthly_limit in US dollars, e.g. 10.");
       const saved = await setXCap({ sql: deps.sql, stripe: null, webAppUrl: deps.webAppUrl }, caller, { workspace_id: caller.workspaceId, monthly_cap: input.monthly_limit });
       return { monthly_limit: saved.monthly_cap };
+    },
+  },
+  {
+    name: "set_automation_monthly_limit",
+    title: "Set the monthly limit for automated DMs",
+    description:
+      `Sets the most the workspace can spend in a calendar month on the people its comment-to-DM automations message, in US dollars ($0 to $10,000).${automationNote() ? ` ${automationNote()}` : ""} Once the month reaches the limit, automations stop messaging new people until next month or until the limit is raised; $0 keeps them to the free people. Only owners and admins. Change it only when the person asks.`,
+    method: "POST",
+    path: "/v1/billing/automation-limit",
+    input: { properties: { monthly_limit: { type: "number", minimum: 0, maximum: 10000, description: "US dollars a month, e.g. 10." } }, required: ["monthly_limit"] },
+    strict: true,
+    destructive: true,
+    run: async (deps, caller, input) => {
+      if (caller.mode === "test") throw new ApiError(403, "Test keys cannot change billing settings. Use a live key.");
+      if (input.monthly_limit === undefined || input.monthly_limit === null || input.monthly_limit === "") throw new ApiError(400, "Send monthly_limit in US dollars, e.g. 10.");
+      const saved = await setAutomationCap({ sql: deps.sql, stripe: null, webAppUrl: deps.webAppUrl }, caller, { workspace_id: caller.workspaceId, monthly_cap: input.monthly_limit });
+      return { monthly_limit: saved.monthly_cap, people_limit: saved.people_limit };
     },
   },
   {
