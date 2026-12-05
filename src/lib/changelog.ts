@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-14T03:15:00-05:00",
+    kind: "Fixed",
+    title: "Affiliates are credited when a card is added later",
+    body: "If someone arrived through an affiliate's link, signed up free and added a card later, on another device or after their browser had dropped the cookie, the affiliate got no credit. The referral is now kept with the workspace from sign-up and sent when the card is added.",
+  },
+  {
     at: "2026-12-14T01:00:00-05:00",
     kind: "New",
     title: "Connect Post Social to Rakazo",
