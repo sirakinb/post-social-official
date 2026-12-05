@@ -23,6 +23,68 @@ const centsText = (dollars: number) => `${Math.round(dollars * 100)} cents`;
 // "5 cents each, 25 cents with a link", for docs and the notes AI agents read.
 export const xPriceText = () => `${centsText(X_PRICES.post)} each, ${centsText(X_PRICES.postWithLink)} with a link`;
 
+// Automated DMs (comment-to-DM): billed by the people an automation DMs in a calendar month
+// (UTC). A person counts once a month, however many DMs they get. The first 100 are free, the
+// next 900 are 2 cents each, and everyone after that is half a cent. startsOn is the first day
+// (UTC, YYYY-MM-DD) people are charged for: 2026-12-04, for every workspace (the owner was the
+// only one using automations then, so there was nobody to give notice to). With null nothing
+// would be charged or capped. AUTOMATION_CHARGES_FROM, a setting on the API and the worker,
+// overrides it for one environment.
+export const AUTOMATION_PRICES = { freePeople: 100, bandPeople: 1000, perPerson: 0.02, perPersonAfter: 0.005, defaultMonthlyCap: 10, startsOn: "2026-12-04" as string | null } as const;
+
+// The two rates in tenths of a cent, so half a cent stays a whole number (the database
+// function reserve_automation_person counts in the same unit).
+export const AUTOMATION_TENTHS = { perPerson: Math.round(AUTOMATION_PRICES.perPerson * 1000), perPersonAfter: Math.round(AUTOMATION_PRICES.perPersonAfter * 1000) } as const;
+
+// What a month costs for `people` charged-for people, in whole cents (a half cent is left for
+// the next bill, or dropped when the month ends on an odd count).
+export function automationCents(people: number) {
+  const n = Math.max(0, Math.floor(Number.isFinite(people) ? people : 0));
+  const { freePeople, bandPeople } = AUTOMATION_PRICES;
+  const tenths = Math.max(0, Math.min(n, bandPeople) - freePeople) * AUTOMATION_TENTHS.perPerson + Math.max(0, n - bandPeople) * AUTOMATION_TENTHS.perPersonAfter;
+  return Math.floor(tenths / 10);
+}
+
+// The same in dollars, for pages and API answers.
+export const automationBill = (people: number) => automationCents(people) / 100;
+
+// The first moment people are charged for, or null while charging hasn't been switched on.
+// `override` is the AUTOMATION_CHARGES_FROM setting; anything that isn't a date is ignored.
+export function automationChargesFrom(override?: string | null): Date | null {
+  for (const value of [override, AUTOMATION_PRICES.startsOn]) {
+    const day = typeof value === "string" ? value.trim() : "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+    const date = new Date(`${day}T00:00:00Z`);
+    if (!Number.isNaN(date.getTime())) return date;
+  }
+  return null;
+}
+
+export const automationCharging = (override?: string | null, now = new Date()) => {
+  const from = automationChargesFrom(override);
+  return from !== null && now.getTime() >= from.getTime();
+};
+
+// "the first 100 people a month are free, then 2 cents a person up to 1,000 and half a cent
+// after that", for docs and the notes AI agents read.
+export const automationPriceText = () => {
+  const each = (dollars: number) => (Math.round(dollars * 1000) === 5 ? "half a cent" : centsText(dollars));
+  return `the first ${AUTOMATION_PRICES.freePeople} people a month are free, then ${each(AUTOMATION_PRICES.perPerson)} a person up to ${AUTOMATION_PRICES.bandPeople.toLocaleString("en-US")} and ${each(AUTOMATION_PRICES.perPersonAfter)} after that`;
+};
+
+const longDay = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+// The first charged day in words ("January 5, 2027"), or null while no date is set. Prices for
+// automated DMs are only stated publicly (docs, Terms, pricing page, notes for AI agents) once
+// there is one: setting startsOn is what announces them.
+export const automationStartDay = (startsOn: string | null = AUTOMATION_PRICES.startsOn) => (startsOn ? longDay(startsOn) : null);
+
+// One sentence on automated DM prices for docs and the notes AI agents read; null until then.
+export function automationNote(startsOn: string | null = AUTOMATION_PRICES.startsOn) {
+  if (!startsOn) return null;
+  return `Automated DMs (comment-to-DM automations) are charged from ${longDay(startsOn)} by the people they message, each counted once a month: ${automationPriceText()}, under a monthly limit the person sets (past the free people a card is needed).`;
+}
+
 export type BandCharge = { from: number; to: number; perAccount: number; units: number; amount: number };
 
 const cents = (dollars: number) => Math.round(dollars * 100) / 100;

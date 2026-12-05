@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { FREE_ACCOUNTS, MONTHLY_CREDIT, PRICE_BANDS, X_PRICES, monthlyBill, xPriceText } from "@/lib/pricing";
+import { AUTOMATION_PRICES, FREE_ACCOUNTS, MONTHLY_CREDIT, PRICE_BANDS, X_PRICES, automationStartDay, monthlyBill, xPriceText } from "@/lib/pricing";
 
 export const metadata = {
   title: "Docs: pricing and billing · Post Social",
@@ -100,6 +100,24 @@ export default function BillingDocsPage() {
           </p>
           <p>Tip: leave links out of X posts (put them in a reply or your bio) and each post costs {cents(X_PRICES.post)} instead of {cents(X_PRICES.postWithLink)}.</p>
         </Section>
+
+        {automationStartDay() && (
+          <Section id="automations" title="Automated DMs">
+            <p>
+              Comment-to-DM automations are billed by the people they message. A person counts once a calendar month, however many DMs they get. The first{" "}
+              {AUTOMATION_PRICES.freePeople} people each month are free, with no card needed. After that it&apos;s {cents(AUTOMATION_PRICES.perPerson)} a person up to{" "}
+              {AUTOMATION_PRICES.bandPeople.toLocaleString("en-US")} people, then half a cent a person. Automated DMs have been billed this way since {automationStartDay()}.
+            </p>
+            <p>
+              Only people an automation sent a DM to count. Comments that got no DM, DMs that failed, and replies you type yourself in the Inbox don&apos;t.
+            </p>
+            <p>
+              Past the free {AUTOMATION_PRICES.freePeople} you need a card. You set a monthly limit on the Billing page ({money(AUTOMATION_PRICES.defaultMonthlyCap)}{" "}to start), and the page warns you
+              once you&apos;ve used 80%. At the limit, automations stop messaging new people until next month (or until you raise it); people already counted that month still get their DMs. Each
+              comment that was skipped shows in the automation&apos;s activity with the reason.
+            </p>
+          </Section>
+        )}
 
         <Section id="invoices" title="Cards, invoices and cancelling">
           <p>

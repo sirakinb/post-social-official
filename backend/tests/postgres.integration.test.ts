@@ -10,7 +10,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Caller } from "../lib/access";
 import { createKey } from "../lib/api/keys";
 import { accountsPage, activityPage, apiPage, appFrame, calendarPage, composerPage, draftsPage, inboxAccountsList, mediaByIds, mediaPage, myWorkspaces } from "../lib/api/pages";
-import { addXUsageToInvoice, handleStripeEvent, recordSubscription, type Stripe } from "../lib/billing";
+import { automationPause, automationThisMonth, releaseAutomationPerson, reserveAutomationPerson } from "../lib/automation-billing";
+import { addUsageToInvoice, handleStripeEvent, recordSubscription, type Stripe } from "../lib/billing";
 import { assertUtc, DatabaseError, poolConfig, poolSql, userSql } from "../lib/database";
 import { optOut } from "../lib/nudges";
 import { findRecipients, runUpdateSweep } from "../lib/update-emails";
@@ -356,7 +357,7 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       const november = Math.max(0, 5 - free);
       const invoice = { id: `in_pg_${suffix}`, customer, status: "draft", billing_reason: "subscription_cycle" };
 
-      await expect(addXUsageToInvoice(deps, invoice)).resolves.toEqual({ added: october + november });
+      await expect(addUsageToInvoice(deps, invoice)).resolves.toEqual({ added: october + november });
       const lines = calls.filter((call) => call.path === "/v1/invoiceitems").map((call) => [call.params?.amount, (call.params?.metadata as { month: string }).month]);
       expect(lines).toEqual([[october, "2026-10-01"], [november, "2026-11-01"]].filter(([cents]) => Number(cents) > 0));
       expect(await sql(`SELECT to_char(month, 'YYYY-MM-DD') AS month, cents FROM public.x_invoice_lines WHERE workspace_id = $1 ORDER BY month`, [people.ada.workspaceId])).toEqual(
@@ -365,10 +366,116 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
 
       // The next invoice finds those months billed already.
       calls.length = 0;
-      await expect(addXUsageToInvoice(deps, { ...invoice, id: `in_pg_next_${suffix}` })).resolves.toEqual({ added: 0 });
+      await expect(addUsageToInvoice(deps, { ...invoice, id: `in_pg_next_${suffix}` })).resolves.toEqual({ added: 0 });
       expect(calls).toEqual([]);
       // A customer we have no workspace for: nothing to add, and no error.
-      await expect(addXUsageToInvoice(deps, { ...invoice, customer: "cus_nobody_here" })).resolves.toEqual({ added: 0 });
+      await expect(addUsageToInvoice(deps, { ...invoice, customer: "cus_nobody_here" })).resolves.toEqual({ added: 0 });
+    });
+
+    // Automated DMs (migration 20261205120000_automation-charges.sql). Ben starts on Free
+    // with no card. Small numbers stand in for the real prices: 2 free people, 2 cents each
+    // up to 4 people, half a cent after.
+    it("counts each person an automation DMs once a month, and holds the month to the free people or the limit", async () => {
+      const ws = people.ben.workspaceId;
+      const account = "00000000-0000-4000-8000-0000000000a1";
+      const count = async (person: string, charging = true, onAccount = account) =>
+        (await sql<{ r: string }>(`SELECT public.reserve_automation_person($1, $2, $3, $4, 2, 4, 20, 5) AS r`, [ws, onAccount, person, charging]))[0].r;
+      const rows = () => sql<{ person_id: string; billable: boolean }>(`SELECT person_id, billable FROM public.automation_people WHERE workspace_id = $1 ORDER BY created_at, person_id`, [ws]);
+
+      // Before charging starts everyone is counted as not charged for, and nobody is refused.
+      expect(await count("early", false)).toBe("new");
+      expect(await count("early", true)).toBe("counted");
+      expect(await rows()).toEqual([{ person_id: "early", billable: false }]);
+
+      // Charging: the free people, once each; then a card is needed.
+      expect([await count("p1"), await count("p1"), await count("p2")]).toEqual(["new", "counted", "new"]);
+      expect(await count("p3")).toBe("needs_card");
+      // The same person on another account is another person, and is refused too.
+      expect(await count("p1", true, "00000000-0000-4000-8000-0000000000a2")).toBe("needs_card");
+
+      // With a card and a 5 cent limit: 2 people at 2 cents, 2 more at half a cent, then the limit.
+      await recordSubscription(sql, ws, { id: `sub_pg_dm_${suffix}`, status: "active", customer: `cus_pg_dm_${suffix}` });
+      await sql(`UPDATE public.workspace_billing SET automation_monthly_cap_cents = 5 WHERE workspace_id = $1`, [ws]);
+      expect([await count("p3"), await count("p4"), await count("p5"), await count("p6")]).toEqual(["new", "new", "new", "new"]);
+      expect(await count("p7")).toBe("over_cap");
+      // People already counted still pass at the limit; a $0 limit keeps to the free people.
+      expect(await count("p4")).toBe("counted");
+      await sql(`UPDATE public.workspace_billing SET automation_monthly_cap_cents = 0 WHERE workspace_id = $1`, [ws]);
+      expect(await count("p8")).toBe("over_cap");
+      // A card that stopped working is no card.
+      await recordSubscription(sql, ws, { id: `sub_pg_dm_${suffix}`, status: "unpaid", customer: `cus_pg_dm_${suffix}` });
+      expect(await count("p8")).toBe("needs_card");
+      expect((await rows()).filter((row) => row.billable).map((row) => row.person_id)).toEqual(["p1", "p2", "p3", "p4", "p5", "p6"]);
+
+      // Only our own servers can count people or read them.
+      const [access] = await sql<{ anon: boolean; signed_in: boolean }>(
+        `SELECT has_function_privilege('anon', 'public.reserve_automation_person(uuid, uuid, text, boolean, integer, integer, integer, integer)', 'EXECUTE') AS anon,
+                has_table_privilege('authenticated', 'public.automation_people', 'SELECT') AS signed_in`,
+        [],
+      );
+      expect(access).toEqual({ anon: false, signed_in: false });
+    });
+
+    it("counts with the real prices from the worker's side, uncounts a failed DM, and reports the month", async () => {
+      const ws = people.ben.workspaceId;
+      const person = { workspaceId: ws, accountId: "00000000-0000-4000-8000-0000000000b1", personId: `fan-${suffix}` };
+      await sql(`DELETE FROM public.automation_people WHERE workspace_id = $1`, [ws]);
+      await recordSubscription(sql, ws, { id: `sub_pg_dm_${suffix}`, status: "active", customer: `cus_pg_dm_${suffix}` });
+      await sql(`UPDATE public.workspace_billing SET automation_monthly_cap_cents = 1000 WHERE workspace_id = $1`, [ws]);
+
+      expect(await reserveAutomationPerson(sql, person, "2026-01-01")).toBe("new");
+      expect(await reserveAutomationPerson(sql, person, "2026-01-01")).toBe("counted");
+      expect(await automationThisMonth(sql, ws)).toEqual({ people: 1, billable_people: 1, spent: 0 });
+      await releaseAutomationPerson(sql, person);
+      expect(await automationThisMonth(sql, ws)).toEqual({ people: 0, billable_people: 0, spent: 0 });
+
+      // 600 people is where a $10 limit ends (100 free, then 500 at 2 cents): the database and
+      // the Billing page agree on it.
+      await sql(
+        `INSERT INTO public.automation_people (workspace_id, month, connected_account_id, person_id, billable)
+         SELECT $1::uuid, date_trunc('month', now() AT TIME ZONE 'UTC')::date, $2::uuid, 'bulk-' || n, true FROM generate_series(1, 599) n`,
+        [ws, person.accountId],
+      );
+      expect(await automationPause(sql, ws, "2026-01-01")).toBeNull();
+      expect(await reserveAutomationPerson(sql, person, "2026-01-01")).toBe("new");
+      expect(await automationThisMonth(sql, ws)).toEqual({ people: 600, billable_people: 600, spent: 10 });
+      expect(await reserveAutomationPerson(sql, { ...person, personId: "one-more" }, "2026-01-01")).toBe("over_cap");
+      expect(await automationPause(sql, ws, "2026-01-01")).toMatchObject({ reason: "over_cap" });
+      expect(await automationPause(sql, ws, "2999-01-01")).toBeNull();
+    });
+
+    it("adds each month's automated DMs to a renewal invoice, less what was billed already, and never twice", async () => {
+      const ws = people.ben.workspaceId;
+      const dmCustomer = `cus_pg_dm_${suffix}`;
+      await sql(`DELETE FROM public.automation_people WHERE workspace_id = $1`, [ws]);
+      // October: 650 charged-for people and 40 from before charging started. November: 80,
+      // inside the free people.
+      await sql(
+        `INSERT INTO public.automation_people (workspace_id, month, connected_account_id, person_id, billable)
+         SELECT $1::uuid, date '2026-10-01', '00000000-0000-4000-8000-0000000000b1'::uuid, 'oct-' || n, n <= 650 FROM generate_series(1, 690) n
+         UNION ALL
+         SELECT $1::uuid, date '2026-11-01', '00000000-0000-4000-8000-0000000000b1'::uuid, 'nov-' || n, true FROM generate_series(1, 80) n`,
+        [ws],
+      );
+      const invoice = { id: `in_pg_dm_${suffix}`, customer: dmCustomer, status: "draft", billing_reason: "subscription_cycle" };
+      calls.length = 0;
+      await expect(addUsageToInvoice(deps, invoice)).resolves.toEqual({ added: 1100 });
+      const lines = calls.filter((call) => call.path === "/v1/invoiceitems").map((call) => [call.params?.amount, call.params?.description]);
+      expect(lines).toEqual([[1100, "Automated DMs, October 2026: 650 people, first 100 free"]]);
+      expect(await sql(`SELECT to_char(month, 'YYYY-MM-DD') AS month, cents FROM public.automation_invoice_lines WHERE workspace_id = $1`, [ws])).toEqual([{ month: "2026-10-01", cents: 1100 }]);
+
+      // More people in the same month: the next invoice bills only the difference.
+      await sql(
+        `INSERT INTO public.automation_people (workspace_id, month, connected_account_id, person_id, billable)
+         SELECT $1::uuid, date '2026-10-01', '00000000-0000-4000-8000-0000000000b1'::uuid, 'late-' || n, true FROM generate_series(1, 50) n`,
+        [ws],
+      );
+      calls.length = 0;
+      await expect(addUsageToInvoice(deps, { ...invoice, id: `in_pg_dm_next_${suffix}` })).resolves.toEqual({ added: 100 });
+      expect(calls.map((call) => call.params?.description)).toEqual(["Automated DMs, October 2026: 700 people, first 100 free, $11.00 billed already"]);
+      calls.length = 0;
+      await expect(addUsageToInvoice(deps, { ...invoice, id: `in_pg_dm_third_${suffix}` })).resolves.toEqual({ added: 0 });
+      expect(calls).toEqual([]);
     });
   });
 

@@ -10,7 +10,7 @@ import { flashCookie, type BillingErrorCode } from "@/lib/beta/flash";
 const SESSION_ENDED = "Your session ended. Sign in again.";
 
 // Billing changes go through the `api` function with the person's own session, so only
-// owners and admins can add a card, open Stripe's portal or change the X cap.
+// owners and admins can add a card, open Stripe's portal or change the X and automated DM limits.
 async function callBilling<T>(body: Record<string, unknown>): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
   const base = process.env.API_BASE_URL;
   if (!base) return { ok: false, error: OUR_SIDE };
@@ -81,4 +81,11 @@ export async function saveXCap(formData: FormData) {
   if (!result.ok) await back(result.error);
   revalidatePath("/beta/billing");
   redirect("/beta/billing?saved=x_cap");
+}
+
+export async function saveAutomationCap(formData: FormData) {
+  const result = await callBilling<{ monthly_cap: number }>({ action: "billing_automation_cap", workspace_id: formData.get("workspace_id"), monthly_cap: formData.get("monthly_cap") });
+  if (!result.ok) await back(result.error);
+  revalidatePath("/beta/billing");
+  redirect("/beta/billing?saved=automation_cap");
 }
