@@ -10,6 +10,13 @@ import { randomToken, sha256Hex } from "../connections/crypto";
 import { trimTrailingSlashes } from "../text";
 
 export const SCOPE = "posts";
+// Read only: the app can look (accounts, posts, media, stats, inbox) and change nothing.
+// The person picks it on the consent screen, or the app asks for it alone.
+export const READ_SCOPE = "posts.read";
+export const SCOPES = [SCOPE, READ_SCOPE];
+// Read only means the read scope was saved without the full one. Connections made before
+// the choice existed all carry the full scope, so an old or empty list keeps working as it did.
+export const isReadOnly = (scopes: string[] | null | undefined) => Boolean(scopes?.includes(READ_SCOPE)) && !scopes!.includes(SCOPE);
 const CODE_MINUTES = 10;
 const ACCESS_SECONDS = 3600;
 const REFRESH_DAYS = 60;
@@ -47,7 +54,7 @@ export function authorizationServerMetadata(issuer: string) {
     token_endpoint_auth_methods_supported: ["none"],
     revocation_endpoint_auth_methods_supported: ["none"],
     client_id_metadata_document_supported: true,
-    scopes_supported: [SCOPE],
+    scopes_supported: SCOPES,
     service_documentation: `${issuer}/docs/connect`,
   };
 }
@@ -58,7 +65,7 @@ export function protectedResourceMetadata(issuer: string, resourcePath = "/mcp")
   return {
     resource: resourcePath === "/mcp" ? endpoints(issuer).mcp : issuer,
     authorization_servers: [issuer],
-    scopes_supported: [SCOPE],
+    scopes_supported: SCOPES,
     bearer_methods_supported: ["header"],
     resource_name: "Post Social",
   };
@@ -327,7 +334,7 @@ export async function checkAuthorization(sql: Sql, issuer: string, params: Autho
   }
   const back = async (error: string, description: string) => {
     if (!(await personApproved(sql, client.id, personId))) throw new OAuthError(error, `The app sent a sign-in link Post Social can't use: ${description}`);
-    return { client, redirect: errorRedirect(params, error, description, issuer) };
+    return { client, redirect: errorRedirect(params, error, description, issuer), readOnly: false };
   };
   if (params.response_type !== "code") return back("unsupported_response_type", "Only response_type=code is supported.");
   if (!params.code_challenge || params.code_challenge_method !== "S256" || !/^[A-Za-z0-9_-]{43}$/.test(params.code_challenge)) {
@@ -335,8 +342,9 @@ export async function checkAuthorization(sql: Sql, issuer: string, params: Autho
   }
   if (!resourceAllowed(issuer, params.resource)) return back("invalid_target", "Tokens can only be issued for this Post Social server.");
   const scopes = (params.scope ?? SCOPE).split(" ").filter(Boolean);
-  if (scopes.some((s) => s !== SCOPE)) return back("invalid_scope", `The only scope is "${SCOPE}".`);
-  return { client, redirect: null };
+  if (scopes.some((s) => !SCOPES.includes(s))) return back("invalid_scope", `The scopes are "${SCOPE}" and "${READ_SCOPE}".`);
+  // The app asked for read access alone, so that is all it can be given.
+  return { client, redirect: null, readOnly: scopes.length > 0 && !scopes.includes(SCOPE) };
 }
 
 function withParams(redirectUri: string, values: Record<string, string | undefined>) {
@@ -352,17 +360,19 @@ function errorRedirect(params: AuthorizeParams, error: string, description: stri
 type Person = { id: string; name: string };
 
 // The person's answer on the consent page. Returns where to send their browser.
-export async function decideAuthorization(sql: Sql, issuer: string, person: Person, params: AuthorizeParams & { workspace_id?: unknown; approve?: unknown }) {
-  const { client, redirect } = await checkAuthorization(sql, issuer, params, undefined, person.id);
+export async function decideAuthorization(sql: Sql, issuer: string, person: Person, params: AuthorizeParams & { workspace_id?: unknown; approve?: unknown; read_only?: unknown }) {
+  const { client, redirect, readOnly } = await checkAuthorization(sql, issuer, params, undefined, person.id);
   if (redirect) return { redirect };
   if (params.approve !== true) return { redirect: errorRedirect(params, "access_denied", "The person declined.", issuer) };
   const workspaceId = requireUuid(params.workspace_id, "Workspace");
   await membership(sql, { userId: person.id, displayName: person.name, entryPoint: "ui" }, workspaceId, false);
+  // Read only when the app asked for that, or the person chose it. Never wider than asked.
+  const granted = readOnly || params.read_only === true ? [READ_SCOPE] : [SCOPE];
   const code = `ps_ac_${randomToken(32)}`;
   await sql(
     `INSERT INTO public.oauth_codes (code_hash, oauth_client_id, workspace_id, user_id, redirect_uri, code_challenge, resource, scopes, expires_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(mins => $9))`,
-    [await sha256Hex(code), client.id, workspaceId, person.id, params.redirect_uri, params.code_challenge, params.resource ?? null, [SCOPE], CODE_MINUTES],
+    [await sha256Hex(code), client.id, workspaceId, person.id, params.redirect_uri, params.code_challenge, params.resource ?? null, granted, CODE_MINUTES],
   );
   return { redirect: withParams(params.redirect_uri!, { code, state: params.state, iss: issuer }) };
 }
@@ -385,21 +395,21 @@ type GrantRow = { id: string; workspace_id: string; user_id: string; client_id: 
 async function issueTokens(sql: Sql, grantId: string, workspaceId: string, rotated: boolean, usedRefreshHash: string | null = null) {
   const access = `ps_at_${randomToken(32)}`;
   const refresh = `ps_rt_${randomToken(32)}`;
-  const issued = await sql(
+  const issued = await sql<{ scopes: string[] | null }>(
     `WITH g AS (
        UPDATE public.oauth_grants
        SET previous_refresh_token_hash = CASE WHEN $7 THEN refresh_token_hash END, refresh_token_hash = $3, refresh_rotated_at = now(),
            refresh_expires_at = now() + make_interval(days => $5), last_used_at = now()
        WHERE id = $1 AND ($8::text IS NULL OR refresh_token_hash = $8)
-       RETURNING id
+       RETURNING id, scopes
      )
      INSERT INTO public.oauth_access_tokens (token_hash, oauth_grant_id, workspace_id, expires_at)
      SELECT $4, id, $2, now() + make_interval(secs => $6) FROM g
-     RETURNING token_hash`,
+     RETURNING (SELECT scopes FROM g) AS scopes`,
     [grantId, workspaceId, await sha256Hex(refresh), await sha256Hex(access), REFRESH_DAYS, ACCESS_SECONDS, rotated, usedRefreshHash],
   );
   if (!issued.length) throw new OAuthError("invalid_grant", "This connection has ended. Connect Post Social again.");
-  return { access_token: access, token_type: "Bearer", expires_in: ACCESS_SECONDS, refresh_token: refresh, scope: SCOPE };
+  return { access_token: access, token_type: "Bearer", expires_in: ACCESS_SECONDS, refresh_token: refresh, scope: isReadOnly(issued[0].scopes) ? READ_SCOPE : SCOPE };
 }
 
 async function stillMember(sql: Sql, workspaceId: string, userId: string) {
@@ -437,18 +447,23 @@ async function exchangeCode(sql: Sql, issuer: string, form: Record<string, strin
   if (!(await stillMember(sql, code.workspace_id, code.user_id))) throw invalid;
 
   // Reconnecting the same app to the same workspace reuses its grant, so its history and
-  // name stay together; otherwise the grant and its actor are created now.
+  // name stay together, with the access the person chose this time (read only, or read and
+  // post); otherwise the grant and its actor are created now.
   const [grant] = await sql<{ id: string }>(
     `WITH existing AS (
-       SELECT id FROM public.oauth_grants
-       WHERE workspace_id = $1 AND user_id = $2 AND oauth_client_id = $3 AND revoked_at IS NULL
-       ORDER BY created_at DESC LIMIT 1
+       UPDATE public.oauth_grants SET scopes = $5::text[]
+       WHERE id = (
+         SELECT id FROM public.oauth_grants
+         WHERE workspace_id = $1 AND user_id = $2 AND oauth_client_id = $3 AND revoked_at IS NULL
+         ORDER BY created_at DESC LIMIT 1
+       )
+       RETURNING id
      ), person AS (
        SELECT coalesce(nullif(display_name, ''), 'a member') AS name FROM public.actors
        WHERE workspace_id = $1 AND user_id = $2 AND kind = 'user' LIMIT 1
      ), created AS (
        INSERT INTO public.oauth_grants (workspace_id, user_id, oauth_client_id, label, scopes)
-       SELECT $1, $2, $3, $4 || ', ' || coalesce((SELECT name FROM person), 'a member') || '''s connection', $5
+       SELECT $1, $2, $3, $4 || ', ' || coalesce((SELECT name FROM person), 'a member') || '''s connection', $5::text[]
        WHERE NOT EXISTS (SELECT 1 FROM existing)
        RETURNING id, workspace_id
      ), actor AS (
@@ -522,9 +537,9 @@ export async function revokeToken(sql: Sql, form: Record<string, string | undefi
 // the person who approved it is no longer in the workspace. Records the use.
 export async function callerForAccessToken(sql: Sql, token: string | null, entryPoint: "api" | "mcp"): Promise<AgentCaller | null> {
   if (!token || !TOKEN_SHAPE.test(token)) return null;
-  const rows = await sql<{ grant_id: string; workspace_id: string; actor_id: string; client_name: string; role: string; over_limit: boolean; plan_name: string; max_api_calls_per_day: number }>(
+  const rows = await sql<{ grant_id: string; workspace_id: string; actor_id: string; client_name: string; role: string; scopes: string[] | null; over_limit: boolean; plan_name: string; max_api_calls_per_day: number }>(
     `WITH t0 AS (
-       SELECT g.id AS grant_id, g.workspace_id, a.id AS actor_id, c.client_name, m.role
+       SELECT g.id AS grant_id, g.workspace_id, a.id AS actor_id, c.client_name, m.role, g.scopes
        FROM public.oauth_access_tokens t
        JOIN public.oauth_grants g ON g.id = t.oauth_grant_id AND g.revoked_at IS NULL
        JOIN public.oauth_clients c ON c.id = g.oauth_client_id
@@ -547,6 +562,7 @@ export async function callerForAccessToken(sql: Sql, token: string | null, entry
   return {
     kind: "grant", credentialId: row.grant_id, workspaceId: row.workspace_id, actorId: row.actor_id, mode: "live", role: row.role, displayName: row.client_name, entryPoint,
     overLimit: apiLimitMessage(row),
+    ...(isReadOnly(row.scopes) ? { readOnly: true } : {}),
   };
 }
 

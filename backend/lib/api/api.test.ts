@@ -4,7 +4,8 @@ import { createApiHandler, type ApiHandlerDeps } from "../../functions/api/handl
 import { callerForKey, newKey } from "./keys";
 import { handleMcp, PROTOCOL_VERSIONS } from "./mcp";
 import { openApiDocument } from "./openapi";
-import { availableOperations, operations, type ApiDeps } from "./operations";
+import { accessLevel, availableOperations, operations, READ_ONLY_REFUSAL, type ApiDeps } from "./operations";
+import { membership } from "../access";
 import { handleRest, matchRoute, queryInput } from "./rest";
 import { postActions } from "../publishing/service";
 
@@ -84,6 +85,37 @@ describe("operations list", () => {
       [...sends, "create_automation", "update_automation", "hide_comment", "delete_comment", "import_media", "reschedule_post"].sort(),
     );
     for (const op of operations) if (op.readOnly) expect(op.openWorld, op.name).toBeFalsy();
+  });
+
+  // Meta Muse sorts every tool into read, write or sensitive write, and asks the person every
+  // time for a sensitive one (its guidelines, section 3). The list is pinned so a new tool that
+  // sends, publishes, moderates or spends has to be added here on purpose.
+  it("marks as sensitive every tool that sends, publishes, moderates, automates sending, removes access or raises a limit", () => {
+    const sensitive = operations.filter((o) => o.sensitive).map((o) => o.name).sort();
+    expect(sensitive).toEqual(
+      [
+        "create_post", "update_post", "publish_post", "reschedule_post", "retry_post",
+        "send_message", "reply_to_comment", "dm_commenter", "hide_comment", "delete_comment",
+        "create_automation", "update_automation",
+        "disconnect_account", "set_x_monthly_limit", "set_automation_monthly_limit",
+      ].sort(),
+    );
+    for (const op of operations) {
+      // A read is never sensitive, and nothing that reaches other people is a plain write.
+      if (op.readOnly) expect(op.sensitive, op.name).toBeFalsy();
+      if (op.destructive && op.openWorld) expect(op.sensitive, op.name).toBe(true);
+    }
+  });
+
+  it("gives every tool one of the three levels", () => {
+    const level = (name: string) => accessLevel(operations.find((o) => o.name === name)!);
+    expect(level("list_posts")).toBe("read");
+    expect(level("validate_post")).toBe("read");
+    expect(level("delete_post")).toBe("write");
+    expect(level("import_media")).toBe("write");
+    expect(level("create_post")).toBe("sensitive write");
+    expect(level("dm_commenter")).toBe("sensitive write");
+    for (const op of operations) expect(["read", "write", "sensitive write"], op.name).toContain(accessLevel(op));
   });
 
   it("covers the Post Bridge core tools", () => {
@@ -560,5 +592,48 @@ describe("input size limits", () => {
     const reply = (await handleMcp(deps(), caller(), { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "start_media_upload", arguments: { file_name: `${"a-".repeat(250_000)}a`, size_bytes: 1 } } })) as { result: { isError: boolean; content: Array<{ text: string }> } };
     expect(reply.result.isError).toBe(true);
     expect(reply.result.content[0].text).toMatch(/file_name can be at most 200 characters/);
+  });
+});
+
+// An app the person connected as read only (OAuth scope posts.read).
+describe("read-only connections", () => {
+  const readOnly = (): AgentCaller => ({ ...caller(), kind: "grant", displayName: "Muse", readOnly: true });
+  const everything = deps(noSql, ["instagram"]);
+
+  it("is offered the read tools and nothing else", async () => {
+    const { result } = (await handleMcp(everything, readOnly(), { jsonrpc: "2.0", id: 1, method: "tools/list" })) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(result.tools.length).toBeGreaterThan(10);
+    for (const tool of result.tools) expect(tool.annotations.readOnlyHint, tool.name).toBe(true);
+    const full = (await handleMcp(everything, caller(), { jsonrpc: "2.0", id: 1, method: "tools/list" })) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(result.tools.map((t: { name: string }) => t.name)).toEqual(full.result.tools.filter((t: { annotations: { readOnlyHint: boolean } }) => t.annotations.readOnlyHint).map((t: { name: string }) => t.name));
+  });
+
+  it("refuses every tool that changes something, before anything runs", async () => {
+    const all = { ...everything, inbox: { all: true } as never };
+    const writes = availableOperations(all).filter((o) => !o.readOnly);
+    expect(writes.length).toBeGreaterThan(20);
+    for (const op of writes) {
+      // noSql throws if the tool gets as far as the database.
+      const reply = (await handleMcp(all, readOnly(), { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: op.name, arguments: {} } })) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      expect(reply.result.isError, op.name).toBe(true);
+      expect(reply.result.content[0].text, op.name).toBe(READ_ONLY_REFUSAL);
+    }
+  });
+
+  it("refuses writes over the REST API too, with 403", async () => {
+    const rest = await handleRest(deps(), readOnly(), new Request("https://fn/v1/posts", { method: "POST", body: JSON.stringify({ caption: "hi" }) }), "/v1/posts");
+    expect(rest.status).toBe(403);
+    expect(JSON.stringify(rest.body)).toContain("read only");
+  });
+
+  it("still runs read tools", async () => {
+    const reply = (await handleMcp(deps(), readOnly(), { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "request_connect_link", arguments: { platform: "bluesky" } } })) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(reply.result.isError).toBe(false);
+    expect(reply.result.structuredContent.url).toContain("/beta/accounts?connect=bluesky");
+  });
+
+  it("is refused by the workspace write check as well", async () => {
+    await expect(membership(noSql, readOnly(), readOnly().workspaceId, true)).rejects.toThrow(/read only/);
+    await expect(membership(noSql, readOnly(), readOnly().workspaceId, false)).resolves.toMatchObject({ role: "grant" });
   });
 });
