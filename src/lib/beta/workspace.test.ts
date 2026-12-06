@@ -69,6 +69,15 @@ describe("every page's start: the person and their workspace", () => {
     expect(calls.map((call) => call.body.action)).toEqual(["my_workspaces", "provision_workspace", "my_workspaces"]);
   });
 
+  it("leaves someone without a workspace, rather than failing the page, when creating one doesn't work", async () => {
+    vi.stubEnv("PAGE_READS", "api");
+    answers = { my_workspaces: { workspaces: [] } };
+    const { workspace, workspaces } = await loadViewer("/beta");
+    expect(workspace).toBeNull();
+    expect(workspaces).toEqual([]);
+    expect(calls.map((call) => call.body.action)).toEqual(["my_workspaces", "provision_workspace"]);
+  });
+
   it("sends a signed-out visitor to sign in, to come back to the page", async () => {
     state.user = null;
     await expect(loadViewer("/beta/calendar")).rejects.toThrow("REDIRECT /beta/login?next=%2Fbeta%2Fcalendar");

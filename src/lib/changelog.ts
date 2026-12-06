@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-06T19:00:00-05:00",
+    kind: "Fixed",
+    title: "Connecting an AI agent before you've opened Post Social",
+    body: "If Claude, ChatGPT or another AI agent sent you to Post Social to sign in and you had never opened the app, the screen said there was nothing to connect and left you with no next step. Your workspace is now created right there, so you see the Allow screen on the first try and go straight back to your agent.",
+  },
+  {
     at: "2026-12-06T12:00:00-05:00",
     kind: "Improved",
     title: "Clearer steps for connecting Grok",
