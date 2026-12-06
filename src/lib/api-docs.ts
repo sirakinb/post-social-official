@@ -15,7 +15,9 @@ export function documentedOperations() {
   // Stats operations are listed when either source is on: platforms' own APIs or public pages.
   const list = (value: string | undefined) => (value ?? "").split(",").map((p) => p.trim()).filter(Boolean);
   const analyticsPlatforms = [...new Set([...list(process.env.ANALYTICS_PLATFORMS), ...list(process.env.ANALYTICS_PUBLIC_PLATFORMS)])] as Platform[];
-  return availableOperations({ analyticsPlatforms }).map((op) => ({
+  // The Inbox tools (comments, DMs, contacts, automations) are always listed: the Inbox has been
+  // open to everyone since November 21, 2026, and the website has no switch of its own for it.
+  return availableOperations({ analyticsPlatforms, inbox: { all: true, workspaces: [] } }).map((op) => ({
     name: op.name,
     title: op.title,
     description: op.description,
@@ -54,6 +56,11 @@ export function llmsText() {
     "3. validate_post, then create_post with scheduled_at (ISO 8601; one call per post for a series), or publish: \"now\" to send right away. Without either, create_post only saves a draft and posts nothing.",
     "4. TikTok posts go direct by default (set privacy_level to the audience the person asked for), or to the creator's TikTok inbox: per post with delivery_mode, or per account with set_tiktok_delivery.",
     "5. A post is live only when list_post_results shows published with a live_url.",
+    "",
+    "## Comments, DMs and automations",
+    "- Comments and DMs come from the person's connected Instagram accounts and Facebook Pages: list_comments, list_conversations, list_contacts.",
+    "- Replies go to real people, so send only what the person asked for: reply_to_comment, dm_commenter (one DM per comment, within 7 days of it: check can_dm) and send_message (only within 24 hours of the person's last message: check can_reply).",
+    `- create_automation sets up comment-to-DM: when someone comments a keyword, Post Social DMs them. Only when the person asked for it. What automated DMs cost: ${SITE}/docs/billing`,
     "",
     "## Video covers",
     `- ${VIDEO_COVERS_HELP}`,
