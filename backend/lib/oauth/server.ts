@@ -198,6 +198,9 @@ export const METADATA_HOSTS = [
   "github.com", "githubcopilot.com", "vscode.dev",
   "perplexity.ai", "windsurf.com", "codeium.com",
   "nousresearch.com", "openclaw.ai",
+  // Google Antigravity's own domain (the app, CLI and IDE). Not google.com: people can
+  // publish files of their own on parts of it.
+  "antigravity.google",
 ];
 
 // A plain https address with a path, on one of those domains (or a subdomain of one).

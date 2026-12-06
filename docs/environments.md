@@ -585,6 +585,12 @@ wrong or expired.
   there and raise `version` in its `.claude-plugin/plugin.json`.
 - `integrations/openai/` is the package for the ChatGPT and Codex plugin directory
   (`npm run plugin:openai` builds the ZIP).
+- `integrations/antigravity/` is the plugin for Google's Antigravity Marketplace (a
+  manifest, the server address, the `post-social` skill, a README and the logo). It is sent
+  as that folder through the partner form linked from antigravity.google/docs/build-plugins.
+  `agy plugin validate --strict integrations/antigravity` checks it where the Antigravity
+  CLI is installed; `src/lib/antigravity-plugin.test.ts` checks the same rules without it.
+  The skill is a copy of the Claude plugin's: change both together, and raise `version`.
 - `server.json` at the repo root is our listing on the official MCP Registry
   (https://registry.modelcontextprotocol.io), which other directories copy from. Its name,
   `xyz.postsocial/post-social`, is ours because of a TXT record on `postsocial.xyz`
