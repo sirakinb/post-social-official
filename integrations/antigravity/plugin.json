@@ -1,0 +1,34 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "post-social",
+  "displayName": "Post Social",
+  "version": "1.0.0",
+  "description": "Schedule, publish and track posts on Instagram, Facebook Pages, Threads, YouTube Shorts, TikTok, LinkedIn, Bluesky and X from your Post Social account.",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "Draft a post about what I shipped today and schedule it for 9am tomorrow",
+    "What do I have scheduled this week?",
+    "How did my posts do over the last 30 days?"
+  ],
+  "author": {
+    "name": "Post Social",
+    "email": "support@postsocial.xyz",
+    "url": "https://www.postsocial.xyz"
+  },
+  "homepage": "https://www.postsocial.xyz/docs/connect",
+  "license": "MIT",
+  "keywords": [
+    "social media",
+    "scheduling",
+    "posts",
+    "instagram",
+    "facebook",
+    "threads",
+    "youtube",
+    "tiktok",
+    "linkedin",
+    "bluesky",
+    "x",
+    "analytics"
+  ]
+}

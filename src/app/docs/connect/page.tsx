@@ -4,7 +4,7 @@ import { MCP_URL } from "@/lib/api-docs";
 
 export const metadata = {
   title: "Docs: connect your AI · Post Social",
-  description: "Connect Claude, ChatGPT, Claude Code, Codex, Cursor, Grok, Muse, Hermes, OpenClaw or your own code to Post Social to publish and schedule social posts.",
+  description: "Connect Claude, ChatGPT, Claude Code, Codex, Cursor, Antigravity, Grok, Muse, Hermes, OpenClaw or your own code to Post Social to publish and schedule social posts.",
 };
 
 // The steps follow the setup tabs on Connect your AI in the app (src/app/beta/(app)/api/api-view.tsx).
@@ -37,6 +37,10 @@ export default function ConnectPage() {
         <Card id="cursor" title="Cursor">
           <p>Add this to <code className="font-mono text-ink">~/.cursor/mcp.json</code> (or <code className="font-mono text-ink">.cursor/mcp.json</code> in a project), then press Connect next to Post Social in Cursor&apos;s MCP settings:</p>
           <Code>{JSON.stringify({ mcpServers: { "post-social": { url: MCP_URL } } }, null, 2)}</Code>
+        </Card>
+        <Card id="antigravity" title="Google Antigravity">
+          <p>Run this in a terminal. Then, in the Antigravity app, open Customizations → Installed and press Authenticate next to Post Social under MCP Servers (in the Antigravity CLI, run <code className="font-mono text-ink">/mcp</code>, choose Post Social, then Authenticate). Sign in to Post Social, press Allow, and paste the code your browser shows back into Antigravity:</p>
+          <Code>{`agy mcp add post-social ${MCP_URL}`}</Code>
         </Card>
         <Card id="grok" title="Grok">
           <p>On grok.com, open grok.com/connectors → New Connector → Custom, paste the address above, then sign in. For the Grok CLI, run this and press <code className="font-mono text-ink">i</code> in <code className="font-mono text-ink">/mcps</code> to sign in:</p>
