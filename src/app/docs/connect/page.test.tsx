@@ -7,7 +7,7 @@ const card = (title: string) => screen.getByRole("heading", { level: 2, name: ti
 describe("ConnectPage", () => {
   it("has a card for each AI app, all using the one address", () => {
     render(<ConnectPage />);
-    for (const title of ["Claude (claude.ai and the desktop app)", "ChatGPT", "Claude Code", "Codex", "Cursor", "Grok", "Meta Muse", "Hermes", "OpenClaw", "Other MCP apps"]) {
+    for (const title of ["Claude (claude.ai and the desktop app)", "ChatGPT", "Claude Code", "Codex", "Cursor", "Google Antigravity", "Grok", "Meta Muse", "Hermes", "OpenClaw", "Other MCP apps"]) {
       expect(card(title)).toBeInTheDocument();
     }
     expect(screen.getAllByText("https://www.postsocial.xyz/mcp").length).toBeGreaterThan(0);

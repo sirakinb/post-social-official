@@ -74,6 +74,10 @@ describe("plugin repo (Grok Build and Cursor)", () => {
     }
   });
 
+  it("carries the same skill as the Antigravity plugin, so the two never drift apart", () => {
+    expect(read("skills/post-social/SKILL.md")).toBe(readFileSync(path.join(root, "integrations/antigravity/skills/post-social/SKILL.md"), "utf8"));
+  });
+
   it("has a README with install steps for each app, using the one address", () => {
     const readme = read("README.md");
     for (const heading of ["## Install", "### Grok Build (terminal)", "### Cursor and Grok Build's Agents Window", "### Grok on grok.com", "## Privacy", "## Help", "## License"]) expect(readme).toContain(heading);
