@@ -214,10 +214,6 @@ Aki creates these and types the logins into the portal. Meta's rule: no SMS or e
 | No social scheduler listed | Still what the third-party list says as of Nov 2. Meta publishes no public list, so I could not confirm it. |
 | Not in the sheet | Offer a read-only connection. Access can be removed after 28 days without use. Changing what the connector does needs a new review. Meta may audit once a year. Either side can end it with 30 days' notice. |
 
-## Risks to decide on
+## Open decisions
 
-1. **Comment-to-DM automations and DMs.** The policies ban "bulk-messaging campaigns or unsolicited outreach". Ours message only people who commented on the person's own post, once each, through Meta's own messaging API. I recommend submitting all 53 tools with the DM and automation tools marked sensitive, and letting Meta approve tool by tool. The safer but smaller option is to hide the 17 Inbox tools from Muse, which needs a code change.
-2. **Contacts.** The policies ban "collecting or exporting information about people's friends, followers or connections on Meta". `list_contacts` returns people who commented or messaged, not followers, but a reviewer may read it that way.
-3. **Posts written by Muse.** The policies ban "misrepresenting AI outputs as human-generated". We pass the person's text as given, and TikTok posts carry an `ai_generated` setting. Other platforms have no such label through us.
-4. **Meta's own connectors.** Facebook, Instagram and Threads are built into Muse. Our case is the other five platforms, scheduling, and one place for all eight.
-5. **Use it or lose it.** Unused access can be removed after 28 days.
+The points Aki still has to decide before submitting are on the Linear issue PEN-55.
