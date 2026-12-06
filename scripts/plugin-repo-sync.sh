@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Copies the plugin files in integrations/plugin-repo (plus the logo) into a checkout of the
 # public repo sirakinb/post-social-plugin, which marketplaces that read a Git repo point at
-# (Grok Build and Cursor today). It never commits or pushes: review the diff there, then push.
+# (Grok Build, Cursor and the Gemini CLI gallery today). It never commits or pushes: review
+# the diff there, then push.
 #   npm run plugin:repo -- /path/to/post-social-plugin
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,10 +20,10 @@ if [ -d "$target/.claude-plugin" ] || git -C "$target" remote -v | grep -q "post
 fi
 
 # Everything the script owns is replaced, so a file removed here is removed there too.
-rm -rf "$target/.cursor-plugin" "$target/skills" "$target/assets" "$target/mcp.json" "$target/README.md" "$target/LICENSE"
+rm -rf "$target/.cursor-plugin" "$target/skills" "$target/assets" "$target/mcp.json" "$target/gemini-extension.json" "$target/README.md" "$target/LICENSE"
 cp -R "$src/.cursor-plugin" "$target/.cursor-plugin"
 cp -R "$src/skills" "$target/skills"
-cp "$src/mcp.json" "$src/README.md" "$src/LICENSE" "$target/"
+cp "$src/mcp.json" "$src/gemini-extension.json" "$src/README.md" "$src/LICENSE" "$target/"
 mkdir -p "$target/assets"
 cp "$root/public/post-social-icon.svg" "$target/assets/logo.svg"
 

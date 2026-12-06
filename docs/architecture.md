@@ -36,7 +36,7 @@ connecting accounts stay with a person). Environments and promotion: `environmen
 | Worker | `worker/` | Node container. Job loops (3 slots) plus timed sweeps; see below. |
 | CLI | `cli/` | `postsocial` (npm, not published yet): sign in, post, upload, everything the API offers. |
 | Claude plugin | Its own public repo, [`sirakinb/post-social-claude-plugin`](https://github.com/sirakinb/post-social-claude-plugin) | MCP connection plus a skill. Submitted to Claude's plugin directory on 2026-12-01. |
-| Plugin for other marketplaces | `integrations/plugin-repo/`, copied into the public repo `sirakinb/post-social-plugin` by `npm run plugin:repo` | The same MCP connection and skill for marketplaces that read a Git repo (Grok Build and Cursor today). Repo created and the marketplace application submitted on 2026-12-06; in Cursor's review. |
+| Plugin for other marketplaces | `integrations/plugin-repo/`, copied into the public repo `sirakinb/post-social-plugin` by `npm run plugin:repo` | The same MCP connection and skill for marketplaces that read a Git repo (Grok Build, Cursor and the Gemini CLI extension gallery today). Repo created and the marketplace application submitted on 2026-12-06; in Cursor's review. |
 | Database | `migrations/` | SQL migrations, applied to dev then promoted. |
 
 ## Accounts and access

@@ -1,9 +1,9 @@
 # Post Social plugin
 
 Schedule, publish and track social media posts from your AI agent. This plugin connects
-Grok Build and Cursor to [Post Social](https://www.postsocial.xyz) and teaches the agent
-how to post the way you ask: on Instagram, Facebook Pages, Threads, YouTube Shorts, TikTok,
-LinkedIn, Bluesky and X.
+Grok Build, Cursor and Gemini CLI to [Post Social](https://www.postsocial.xyz) and teaches
+the agent how to post the way you ask: on Instagram, Facebook Pages, Threads, YouTube
+Shorts, TikTok, LinkedIn, Bluesky and X.
 
 Using Claude? The Claude plugin has its own home:
 [sirakinb/post-social-claude-plugin](https://github.com/sirakinb/post-social-claude-plugin).
@@ -43,6 +43,14 @@ settings:
 ```json
 { "mcpServers": { "post-social": { "url": "https://www.postsocial.xyz/mcp" } } }
 ```
+
+### Gemini CLI
+
+```
+gemini extensions install https://github.com/sirakinb/post-social-plugin
+```
+
+Then start Gemini CLI and run `/mcp auth post-social` to sign in.
 
 ### Grok on grok.com
 

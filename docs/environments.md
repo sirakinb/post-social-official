@@ -594,14 +594,20 @@ wrong or expired.
 - `integrations/plugin-repo/` is the source of a second public repo,
   `sirakinb/post-social-plugin`, for every marketplace that reads a Git repo other than
   Claude's: today Grok Build and Cursor (one manifest, `.cursor-plugin/plugin.json`, plus
-  `mcp.json` and the `post-social` skill). The public repo is only ever written by
-  `npm run plugin:repo -- /path/to/post-social-plugin`, which copies the folder and the logo
-  in and stops; review the diff there, commit and push. It refuses to write into the Claude
+  `mcp.json` and the `post-social` skill) and the Gemini CLI extension gallery
+  (`gemini-extension.json`, which names the server itself and loads the same skill). The
+  public repo is only ever written by `npm run plugin:repo -- /path/to/post-social-plugin`,
+  which copies the folder and the logo in and stops; review the diff there, commit and push. It refuses to write into the Claude
   plugin's repo. `src/lib/plugin-repo.test.ts` holds the folder to the marketplace's
   checklist and to the tool names in `operations.ts`. Submit at
   cursor.com/marketplace/publish (reviewed by hand). Once listed, a change to the plugin
   is not a new application: push it, then ask Cursor to re-index the repo
-  (marketplace-publishing@cursor.com; their Publisher Terms, section 2.1).
+  (marketplace-publishing@cursor.com; their Publisher Terms, section 2.1). The Gemini CLI
+  gallery (geminicli.com/extensions) takes no application: its crawler lists any public repo
+  with `gemini-extension.json` at the root and the GitHub topic `gemini-cli-extension`, and
+  re-reads it daily, so a push is all an update needs. Keep its `version` level with the
+  other manifest (a test holds them). `gemini extensions validate <checkout>` checks it
+  where a current Gemini CLI is installed.
 - `server.json` at the repo root is our listing on the official MCP Registry
   (https://registry.modelcontextprotocol.io), which other directories copy from. Its name,
   `xyz.postsocial/post-social`, is ours because of a TXT record on `postsocial.xyz`
