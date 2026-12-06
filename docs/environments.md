@@ -599,7 +599,9 @@ wrong or expired.
   in and stops; review the diff there, commit and push. It refuses to write into the Claude
   plugin's repo. `src/lib/plugin-repo.test.ts` holds the folder to the marketplace's
   checklist and to the tool names in `operations.ts`. Submit at
-  cursor.com/marketplace/publish (reviewed by hand; updates are reviewed too).
+  cursor.com/marketplace/publish (reviewed by hand). Once listed, a change to the plugin
+  is not a new application: push it, then ask Cursor to re-index the repo
+  (marketplace-publishing@cursor.com; their Publisher Terms, section 2.1).
 
 ### Adding a listing in another directory
 
