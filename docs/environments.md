@@ -591,6 +591,30 @@ wrong or expired.
   `agy plugin validate --strict integrations/antigravity` checks it where the Antigravity
   CLI is installed; `src/lib/antigravity-plugin.test.ts` checks the same rules without it.
   The skill is a copy of the Claude plugin's: change both together, and raise `version`.
+- `integrations/plugin-repo/` is the source of a second public repo,
+  `sirakinb/post-social-plugin`, for every marketplace that reads a Git repo other than
+  Claude's: today Grok Build and Cursor (one manifest, `.cursor-plugin/plugin.json`, plus
+  `mcp.json` and the `post-social` skill). The public repo is only ever written by
+  `npm run plugin:repo -- /path/to/post-social-plugin`, which copies the folder and the logo
+  in and stops; review the diff there, commit and push. It refuses to write into the Claude
+  plugin's repo. `src/lib/plugin-repo.test.ts` holds the folder to the marketplace's
+  checklist and to the tool names in `operations.ts`. Submit at
+  cursor.com/marketplace/publish (reviewed by hand; updates are reviewed too).
+
+### Adding a listing in another directory
+
+1. Read the directory's live submission page first; these programs change often.
+2. If it reads a Git repo, add its manifest file to `integrations/plugin-repo/` next to the
+   others (most formats sit side by side at a repo root), add its checks to
+   `src/lib/plugin-repo.test.ts`, and make sure `scripts/plugin-repo-sync.sh` copies it. If
+   it takes an upload, give it its own folder under `integrations/` with a build script and
+   a test, like `integrations/openai/`.
+3. Keep one skill. When agent tools change, update
+   `integrations/plugin-repo/skills/post-social/SKILL.md` (the test fails on a tool name that
+   no longer exists), run `npm run plugin:repo`, and copy the same skill into the Claude
+   plugin's repo by hand.
+4. Raise `version` in the manifest for any change people will receive.
+5. Nothing is submitted, published or pushed without Aki's go.
 - `server.json` at the repo root is our listing on the official MCP Registry
   (https://registry.modelcontextprotocol.io), which other directories copy from. Its name,
   `xyz.postsocial/post-social`, is ours because of a TXT record on `postsocial.xyz`
