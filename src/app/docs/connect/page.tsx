@@ -43,7 +43,7 @@ export default function ConnectPage() {
           <Code>{`agy mcp add post-social ${MCP_URL}`}</Code>
         </Card>
         <Card id="grok" title="Grok">
-          <p>On grok.com, open grok.com/connectors → New Connector → Custom and paste the address above. Grok opens Post Social; sign in and press Allow. Grok then lists Post Social&apos;s tools and uses them when you ask.</p>
+          <p>On grok.com, open Settings → Connect Apps → Add a custom connector (Grok&apos;s own guide calls it New Connector → Custom). Give it a name such as post-social, paste the address above and press Add MCP. Grok opens Post Social in a pop-up window; sign in and press Allow. Grok then lists Post Social&apos;s tools and uses them when you ask.</p>
           <p>On a Grok Business or Enterprise team, an admin adds it once first: console.x.ai → Grok Business → Connectors → Add Connector → Other, with the same address. After that each person connects it at grok.com/connectors.</p>
           <p>For Grok Build in the terminal, run this and press <code className="font-mono text-ink">i</code> in <code className="font-mono text-ink">/mcps</code> to sign in. Grok Build&apos;s Agents Window reads the same file as Cursor, so the <a href="#cursor" className="text-accent hover:underline">Cursor steps</a> work there too:</p>
           <Code>{`grok mcp add --transport http post-social ${MCP_URL}`}</Code>

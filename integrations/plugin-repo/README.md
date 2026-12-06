@@ -46,8 +46,9 @@ settings:
 
 ### Grok on grok.com
 
-Open grok.com/connectors → New Connector → Custom and paste
-`https://www.postsocial.xyz/mcp`.
+Open Settings → Connect Apps → Add a custom connector (Grok's own guide calls it New
+Connector → Custom). Give it a name such as post-social, paste
+`https://www.postsocial.xyz/mcp` and press Add MCP.
 
 The first time your agent uses Post Social, a sign-in page opens. Sign in to Post Social
 and press Allow. You can disconnect it at any time in Post Social. Steps for other apps are
