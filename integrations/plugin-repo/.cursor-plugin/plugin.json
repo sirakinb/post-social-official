@@ -1,0 +1,28 @@
+{
+  "name": "post-social",
+  "displayName": "Post Social",
+  "version": "1.0.0",
+  "description": "Schedule, publish and track posts on your connected social accounts with Post Social: Instagram, Facebook Pages, Threads, YouTube Shorts, TikTok, LinkedIn, Bluesky and X.",
+  "author": {
+    "name": "Post Social",
+    "email": "support@postsocial.xyz"
+  },
+  "homepage": "https://www.postsocial.xyz",
+  "repository": "https://github.com/sirakinb/post-social-plugin",
+  "license": "MIT",
+  "keywords": [
+    "social media",
+    "scheduling",
+    "posts",
+    "instagram",
+    "facebook",
+    "threads",
+    "youtube",
+    "tiktok",
+    "linkedin",
+    "bluesky",
+    "x",
+    "analytics"
+  ],
+  "logo": "assets/logo.svg"
+}
