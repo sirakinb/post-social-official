@@ -26,7 +26,8 @@
     "beta:invite": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/beta-invite.ts",
     "functions:deploy": "scripts/deploy-function.sh",
     "worker:deploy": "scripts/deploy-worker.sh",
-    "plugin:openai": "bash scripts/openai-plugin-zip.sh"
+    "plugin:openai": "bash scripts/openai-plugin-zip.sh",
+    "plugin:repo": "bash scripts/plugin-repo-sync.sh"
   },
   "dependencies": {
     "@datafast/ai-crawl": "^1.0.9",

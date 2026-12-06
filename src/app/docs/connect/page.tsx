@@ -4,7 +4,7 @@ import { MCP_URL } from "@/lib/api-docs";
 
 export const metadata = {
   title: "Docs: connect your AI · Post Social",
-  description: "Connect Claude, ChatGPT, Claude Code, Codex, Cursor, Antigravity, Grok, Muse, Hermes, OpenClaw or your own code to Post Social to publish and schedule social posts.",
+  description: "Connect Claude, ChatGPT, Claude Code, Codex, Cursor, Antigravity, Gemini CLI, Grok, Muse, Hermes, OpenClaw or your own code to Post Social to publish and schedule social posts.",
 };
 
 // The steps follow the setup tabs on Connect your AI in the app (src/app/beta/(app)/api/api-view.tsx).
@@ -42,8 +42,16 @@ export default function ConnectPage() {
           <p>Run this in a terminal. Then, in the Antigravity app, open Customizations → Installed and press Authenticate next to Post Social under MCP Servers (in the Antigravity CLI, run <code className="font-mono text-ink">/mcp</code>, choose Post Social, then Authenticate). Sign in to Post Social, press Allow, and paste the code your browser shows back into Antigravity:</p>
           <Code>{`agy mcp add post-social ${MCP_URL}`}</Code>
         </Card>
+        <Card id="gemini-cli" title="Gemini CLI">
+          <p>Run this in a terminal. Then start Gemini CLI and run <code className="font-mono text-ink">/mcp auth post-social</code>. Your browser opens Post Social; sign in and press Allow:</p>
+          <Code>{`gemini mcp add --transport http post-social ${MCP_URL}`}</Code>
+          <p>Or install the Post Social extension, which adds the same server and a skill that shows Gemini how to post safely. Sign in the same way:</p>
+          <Code>{"gemini extensions install https://github.com/sirakinb/post-social-plugin"}</Code>
+        </Card>
         <Card id="grok" title="Grok">
-          <p>On grok.com, open grok.com/connectors → New Connector → Custom, paste the address above, then sign in. For the Grok CLI, run this and press <code className="font-mono text-ink">i</code> in <code className="font-mono text-ink">/mcps</code> to sign in:</p>
+          <p>On grok.com, open Settings → Connect Apps → Add a custom connector (Grok&apos;s own guide calls it New Connector → Custom). Give it a name such as post-social, paste the address above and press Add MCP. Grok opens Post Social in a pop-up window; sign in and press Allow. Grok then lists Post Social&apos;s tools and uses them when you ask.</p>
+          <p>On a Grok Business or Enterprise team, an admin adds it once first: console.x.ai → Grok Business → Connectors → Add Connector → Other, with the same address. After that each person connects it at grok.com/connectors.</p>
+          <p>For Grok Build in the terminal, run this and press <code className="font-mono text-ink">i</code> in <code className="font-mono text-ink">/mcps</code> to sign in. Grok Build&apos;s Agents Window reads the same file as Cursor, so the <a href="#cursor" className="text-accent hover:underline">Cursor steps</a> work there too:</p>
           <Code>{`grok mcp add --transport http post-social ${MCP_URL}`}</Code>
         </Card>
         <Card id="muse" title="Meta Muse">
