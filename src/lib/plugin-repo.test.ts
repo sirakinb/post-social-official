@@ -29,6 +29,8 @@ describe("plugin repo (Grok Build and Cursor)", () => {
     // Lowercase kebab-case, starting and ending with a letter or number.
     expect(manifest.name).toMatch(/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/);
     expect(manifest.name).toBe("post-social");
+    // Cursor's plugin template (github.com/cursor/plugin-template) sets the name people see here.
+    expect(manifest.displayName).toBe("Post Social");
     expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(manifest.description.length).toBeGreaterThan(40);
     expect(manifest.author.name).toBe("Post Social");
