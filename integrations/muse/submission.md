@@ -6,9 +6,11 @@ Sources read on 2026-12-06: the connector guidelines (platform.muse.ai/docs), th
 
 ## Where it stands (2026-12-06)
 
-Steps 1 and 2 are saved in the portal under the Pentridge Media work login, and the form is on step 3 (Review). Nothing is submitted. What is left on the form is Aki's: tick the three boxes and press "Submit for review".
+Submitted. Aki pressed "Submit for review" on 2026-12-06 under the Pentridge Media work login, and the portal answered "Thank you for your submission! We'll review Post Social and get in touch." Meta gives no timeline. The status page is linked on the Linear issue PEN-55.
 
-The form does not ask for reviewer test accounts, business verification or the data questions. Meta's guidelines still ask for them, so expect Meta to request them after the submission. The answers further down are kept ready for that.
+The form did not ask for reviewer test accounts, business verification or the data questions. Meta's guidelines still ask for them, so expect Meta to request them during review. The answers further down are kept ready for that.
+
+While the connector is in review or listed, changing what it does needs a new review.
 
 ## Step 1: Overview (fields seen on the live form)
 
