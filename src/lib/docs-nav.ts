@@ -26,7 +26,7 @@ export const DOCS_NAV: DocsGroup[] = [
   {
     title: "Connect your AI",
     pages: [
-      { title: "Connect an AI", href: "/docs/connect", description: "Set up Claude, ChatGPT, Claude Code, Codex, Cursor, Antigravity, Grok, Muse, Hermes, OpenClaw or another MCP app.", keywords: "mcp claude chatgpt claude code codex cursor antigravity google grok muse meta hermes openclaw connector oauth key" },
+      { title: "Connect an AI", href: "/docs/connect", description: "Set up Claude, ChatGPT, Claude Code, Codex, Cursor, Antigravity, Gemini CLI, Grok, Muse, Hermes, OpenClaw or another MCP app.", keywords: "mcp claude chatgpt claude code codex cursor antigravity google gemini cli grok muse meta hermes openclaw connector oauth key" },
       { title: "Permissions and safety", href: "/docs/safety", description: "What an AI can do on its own and how to stay in control.", keywords: "approval approvals disconnect permissions" },
     ],
   },

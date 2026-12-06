@@ -591,6 +591,23 @@ wrong or expired.
   `agy plugin validate --strict integrations/antigravity` checks it where the Antigravity
   CLI is installed; `src/lib/antigravity-plugin.test.ts` checks the same rules without it.
   The skill is a copy of the Claude plugin's: change both together, and raise `version`.
+- `integrations/plugin-repo/` is the source of a second public repo,
+  `sirakinb/post-social-plugin`, for every marketplace that reads a Git repo other than
+  Claude's: today Grok Build and Cursor (one manifest, `.cursor-plugin/plugin.json`, plus
+  `mcp.json` and the `post-social` skill) and the Gemini CLI extension gallery
+  (`gemini-extension.json`, which names the server itself and loads the same skill). The
+  public repo is only ever written by `npm run plugin:repo -- /path/to/post-social-plugin`,
+  which copies the folder and the logo in and stops; review the diff there, commit and push. It refuses to write into the Claude
+  plugin's repo. `src/lib/plugin-repo.test.ts` holds the folder to the marketplace's
+  checklist and to the tool names in `operations.ts`. Submit at
+  cursor.com/marketplace/publish (reviewed by hand). Once listed, a change to the plugin
+  is not a new application: push it, then ask Cursor to re-index the repo
+  (marketplace-publishing@cursor.com; their Publisher Terms, section 2.1). The Gemini CLI
+  gallery (geminicli.com/extensions) takes no application: its crawler lists any public repo
+  with `gemini-extension.json` at the root and the GitHub topic `gemini-cli-extension`, and
+  re-reads it daily, so a push is all an update needs. Keep its `version` level with the
+  other manifest (a test holds them). `gemini extensions validate <checkout>` checks it
+  where a current Gemini CLI is installed.
 - `server.json` at the repo root is our listing on the official MCP Registry
   (https://registry.modelcontextprotocol.io), which other directories copy from. Its name,
   `xyz.postsocial/post-social`, is ours because of a TXT record on `postsocial.xyz`
@@ -604,6 +621,22 @@ wrong or expired.
   then `mcp-publisher publish`. The tool is `brew install mcp-publisher`.
 - `/docs` (setup for Claude, ChatGPT, Claude Code, Cursor, the CLI and REST) and
   `/llms.txt` are generated from the operations list, like the API itself.
+
+### Adding a listing in another directory
+
+1. Read the directory's live submission page first; these programs change often.
+2. If it reads a Git repo, add its manifest file to `integrations/plugin-repo/` next to the
+   others (most formats sit side by side at a repo root), add its checks to
+   `src/lib/plugin-repo.test.ts`, and make sure `scripts/plugin-repo-sync.sh` copies it. If
+   it takes an upload, give it its own folder under `integrations/` with a build script and
+   a test, like `integrations/openai/`.
+3. Keep one skill. When agent tools change, update
+   `integrations/plugin-repo/skills/post-social/SKILL.md` (the test fails on a tool name that
+   no longer exists; another holds the copy in `integrations/antigravity/` to the same
+   text), run `npm run plugin:repo`, and copy the same skill into the Claude plugin's repo
+   by hand.
+4. Raise `version` in the manifest for any change people will receive.
+5. Nothing is submitted, published or pushed without Aki's go.
 
 
 ## Known limits (security review, 2026-10-05)
