@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-06T09:00:00-05:00",
+    kind: "New",
+    title: "Connect an AI agent as read only",
+    body: "When Claude, ChatGPT or another AI agent sends you to Post Social to sign in, you can now choose Read only instead of Read and post. A read-only agent can see your accounts, posts, media, stats, comments and DMs, and cannot change anything. The sign-in screen also lists more exactly what an agent can and cannot do. In the docs, every tool is now marked read, write or sensitive write, so you can see which ones send something other people will see.",
+  },
+  {
     at: "2026-12-05T17:45:00-05:00",
     kind: "New",
     title: "The Post Social blog",

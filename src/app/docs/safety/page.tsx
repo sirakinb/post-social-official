@@ -16,9 +16,19 @@ export default function SafetyPage() {
       <Section id="what-an-ai-cannot-do" title="What an AI cannot do">
         <ul className="list-disc space-y-1 pl-5">
           <li>It cannot connect a social account. Only you can, by signing in on the platform&apos;s own page. An AI can send you the link.</li>
+          <li>It cannot create API keys, add a card or invite people.</li>
           <li>It does not publish a post unless it is told when: right now, or at a given time. Otherwise the post is saved as a draft.</li>
           <li>A test key cannot publish or schedule at all.</li>
         </ul>
+      </Section>
+
+      <Section id="read-only" title="Connecting an AI as read only">
+        <p>When an AI app sends you to Post Social to sign in, the screen has an Access choice:</p>
+        <ul className="list-disc space-y-1 pl-5">
+          <li><span className="text-ink">Read and post.</span> The app can look things up, write drafts, and publish or schedule when you ask it to.</li>
+          <li><span className="text-ink">Read only.</span> The app can see your accounts, posts, media, stats, comments and DMs, and cannot change anything: no posts, no replies, no settings. It is only offered the tools marked read on the <Link href="/docs/tools" className="text-accent hover:underline">tools page</Link>, and Post Social refuses anything else.</li>
+        </ul>
+        <p>To change an app from one to the other, connect it again from the app and pick the other choice. Apps can also ask for read only themselves with the scope <code className="font-mono text-ink">posts.read</code>.</p>
       </Section>
 
       <Section id="disconnect" title="Disconnecting">
