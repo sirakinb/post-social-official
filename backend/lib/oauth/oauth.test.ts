@@ -208,6 +208,45 @@ describe("apps whose id is a web address", () => {
     expect(saved).toHaveLength(1);
   });
 
+  // Grok's file as served at grok.com/oauth/mcp-client.json on 2026-12-05. It lists four
+  // return addresses: grok.com, the team console, and two localhost ones for Grok Build.
+  const liveGrokDoc = {
+    client_id: GROK,
+    client_name: "Grok",
+    client_uri: "https://grok.com",
+    logo_uri: "https://grok.com/icon-512x512.png",
+    redirect_uris: [
+      "https://grok.com/connectors-oauth-exchange-code/",
+      "https://console.x.ai/connectors-oauth-exchange-code/",
+      "http://localhost:8787/callback",
+      "http://127.0.0.1:8787/callback",
+    ],
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    token_endpoint_auth_method: "none",
+  };
+
+  it("accepts Grok's file as Grok serves it today, with its localhost return addresses", async () => {
+    expect(await readClientMetadata(GROK, serve(liveGrokDoc))).toEqual({
+      name: "Grok",
+      redirectUris: liveGrokDoc.redirect_uris,
+      clientUri: "https://grok.com",
+    });
+  });
+
+  it("lets Grok sign in from grok.com, the team console and Grok Build, and nowhere else", async () => {
+    const sql = (async (query: string, params: unknown[]) => {
+      if (query.startsWith("SELECT")) return [];
+      return [{ id: "c1", client_id: params[0], client_name: params[1], redirect_uris: params[2], client_uri: params[3] }];
+    }) as Sql;
+    const ask = (redirect_uri: string) =>
+      checkAuthorization(sql, "https://www.postsocial.xyz", { client_id: GROK, redirect_uri, response_type: "code", code_challenge: "a".repeat(43), code_challenge_method: "S256" }, serve(liveGrokDoc));
+    for (const uri of liveGrokDoc.redirect_uris) expect((await ask(uri)).redirect).toBeNull();
+    await expect(ask("https://grok.com/somewhere-else/")).rejects.toThrow(/did not register/);
+    await expect(ask("https://console.x.ai.evil.example/connectors-oauth-exchange-code/")).rejects.toThrow(/did not register/);
+    await expect(ask("http://localhost:8787/other")).rejects.toThrow(/did not register/);
+  });
+
   it("still refuses an unknown id that isn't a web address", async () => {
     const sql = (async () => []) as Sql;
     await expect(checkAuthorization(sql, "https://www.postsocial.xyz", { client_id: "psc_nope", redirect_uri: "https://x.example/cb" })).rejects.toThrow(/not registered/);

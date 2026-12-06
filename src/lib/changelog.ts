@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-06T12:00:00-05:00",
+    kind: "Improved",
+    title: "Clearer steps for connecting Grok",
+    body: "The Grok steps in the docs and on the Connect your AI page now cover all three ways in: grok.com/connectors for your own account, the extra step a team admin does once on Grok Business and Enterprise, and Grok Build in the terminal.",
+  },
+  {
     at: "2026-12-06T02:30:00-05:00",
     kind: "New",
     title: "Connect an AI agent as read only",
