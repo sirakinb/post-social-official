@@ -1,6 +1,6 @@
 // What the docs page and /llms.txt say about the API, built from the same operations list
 // the REST API and MCP server use, so the docs always match the server.
-import { availableOperations, VIDEO_COVERS_HELP } from "../../backend/lib/api/operations";
+import { accessLevel, availableOperations, VIDEO_COVERS_HELP } from "../../backend/lib/api/operations";
 import type { Platform } from "../../backend/lib/connections/platforms";
 
 import { BLOG_POSTS, blogPath } from "@/lib/blog";
@@ -24,6 +24,7 @@ export function documentedOperations() {
     cli: `postsocial ${op.name.replace(/_/g, "-")}`,
     destructive: Boolean(op.destructive),
     readOnly: Boolean(op.readOnly),
+    access: accessLevel(op),
     options: Object.entries(op.input.properties).map(([name, schema]) => ({
       name,
       required: (op.input.required ?? []).includes(name),
@@ -41,7 +42,7 @@ export function llmsText() {
     "> Post Social connects an AI to a person's social accounts (Instagram, Facebook Pages, Threads, YouTube Shorts, TikTok, LinkedIn, Bluesky, X) so the AI can publish, schedule and track posts as the person directs.",
     "",
     "## Connect",
-    `- MCP server (streamable HTTP): ${MCP_URL}. Sign-in is OAuth 2.1 with dynamic client registration and PKCE (discovery at ${SITE}/.well-known/oauth-protected-resource/mcp), or send an API key: Authorization: Bearer ps_live_...`,
+    `- MCP server (streamable HTTP): ${MCP_URL}. Sign-in is OAuth 2.1 with dynamic client registration and PKCE (discovery at ${SITE}/.well-known/oauth-protected-resource/mcp), or send an API key: Authorization: Bearer ps_live_... Scopes: posts (read and post) or posts.read (read only; the person can also choose read only on the sign-in screen).`,
     `- REST API: ${API_URL}; OpenAPI 3.1 at ${API_URL}/openapi.json. Errors are {"error":{"code","message"}}; writes accept an Idempotency-Key header.`,
     "- CLI: npx postsocial login, then npx postsocial <command> (JSON in, JSON out). npx postsocial upload --file ./clip.mp4 uploads local media.",
     `- Docs for people: ${SITE}/docs`,
@@ -61,7 +62,8 @@ export function llmsText() {
     `- Connected accounts 1 and 2 are free (no card). Then per account per month: $5 for accounts 3–10, $2.50 for 11–100, $1 for 101 and up; usage based, prorated for the days an account is connected. X posts ${xPriceText()} (a card is needed), under a monthly cap the person sets.${automationNote() ? ` ${automationNote()}` : ""} Details: ${SITE}/docs/billing`,
     "",
     "## Tools (MCP name = REST operationId; CLI command uses hyphens)",
-    ...ops.map((op) => `- ${op.name} (${op.method} ${op.path}): ${op.description}`),
+    `Each tool is marked read (changes nothing), write (changes something in the workspace) or sensitive write (sends or changes something public or to other people, acts on someone else's comment, starts automatic sending, removes an account's access or raises a spending limit: ask the person every time). An app connected as read only (OAuth scope posts.read) gets the read tools only. Details: ${SITE}/docs/tools`,
+    ...ops.map((op) => `- ${op.name} (${op.method} ${op.path}; ${op.access}): ${op.description}`),
     "",
     "## Blog",
     ...BLOG_POSTS.map((post) => `- [${post.title}](${SITE}${blogPath(post.slug)}): ${post.description}`),

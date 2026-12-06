@@ -47,6 +47,11 @@ export type Operation = {
   // Reaches beyond the person's own workspace and accounts: content that goes out publicly or
   // to other people, or a fetch from any link. Off for tools bounded to their own workspace.
   openWorld?: boolean;
+  // A write an AI app should ask about every time (Meta Muse's "sensitive write"): it sends
+  // or changes something public or to other people (a post, a DM, a comment), acts on someone
+  // else's comment, starts or changes automatic sending, changes what a scheduled post will
+  // say or when it goes out, removes a social account's access, or raises what can be charged.
+  sensitive?: boolean;
   creates?: boolean; // REST answers 201 Created
   strict?: boolean; // unknown input fields are refused (400) instead of ignored
   analytics?: boolean; // only offered where stats are switched on
@@ -198,6 +203,7 @@ const automationOperations: Operation[] = [
     creates: true,
     strict: true,
     openWorld: true,
+    sensitive: true,
     run: (deps, caller, input) => createAutomation({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF, setting: deps.setting }, caller, { ...input, workspace_id: caller.workspaceId }),
   },
   {
@@ -211,6 +217,7 @@ const automationOperations: Operation[] = [
     strict: true,
     destructive: true,
     openWorld: true,
+    sensitive: true,
     run: (deps, caller, input) => updateAutomation({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF, setting: deps.setting }, caller, input),
   },
   {
@@ -278,6 +285,7 @@ const automationOperations: Operation[] = [
     strict: true,
     destructive: true,
     openWorld: true,
+    sensitive: true,
     run: (deps, caller, input) => sendMessage({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
   },
   {
@@ -323,6 +331,7 @@ const automationOperations: Operation[] = [
     strict: true,
     destructive: true,
     openWorld: true,
+    sensitive: true,
     run: (deps, caller, input) => replyToComment({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
   },
   {
@@ -337,6 +346,7 @@ const automationOperations: Operation[] = [
     strict: true,
     destructive: true,
     openWorld: true,
+    sensitive: true,
     run: (deps, caller, input) => dmCommenter({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
   },
   {
@@ -350,6 +360,7 @@ const automationOperations: Operation[] = [
     strict: true,
     destructive: true,
     openWorld: true,
+    sensitive: true,
     run: (deps, caller, input) => hideComment({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
   },
   {
@@ -364,6 +375,7 @@ const automationOperations: Operation[] = [
     strict: true,
     destructive: true,
     openWorld: true,
+    sensitive: true,
     run: (deps, caller, input) => deleteComment({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
   },
   {
@@ -426,7 +438,16 @@ export function rejectTooLong(operation: Pick<Operation, "input">, input: Record
 }
 
 // How the REST API and the MCP server run an operation.
+// The three levels AI apps sort tools into before asking the person (the docs show them).
+export type AccessLevel = "read" | "write" | "sensitive write";
+export const accessLevel = (operation: Pick<Operation, "readOnly" | "sensitive">): AccessLevel =>
+  operation.readOnly ? "read" : operation.sensitive ? "sensitive write" : "write";
+
+export const READ_ONLY_REFUSAL = "This app was connected to Post Social as read only, so it can look but not change anything. To let it post, connect it again and choose Read and post.";
+
 export function runOperation(operation: Operation, deps: ApiDeps, caller: AgentCaller, input: Record<string, unknown>) {
+  // A read-only connection runs the tools labelled read and nothing else.
+  if (caller.readOnly && !operation.readOnly) throw new ApiError(403, READ_ONLY_REFUSAL, "read_only_connection");
   rejectTooLong(operation, input);
   return operation.run(deps, caller, input);
 }
@@ -614,6 +635,7 @@ export const operations: Operation[] = [
     path: "/v1/accounts/{account_id}",
     input: { properties: { account_id: id("connected account") }, required: ["account_id"] },
     destructive: true,
+    sensitive: true,
     run: async (deps, caller, input) => {
       if (caller.mode === "test") throw new ApiError(403, "Test keys cannot disconnect accounts. Use a live key.");
       if (!deps.setting) throw new ApiError(503, "Accounts can't be disconnected here. Use the Accounts page.");
@@ -738,6 +760,7 @@ export const operations: Operation[] = [
     strict: true,
     destructive: true,
     openWorld: true,
+    sensitive: true,
     run: async (deps, caller, input) => {
       rejectUnknownFields({ name: "create_post", input: { properties: createPostInput } }, input);
       if (input.publish !== undefined && input.publish !== "now") throw new ApiError(400, 'publish can only be "now". To publish later, use scheduled_at instead.');
@@ -804,6 +827,7 @@ export const operations: Operation[] = [
     path: "/v1/posts/{post_id}",
     input: { properties: { post_id: id("post"), ...postBody }, required: ["post_id"] },
     destructive: true,
+    sensitive: true,
     run: async (deps, caller, input) => withNextStep(await postActions.update({ sql: deps.sql }, caller, input)),
   },
   {
@@ -815,6 +839,7 @@ export const operations: Operation[] = [
     input: { properties: { post_id: id("post"), scheduled_at: { ...schedule, description: `${schedule.description} Leave out to publish now.` } }, required: ["post_id"] },
     destructive: true,
     openWorld: true,
+    sensitive: true,
     run: async (deps, caller, input) => afterSubmit(deps, caller, await postActions.submit({ sql: deps.sql }, caller, input)),
   },
   {
@@ -826,6 +851,7 @@ export const operations: Operation[] = [
     input: { properties: { post_id: id("post"), scheduled_at: { ...schedule, description: "The new time, ISO 8601 with a timezone." } }, required: ["post_id", "scheduled_at"] },
     destructive: true,
     openWorld: true,
+    sensitive: true,
     run: async (deps, caller, input) => withNextStep(await postActions.reschedule({ sql: deps.sql }, caller, input)),
   },
   {
@@ -855,6 +881,7 @@ export const operations: Operation[] = [
     },
     destructive: true,
     openWorld: true,
+    sensitive: true,
     run: async (deps, caller, input) => withNextStep(await postActions.retry({ sql: deps.sql }, caller, input)),
   },
   {
@@ -916,6 +943,7 @@ export const operations: Operation[] = [
     input: { properties: { monthly_limit: { type: "number", minimum: 0, maximum: 10000, description: "US dollars a month, e.g. 10." } }, required: ["monthly_limit"] },
     strict: true,
     destructive: true,
+    sensitive: true,
     run: async (deps, caller, input) => {
       if (caller.mode === "test") throw new ApiError(403, "Test keys cannot change billing settings. Use a live key.");
       if (input.monthly_limit === undefined || input.monthly_limit === null || input.monthly_limit === "") throw new ApiError(400, "Send monthly_limit in US dollars, e.g. 10.");
@@ -933,6 +961,7 @@ export const operations: Operation[] = [
     input: { properties: { monthly_limit: { type: "number", minimum: 0, maximum: 10000, description: "US dollars a month, e.g. 10." } }, required: ["monthly_limit"] },
     strict: true,
     destructive: true,
+    sensitive: true,
     run: async (deps, caller, input) => {
       if (caller.mode === "test") throw new ApiError(403, "Test keys cannot change billing settings. Use a live key.");
       if (input.monthly_limit === undefined || input.monthly_limit === null || input.monthly_limit === "") throw new ApiError(400, "Send monthly_limit in US dollars, e.g. 10.");

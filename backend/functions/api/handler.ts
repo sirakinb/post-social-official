@@ -375,7 +375,7 @@ async function consentRoute(deps: ApiHandlerDeps, request: Request) {
     const body = await bodyInput(request);
     const params = (body.params ?? {}) as AuthorizeParams;
     if (body.action === "check") {
-      const { client, redirect } = await checkAuthorization(deps.sql, deps.webAppUrl, params, undefined, user.id);
+      const { client, redirect, readOnly } = await checkAuthorization(deps.sql, deps.webAppUrl, params, undefined, user.id);
       if (redirect) return json(200, { redirect });
       let redirectHost = "";
       try {
@@ -384,10 +384,11 @@ async function consentRoute(deps: ApiHandlerDeps, request: Request) {
       } catch {
         // already validated
       }
-      return json(200, { client_name: client.client_name, client_uri: client.client_uri, redirect_host: redirectHost });
+      // read_only: the app asked for read access alone, so the consent screen offers nothing wider.
+      return json(200, { client_name: client.client_name, client_uri: client.client_uri, redirect_host: redirectHost, read_only: readOnly });
     }
     if (body.action === "decide") {
-      return json(200, await decideAuthorization(deps.sql, deps.webAppUrl, { id: user.id, name: user.name }, { ...params, workspace_id: body.workspace_id, approve: body.approve }));
+      return json(200, await decideAuthorization(deps.sql, deps.webAppUrl, { id: user.id, name: user.name }, { ...params, workspace_id: body.workspace_id, approve: body.approve, read_only: body.read_only }));
     }
     throw new ApiError(400, "Unknown action. Use check or decide.");
   } catch (error) {
