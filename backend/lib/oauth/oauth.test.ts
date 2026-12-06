@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Sql } from "../access";
-import { authorizationServerMetadata, checkAuthorization, isMetadataClientId, protectedResourceMetadata, readClientMetadata, redirectMatches, redirectUriProblem } from "./server";
+import { authorizationServerMetadata, callerForAccessToken, checkAuthorization, decideAuthorization, isMetadataClientId, isReadOnly, protectedResourceMetadata, readClientMetadata, redirectMatches, redirectUriProblem } from "./server";
 
 describe("OAuth discovery", () => {
   it("points AI apps from the MCP server to this site's sign-in", () => {
     const resource = protectedResourceMetadata("https://www.postsocial.xyz");
     expect(resource).toMatchObject({ resource: "https://www.postsocial.xyz/mcp", authorization_servers: ["https://www.postsocial.xyz"] });
     // The bare address describes the site itself (RFC 9728), so the resource matches it.
-    expect(protectedResourceMetadata("https://www.postsocial.xyz", "")).toMatchObject({ resource: "https://www.postsocial.xyz", bearer_methods_supported: ["header"], scopes_supported: ["posts"] });
+    expect(protectedResourceMetadata("https://www.postsocial.xyz", "")).toMatchObject({ resource: "https://www.postsocial.xyz", bearer_methods_supported: ["header"], scopes_supported: ["posts", "posts.read"] });
     const server = authorizationServerMetadata("https://www.postsocial.xyz");
     expect(server).toMatchObject({
       issuer: "https://www.postsocial.xyz",
@@ -111,6 +111,24 @@ describe("apps whose id is a web address", () => {
       redirectUris: ["https://grok.com/connectors-oauth-exchange-code/"],
       clientUri: "https://grok.com",
     });
+  });
+
+  // The file Meta's connector portal uses for its built-in sign-in test, as published on
+  // 2026-12-06 at the address below.
+  it("reads the Muse connector portal's file", async () => {
+    const MUSE = "https://platform.muse.ai/oauth/client-metadata.json";
+    const museDoc = {
+      client_id: MUSE,
+      client_name: "Muse",
+      client_uri: "https://muse.ai/",
+      logo_uri: "https://muse.ai/images/pwa_icons/any/512.png",
+      redirect_uris: ["https://platform.muse.ai/oauth/credential-test/callback"],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    };
+    expect(isMetadataClientId(MUSE)).toBe(true);
+    await expect(readClientMetadata(MUSE, serve(museDoc))).resolves.toMatchObject({ name: "Muse", redirectUris: museDoc.redirect_uris });
   });
 
   it("refuses files that don't describe that exact app or ask for unsafe things", async () => {
@@ -249,5 +267,86 @@ describe("problems found before the consent screen (open redirect)", () => {
 
   it("accepts this site's resource with trailing slashes", async () => {
     expect((await checkAuthorization(db(false).sql, ISSUER, { ...good, resource: `${ISSUER}/mcp///` }, undefined, "person-1")).redirect).toBeNull();
+  });
+});
+
+// Meta Muse's connector guidelines (3.1) ask for a read-only way to connect. The person picks
+// it on the consent screen, or the app asks for the posts.read scope alone.
+describe("read-only connections", () => {
+  const ISSUER = "https://www.postsocial.xyz";
+  const CALLBACK = "https://platform.muse.ai/oauth/credential-test/callback";
+  const WORKSPACE = "00000000-0000-4000-8000-000000000002";
+  const good = { client_id: "psc_x", redirect_uri: CALLBACK, response_type: "code", code_challenge: "a".repeat(43), code_challenge_method: "S256" };
+  // Answers the three things the consent decision reads or writes, and keeps the saved scopes.
+  const db = () => {
+    const saved: unknown[][] = [];
+    const sql = (async (query: string, params: unknown[]) => {
+      if (query.includes("INSERT INTO public.oauth_codes")) {
+        saved.push(params);
+        return [];
+      }
+      if (query.includes("FROM public.oauth_clients")) return [{ id: "c1", client_id: "psc_x", client_name: "Muse", redirect_uris: [CALLBACK], client_uri: null }];
+      if (query.includes("workspace_members")) return [{ role: "owner", actor_id: "a1" }];
+      return [];
+    }) as Sql;
+    return { sql, scopes: () => saved.map((params) => params[7]) };
+  };
+  const person = { id: "person-1", name: "Sam" };
+
+  it("tells apps both scopes exist", () => {
+    expect(authorizationServerMetadata(ISSUER).scopes_supported).toEqual(["posts", "posts.read"]);
+    expect(protectedResourceMetadata(ISSUER).scopes_supported).toEqual(["posts", "posts.read"]);
+  });
+
+  it("is read only just when the read scope was saved without the full one", () => {
+    expect(isReadOnly(["posts.read"])).toBe(true);
+    expect(isReadOnly(["posts"])).toBe(false);
+    expect(isReadOnly(["posts", "posts.read"])).toBe(false);
+    // Connections from before the choice existed keep working as they did.
+    expect(isReadOnly([])).toBe(false);
+    expect(isReadOnly(null)).toBe(false);
+  });
+
+  it("notes when the app asked for read access alone, and still refuses unknown scopes", async () => {
+    expect((await checkAuthorization(db().sql, ISSUER, { ...good, scope: "posts.read" })).readOnly).toBe(true);
+    expect((await checkAuthorization(db().sql, ISSUER, { ...good, scope: "posts" })).readOnly).toBe(false);
+    expect((await checkAuthorization(db().sql, ISSUER, { ...good, scope: "posts posts.read" })).readOnly).toBe(false);
+    expect((await checkAuthorization(db().sql, ISSUER, good)).readOnly).toBe(false);
+    await expect(checkAuthorization(db().sql, ISSUER, { ...good, scope: "posts.read admin" })).rejects.toThrow(/can't use/);
+  });
+
+  it("saves read only when the person chooses it, and full access otherwise", async () => {
+    const chosen = db();
+    const result = await decideAuthorization(chosen.sql, ISSUER, person, { ...good, workspace_id: WORKSPACE, approve: true, read_only: true });
+    expect(new URL(result.redirect).searchParams.get("code")).toMatch(/^ps_ac_/);
+    expect(chosen.scopes()).toEqual([["posts.read"]]);
+
+    const full = db();
+    await decideAuthorization(full.sql, ISSUER, person, { ...good, workspace_id: WORKSPACE, approve: true });
+    await decideAuthorization(full.sql, ISSUER, person, { ...good, workspace_id: WORKSPACE, approve: true, read_only: false });
+    expect(full.scopes()).toEqual([["posts"], ["posts"]]);
+  });
+
+  it("never gives more than the app asked for, whatever the consent screen sends", async () => {
+    const { sql, scopes } = db();
+    await decideAuthorization(sql, ISSUER, person, { ...good, scope: "posts.read", workspace_id: WORKSPACE, approve: true, read_only: false });
+    await decideAuthorization(sql, ISSUER, person, { ...good, scope: "posts.read", workspace_id: WORKSPACE, approve: true });
+    expect(scopes()).toEqual([["posts.read"], ["posts.read"]]);
+  });
+
+  it("saves nothing when the person says no", async () => {
+    const { sql, scopes } = db();
+    const result = await decideAuthorization(sql, ISSUER, person, { ...good, workspace_id: WORKSPACE, approve: false, read_only: true });
+    expect(new URL(result.redirect).searchParams.get("error")).toBe("access_denied");
+    expect(scopes()).toEqual([]);
+  });
+
+  it("marks the caller read only from the connection's saved scopes", async () => {
+    const token = `ps_at_${"t".repeat(43)}`;
+    const row = { grant_id: "g1", workspace_id: WORKSPACE, actor_id: "a1", client_name: "Muse", role: "owner", over_limit: false, plan_name: "Free", max_api_calls_per_day: 1000 };
+    const withScopes = (scopes: string[]) => (async () => [{ ...row, scopes }]) as unknown as Sql;
+    expect((await callerForAccessToken(withScopes(["posts.read"]), token, "mcp"))?.readOnly).toBe(true);
+    expect((await callerForAccessToken(withScopes(["posts"]), token, "mcp"))?.readOnly).toBeUndefined();
+    expect((await callerForAccessToken(withScopes([]), token, "mcp"))?.readOnly).toBeUndefined();
   });
 });

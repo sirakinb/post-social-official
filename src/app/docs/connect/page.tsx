@@ -70,6 +70,7 @@ export default function ConnectPage() {
       <Section id="good-to-know" title="Good to know">
         <ul className="list-disc space-y-1 pl-5">
           <li>You connect your social accounts in Post Social yourself; AIs can send you a connect link but never sign in for you.</li>
+          <li>On the sign-in screen you choose what the app may do: Read and post, or Read only (it can look but not change anything). See <Link href="/docs/safety" className="text-accent hover:underline">permissions and safety</Link>.</li>
           <li>TikTok posts from an AI go out directly, with the audience you ask for. To finish them in TikTok first, set the account to “Inbox first” in Accounts (or ask your AI to), and each post lands in your TikTok inbox.</li>
           <li>Everything an AI does is labelled with its name in your activity, and you can disconnect it any time under AI apps you signed in to, on the Connect your AI page.</li>
           <li>Your first 2 accounts are free. After that it&apos;s usage based: you pay per connected account, and X posts cost a few cents each (a card is needed for X). See <Link href="/docs/billing" className="text-accent hover:underline">pricing and billing</Link>.</li>
