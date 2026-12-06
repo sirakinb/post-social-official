@@ -7,7 +7,7 @@ const card = (title: string) => screen.getByRole("heading", { level: 2, name: ti
 describe("ConnectPage", () => {
   it("has a card for each AI app, all using the one address", () => {
     render(<ConnectPage />);
-    for (const title of ["Claude (claude.ai and the desktop app)", "ChatGPT", "Claude Code", "Codex", "Cursor", "Google Antigravity", "Grok", "Meta Muse", "Hermes", "OpenClaw", "Other MCP apps"]) {
+    for (const title of ["Claude (claude.ai and the desktop app)", "ChatGPT", "Claude Code", "Codex", "Cursor", "Google Antigravity", "Gemini CLI", "Grok", "Meta Muse", "Hermes", "OpenClaw", "Other MCP apps"]) {
       expect(card(title)).toBeInTheDocument();
     }
     expect(screen.getAllByText("https://www.postsocial.xyz/mcp").length).toBeGreaterThan(0);
@@ -28,5 +28,17 @@ describe("ConnectPage", () => {
     expect(grok).toHaveTextContent("grok mcp add --transport http post-social https://www.postsocial.xyz/mcp");
     expect(within(grok).getByRole("link", { name: "Cursor steps" })).toHaveAttribute("href", "#cursor");
     expect(card("Cursor")).toHaveAttribute("id", "cursor");
+  });
+
+  // Checked against docs/tools/mcp-server.md and docs/extensions/reference.md in
+  // github.com/google-gemini/gemini-cli on 2026-12-06.
+  it("tells Gemini CLI users how to connect: by adding the server, or by installing the extension", () => {
+    render(<ConnectPage />);
+    const gemini = card("Gemini CLI");
+    expect(gemini).toHaveAttribute("id", "gemini-cli");
+    expect(gemini).toHaveTextContent("gemini mcp add --transport http post-social https://www.postsocial.xyz/mcp");
+    expect(gemini).toHaveTextContent("/mcp auth post-social");
+    expect(gemini).toHaveTextContent("sign in and press Allow");
+    expect(gemini).toHaveTextContent("gemini extensions install https://github.com/sirakinb/post-social-plugin");
   });
 });
