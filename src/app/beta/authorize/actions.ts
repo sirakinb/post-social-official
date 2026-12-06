@@ -5,7 +5,7 @@ import { OUR_SIDE, UNREACHABLE, requestError } from "../../../../backend/lib/sup
 
 export type AuthorizeParams = Record<string, string | undefined>;
 export type ConsentCheck =
-  | { ok: true; client_name: string; client_uri: string | null; redirect_host: string }
+  | { ok: true; client_name: string; client_uri: string | null; redirect_host: string; read_only?: boolean }
   | { ok: true; redirect: string }
   | { ok: false; error: string };
 
@@ -40,11 +40,11 @@ const pick = (params: AuthorizeParams) => ({
 });
 
 export async function checkRequest(params: AuthorizeParams): Promise<ConsentCheck> {
-  const result = await callConsent<{ client_name: string; client_uri: string | null; redirect_host: string } | { redirect: string }>({ action: "check", params: pick(params) });
+  const result = await callConsent<{ client_name: string; client_uri: string | null; redirect_host: string; read_only?: boolean } | { redirect: string }>({ action: "check", params: pick(params) });
   if (!result.ok) return result;
   return { ok: true, ...result.data };
 }
 
-export async function decide(params: AuthorizeParams, workspaceId: string, approve: boolean) {
-  return callConsent<{ redirect: string }>({ action: "decide", params: pick(params), workspace_id: workspaceId, approve });
+export async function decide(params: AuthorizeParams, workspaceId: string, approve: boolean, readOnly = false) {
+  return callConsent<{ redirect: string }>({ action: "decide", params: pick(params), workspace_id: workspaceId, approve, read_only: readOnly });
 }

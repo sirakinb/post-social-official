@@ -11,14 +11,6 @@ export const metadata = { title: "Connect an app · Post Social" };
 
 type Membership = { role: string; workspace_id: string; workspaces: { name: string } | null };
 
-const CAN_DO = [
-  "See your connected accounts, media and posts",
-  "Upload media and write drafts",
-  "Publish and schedule posts when you ask it to",
-  "Cancel or delete posts it can see",
-];
-const CANNOT_DO = ["Approve posts", "Connect or disconnect social accounts", "Create API keys or change settings"];
-
 async function insforgeWorkspaces(userId: string) {
   const client = await insforgeServerClient();
   const { data } = await client.database.from("workspace_members").select("role, workspace_id, workspaces(name)").eq("user_id", userId);
@@ -57,18 +49,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
             <p className="mt-2 text-sm text-ink-muted">
               Signed in as <span className="text-ink">{user.email}</span>. After you allow it, you&apos;ll go back to <span className="text-ink">{check.redirect_host}</span>.
             </p>
-            <div className="mt-5 grid gap-4 text-sm">
-              <div>
-                <p className="text-xs font-semibold text-ink">{check.client_name} will be able to</p>
-                <ul className="mt-1 list-disc space-y-1 pl-5 text-ink-muted">{CAN_DO.map((t) => <li key={t}>{t}</li>)}</ul>
-              </div>
-              <div>
-                <p className="text-xs font-semibold text-ink">It won&apos;t be able to</p>
-                <ul className="mt-1 list-disc space-y-1 pl-5 text-ink-muted">{CANNOT_DO.map((t) => <li key={t}>{t}</li>)}</ul>
-              </div>
-            </div>
-            <p className="mt-4 text-xs text-ink-subtle">Everything it does is labelled “{check.client_name}” in your activity. Disconnect it any time on the Connect your AI page.</p>
-            <ConsentForm params={params} clientName={check.client_name} workspaces={workspaces} />
+            <ConsentForm params={params} clientName={check.client_name} readOnlyAsked={check.read_only === true} readOnlyOffered={typeof check.read_only === "boolean"} workspaces={workspaces} />
           </>
         )}
       </div>

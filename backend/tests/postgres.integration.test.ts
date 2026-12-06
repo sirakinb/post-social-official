@@ -14,6 +14,7 @@ import { automationPause, automationThisMonth, releaseAutomationPerson, reserveA
 import { addUsageToInvoice, handleStripeEvent, recordSubscription, type Stripe } from "../lib/billing";
 import { assertUtc, DatabaseError, poolConfig, poolSql, userSql } from "../lib/database";
 import { optOut } from "../lib/nudges";
+import { callerForAccessToken, decideAuthorization, exchangeToken, registerClient } from "../lib/oauth/server";
 import { findRecipients, runUpdateSweep } from "../lib/update-emails";
 import { X_PRICES } from "../lib/pricing";
 import { scramVerifier, setPasswordStatement } from "../lib/scram";
@@ -520,6 +521,65 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
 
       expect((await call("/api/v1/accounts", "ps_live_not_a_real_key_000000000000000000000000")).status).toBe(401);
       expect((await call("/api/v1/accounts")).status).toBe(401);
+    });
+
+    // The whole sign-in an AI app does (register, consent, code, tokens, refresh), on real
+    // rows, with the access the person picks on the consent screen.
+    it("connects an AI app as read only or with full access, as the person chose", async () => {
+      const ISSUER = "https://www.postsocial.xyz";
+      const CALLBACK = "https://platform.muse.ai/oauth/credential-test/callback";
+      const verifier = "v".repeat(43);
+      const challenge = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))).toString("base64url");
+      const client = await registerClient(sql, { client_name: `Muse ${suffix}`, redirect_uris: [CALLBACK] });
+      const params = { client_id: client.client_id, redirect_uri: CALLBACK, response_type: "code", code_challenge: challenge, code_challenge_method: "S256" };
+      const connect = async (readOnly: boolean) => {
+        const { redirect } = await decideAuthorization(sql, ISSUER, { id: people.ada.id, name: "Ada" }, { ...params, workspace_id: people.ada.workspaceId, approve: true, read_only: readOnly });
+        const code = new URL(redirect).searchParams.get("code")!;
+        return exchangeToken(sql, ISSUER, { grant_type: "authorization_code", code, code_verifier: verifier, client_id: client.client_id, redirect_uri: CALLBACK });
+      };
+      const mcp = async (token: string, message: Record<string, unknown>) => {
+        const response = await service(new Request("https://api.postsocial.xyz/api/mcp", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...message }) }));
+        expect(response.status, await response.clone().text()).toBe(200);
+        return (await response.json()) as { result: { tools?: Array<{ name: string; annotations: { readOnlyHint: boolean } }>; isError?: boolean; content?: Array<{ text: string }> } };
+      };
+      try {
+        // Read only: the token says so, the tool list is reads alone, and a write is refused.
+        const reader = await connect(true);
+        expect(reader.scope).toBe("posts.read");
+        expect(await callerForAccessToken(sql, reader.access_token, "mcp")).toMatchObject({ kind: "grant", workspaceId: people.ada.workspaceId, readOnly: true });
+        const offered = (await mcp(reader.access_token, { method: "tools/list" })).result.tools!;
+        expect(offered.length).toBeGreaterThan(10);
+        expect(offered.every((tool) => tool.annotations.readOnlyHint)).toBe(true);
+        const looked = await mcp(reader.access_token, { method: "tools/call", params: { name: "list_profiles", arguments: {} } });
+        expect(looked.result.isError, JSON.stringify(looked.result)).toBe(false);
+        const refused = await mcp(reader.access_token, { method: "tools/call", params: { name: "create_profile", arguments: { name: "Should not exist" } } });
+        expect(refused.result.isError).toBe(true);
+        expect(refused.result.content![0].text).toMatch(/read only/);
+        expect(await sql(`SELECT 1 FROM public.profiles WHERE workspace_id = $1 AND name = 'Should not exist'`, [people.ada.workspaceId])).toEqual([]);
+        const overRest = await service(new Request("https://api.postsocial.xyz/api/v1/profiles", { method: "POST", headers: { Authorization: `Bearer ${reader.access_token}`, "Content-Type": "application/json" }, body: JSON.stringify({ name: "Should not exist" }) }));
+        expect(overRest.status).toBe(403);
+
+        // A refresh keeps it read only.
+        const renewed = await exchangeToken(sql, ISSUER, { grant_type: "refresh_token", refresh_token: reader.refresh_token, client_id: client.client_id });
+        expect(renewed.scope).toBe("posts.read");
+        expect((await callerForAccessToken(sql, renewed.access_token, "mcp"))?.readOnly).toBe(true);
+
+        // Connecting again with Read and post changes the same connection, not a second one.
+        const writer = await connect(false);
+        expect(writer.scope).toBe("posts");
+        expect((await callerForAccessToken(sql, writer.access_token, "mcp"))?.readOnly).toBeUndefined();
+        const grants = await sql<{ scopes: string[] }>(`SELECT g.scopes FROM public.oauth_grants g JOIN public.oauth_clients c ON c.id = g.oauth_client_id WHERE c.client_id = $1`, [client.client_id]);
+        expect(grants).toEqual([{ scopes: ["posts"] }]);
+        const all = (await mcp(writer.access_token, { method: "tools/list" })).result.tools!;
+        expect(all.some((tool) => tool.name === "create_post")).toBe(true);
+
+        // And narrowing it again takes effect at once, for tokens already handed out too.
+        await connect(true);
+        expect((await callerForAccessToken(sql, writer.access_token, "mcp"))?.readOnly).toBe(true);
+      } finally {
+        await sql(`DELETE FROM public.oauth_grants WHERE oauth_client_id = (SELECT id FROM public.oauth_clients WHERE client_id = $1)`, [client.client_id]);
+        await sql(`DELETE FROM public.oauth_clients WHERE client_id = $1`, [client.client_id]);
+      }
     });
   });
 

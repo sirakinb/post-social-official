@@ -43,7 +43,10 @@ export function toolDefinition(operation: Operation) {
   };
 }
 
-const toolList = (deps: Pick<ApiDeps, "analyticsPlatforms" | "inbox">) => ({ tools: availableOperations(deps).map(toolDefinition) });
+// An app the person connected as read only is offered the read tools only.
+const toolList = (deps: Pick<ApiDeps, "analyticsPlatforms" | "inbox">, readOnly = false) => ({
+  tools: availableOperations(deps).filter((operation) => !readOnly || operation.readOnly).map(toolDefinition),
+});
 
 // The one thing this server answers without sign-in: a request for the tool list on its own.
 // Directories that list MCP servers ask for it that way to show and rate the tools, and it says
@@ -91,7 +94,7 @@ export async function handleMcp(deps: ApiDeps, caller: AgentCaller, raw: unknown
     case "ping":
       return rpcResult(message.id, {});
     case "tools/list":
-      return rpcResult(message.id, toolList(deps));
+      return rpcResult(message.id, toolList(deps, Boolean(caller.readOnly)));
     case "tools/call": {
       const name = String(message.params?.name ?? "");
       const operation = availableOperations(deps).find((o) => o.name === name);

@@ -21,7 +21,7 @@ work.
   commands, batch them into one block. Prefer preview URLs over local dev.
 - Merges and prod deploys always wait for Aki's word in the thread. Once he says
   merge/deploy, do the whole rollout wherever connected services allow.
-- Check with Aki before pushing. An Aligno card moved to In Progress authorizes a
+- Check with Aki before pushing. A Linear issue moved to In Progress authorizes a
   PR for it.
 - You may start new sessions to run commands, including on Aki's Mac
   (`/Users/sirakinb/Documents/Thought-Social`), without asking. Use temporary git
@@ -34,7 +34,10 @@ work.
 - The cloud key for `syydd6ck.us-east.insforge.app` (Post Social's old prod on
   InsForge, kept idle as the way back) can write: keep to reads unless Aki asks.
   `aid258ua.us-west.insforge.app` is Aligno's backend, not Post Social: never touch it.
-- Aligno cards follow the plain-language card style in `docs/claude-handoff.md`.
+- Work is tracked in Linear (team `PEN`), not Aligno: new work items, findings and
+  follow-ups go there. Issues follow the plain-language style in
+  `docs/claude-handoff.md` ("Linear and issue style"), and release pull requests list
+  each issue they carry as "Fixes PEN-N".
 
 ## Shipping process (every feature)
 
