@@ -2,13 +2,15 @@
 
 Answers for the form at https://platform.muse.ai/submission, checked against Meta's live pages on 2026-12-06. Nothing here is a secret: logins, the reviewer password and business documents are typed by Aki in the portal and never written down in this repo.
 
-Sources read on 2026-12-06: the connector guidelines (platform.muse.ai/docs), the Muse Connector Policies and Muse Connector Terms (both effective 2026-12-01), the submission form's first step, and the file Meta's portal uses for its sign-in test (platform.muse.ai/oauth/client-metadata.json).
+Sources read on 2026-12-06: the connector guidelines (platform.muse.ai/docs), the Muse Connector Policies and Muse Connector Terms (both effective 2026-12-01), all three steps of the submission form, and the file Meta's portal uses for its sign-in test (platform.muse.ai/oauth/client-metadata.json).
 
-## Before submitting
+## Where it stands (2026-12-06)
 
-1. **Ship this branch first.** Meta's tool review reads our documentation. The read, write and sensitive write label on each tool, and the read-only way to connect, are on this branch and not live yet.
-2. **Confirm the portal login.** The form opened on a login saved in the T3 browser (Aki's own Muse account). The portal does not show its email. If it is not aki.b@pentridgemedia.com: Platform menu, Log out, then sign in with the work email.
-3. **Create the reviewer accounts** (see "Reviewer test accounts").
+Submitted. Aki pressed "Submit for review" on 2026-12-06 under the Pentridge Media work login, and the portal answered "Thank you for your submission! We'll review Post Social and get in touch." Meta gives no timeline. The status page is linked on the Linear issue PEN-55.
+
+The form did not ask for reviewer test accounts, business verification or the data questions. Meta's guidelines still ask for them, so expect Meta to request them during review. The answers further down are kept ready for that.
+
+While the connector is in review or listed, changing what it does needs a new review.
 
 ## Step 1: Overview (fields seen on the live form)
 
@@ -18,7 +20,7 @@ Sources read on 2026-12-06: the connector guidelines (platform.muse.ai/docs), th
 | Company or developer | Pentridge Media LLC |
 | Product website | https://www.postsocial.xyz |
 | Example prompts | See below |
-| Connector icon | `public/post-social-icon-1024.png` (square PNG; the form scales it to 512) or `public/post-social-icon.svg` |
+| Connector icon | `public/post-social-icon.svg`, resized to 512. The form refuses an SVG that is not 512×512 ("SVG icons must use 512×512 dimensions or viewBox"), so the uploaded file sets width, height and viewBox to 512 and wraps the drawing in `scale(0.5)`. A larger square PNG is scaled down by the form. |
 | Payments | My connector does not accept payments |
 | Your name | Aki types it, exactly as on his government ID |
 | Work email | Aki types it (the Pentridge Media address) |
@@ -54,15 +56,50 @@ Restrictions: a Post Social account is needed (free for the first 2 connected ac
 Permissions: people can connect Muse as Read only (OAuth scope posts.read) or Read and post. Every tool is documented as read, write or sensitive write at https://www.postsocial.xyz/docs/tools. The connector takes no payments; two tools change a monthly spending limit the person already set in Post Social and are marked sensitive.
 ```
 
-## Step 2: Technical specs
+## Step 2: Technical specs (fields seen on the live form)
 
-I have not seen this step: it opens only after step 1 is saved, and I did not save anything under a login I could not confirm. The answers below follow section 5.4 and 5.5 of the guidelines. The detail in brackets comes from a third-party account of the form (postfa.st, updated 2026-11-02), not from Meta.
+The step has four fields. It asks for no client ID or secret, has no sign-in test and asks for no reviewer logins.
 
-| Likely field | Answer |
+| Field | Answer |
+|---|---|
+| Connection type | Existing MCP (the other choice is Raw API) |
+| Hosted MCP endpoint | https://www.postsocial.xyz/mcp |
+| API or MCP documentation | https://www.postsocial.xyz/docs/tools |
+| Access requirements | See below |
+
+### Access requirements
+
+```
+Account: a Post Social account is needed. People sign in on our own page through OAuth 2.1 with PKCE (public client, no client secret). Muse can register its own client or use its client file. Setup: https://www.postsocial.xyz/docs/connect
+
+Permissions: the person chooses Read only (scope posts.read) or Read and post (scope posts) when connecting. Read only allows the 22 read tools and refuses the rest. All 53 tools are marked read, write or sensitive write in the documentation.
+
+Social accounts: the person connects each one in Post Social, on that platform's own sign-in page. The connector cannot connect an account for them. Supported: Instagram, Facebook Pages, Threads, YouTube Shorts, TikTok, LinkedIn, Bluesky and X. Comment, DM and automation tools work with Instagram accounts and Facebook Pages.
+
+Plan: the first 2 connected accounts are free with no card. After that, $5 per account per month, less at volume. Posting to X needs a card on file and is charged per post, up to a monthly limit the person sets. Automated DMs are free for the first 100 people a month, then charged per person, up to a monthly limit the person sets. The connector takes no payments. Pricing: https://www.postsocial.xyz/docs/billing
+
+Rate limits: 600 requests a minute per network address, 120 a minute per connected app, 5,000 API calls a day on the free plan and 50,000 on the paid plan. Over a limit, the server answers 429 with Retry-After. Details: https://www.postsocial.xyz/docs/limits
+
+Tokens: access tokens last 1 hour. Refresh tokens last 60 days and are replaced on every use. The person can disconnect Muse in Post Social at any time, which ends its tokens at once.
+
+Region and age: the service is in English and hosted in the United States. It is not for people under 18.
+```
+
+## Step 3: Review (seen on the live form)
+
+A summary of steps 1 and 2 with an Edit button for each, then three boxes and the "Submit for review" button. The summary does not show the "Anything else?" text. Aki ticks the boxes himself:
+
+- I confirm I'm authorized to submit this connector and its brand assets.
+- I understand that submission doesn't guarantee approval and promotion is based on usage and editorial discretion.
+- I agree to the Muse Connector Terms.
+
+## If Meta asks for more: sign-in details
+
+Not asked on the form. Kept for Meta's follow-up questions.
+
+| Question | Answer |
 |---|---|
 | Connector type | Remote MCP server (streamable HTTP, JSON-RPC over POST) |
-| Endpoint | https://www.postsocial.xyz/mcp |
-| Environment | Production |
 | Authentication | OAuth 2.1, authorization code with PKCE (S256), public client, no client secret |
 | Client setup | Let Muse register its own client, or use Muse's client file. We support both dynamic client registration and client ID metadata documents, and accept files hosted on muse.ai, meta.ai and meta.com. No client ID has to be issued by hand. |
 | Authorization endpoint | https://www.postsocial.xyz/oauth/authorize |
@@ -74,11 +111,7 @@ I have not seen this step: it opens only after step 1 is saved, and I did not sa
 | Token lifetime | Access token 1 hour. Refresh token 60 days, replaced on every use. |
 | API key alternative | Supported (`Authorization: Bearer ps_live_...`), created by the person in Post Social. OAuth is preferred. |
 | Documentation | Setup: https://www.postsocial.xyz/docs/connect. Tools, inputs and levels: https://www.postsocial.xyz/docs/tools. Errors: https://www.postsocial.xyz/docs/troubleshooting. Rate limits: https://www.postsocial.xyz/docs/limits. Permissions: https://www.postsocial.xyz/docs/safety. Machine-readable: https://www.postsocial.xyz/llms.txt and https://www.postsocial.xyz/api/v1/openapi.json |
-| Rate limits | 600 requests a minute per network address, 120 a minute per connected app, 5,000 API calls a day on Free and 50,000 on Paid. Over a limit: status 429 with Retry-After. |
 | Security contact | Aki decides. Suggested: support@postsocial.xyz until a security address exists. |
-| Developer responsible | Aki types his name and work email |
-
-[Third party, unconfirmed: the step has a built-in sign-in test that must pass, and asks for at least two test users.]
 
 ### Server check against Meta's requirements (run 2026-12-06, public endpoints only)
 
@@ -88,14 +121,14 @@ I have not seen this step: it opens only after step 1 is saved, and I did not sa
 | No sign-in: 401 with a `WWW-Authenticate` header that points to the discovery file | Pass |
 | Both discovery files answer 200 with JSON | Pass |
 | PKCE S256 required, public clients, refresh and revoke supported | Pass |
-| Accepts the file Meta's portal test uses as a client ID (platform.muse.ai/oauth/client-metadata.json, redirect to platform.muse.ai/oauth/credential-test/callback) | Pass in code, with a test on this branch. Not tried live: that needs the portal's own test. |
+| Accepts the file Meta's portal test uses as a client ID (platform.muse.ai/oauth/client-metadata.json, redirect to platform.muse.ai/oauth/credential-test/callback) | Pass in code, with a test. Not tried live: the form has no sign-in test, so Meta runs it during review. |
 | Tool list readable without sign-in, 53 tools, each with read-only, destructive and open-world hints | Pass |
 | Privacy policy and terms on public pages, no sign-in, not blocked by region | Pass |
-| Docs state read, write and sensitive write per tool | On this branch, not live |
-| Read-only way to connect (guidelines 3.1) | On this branch, not live |
+| Docs state read, write and sensitive write per tool | Pass (live since 2026-12-06) |
+| Read-only way to connect (guidelines 3.1) | Pass (live since 2026-12-06) |
 | Sign-in for a reviewer without email or SMS codes | Pass: an existing account signs in with email and password. The emailed code is asked once, at sign-up. |
-| Security contact page or `security.txt` | Missing. Not required by the guidelines; the form asks for a contact. |
-| A client secret, if Meta's form insists on one | Not supported. We only issue public clients with PKCE. |
+| Security contact page or `security.txt` | Missing. Not required by the guidelines, and the form does not ask for a contact. |
+| A client secret | Not supported, and the form does not ask for one. We only issue public clients with PKCE. |
 
 ## Data processing questionnaire (guidelines 5.3)
 
@@ -188,7 +221,7 @@ Status handling: a post is `draft`, `awaiting_approval`, `approved`, `scheduled`
 
 ## Reviewer test accounts (guidelines 5.5)
 
-Aki creates these and types the logins into the portal. Meta's rule: no SMS or email codes, no magic links, no developer help, and the accounts must keep working for as long as the connector is listed.
+The form does not ask for these, so they are needed only when Meta asks during review. Aki creates them and gives Meta the logins himself, never through this repo. Meta's rule: no SMS or email codes, no magic links, no developer help, and the accounts must keep working for as long as the connector is listed.
 
 - Two Post Social accounts with email and password (not Continue with Google), each with its email confirmed once at sign-up. After that, sign-in is email and password only.
 - Each in its own workspace, with throwaway social accounts connected: Bluesky and Threads at least, plus an Instagram account or Facebook Page so the comment and DM tools can be tried. Posts from sensitive tools go out for real, so these must not be real brand accounts.
@@ -200,9 +233,9 @@ Aki creates these and types the logins into the portal. Meta's rule: no SMS or e
 ## What Aki types himself
 
 - The portal login, his legal name and his work email.
-- Business verification for Pentridge Media LLC (the guidelines ask for business details and evidence; third-party reports say it runs through Persona).
-- The reviewer accounts' emails and passwords, in the portal's secure fields only.
-- Acceptance of the Muse Connector Terms and Policies.
+- Business verification for Pentridge Media LLC, when Meta asks (the guidelines ask for business details and evidence; third-party reports say it runs through Persona). The form itself does not ask.
+- The reviewer accounts' emails and passwords, when Meta asks for them, and only in a field or channel Meta provides.
+- The three boxes on step 3, which include accepting the Muse Connector Terms, and the "Submit for review" button.
 
 ## What changed since the Nov 29 sheet
 
