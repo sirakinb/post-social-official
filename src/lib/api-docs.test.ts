@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { VIDEO_COVERS_HELP } from "../../backend/lib/api/operations";
+import { VIDEO_COVERS_HELP, operations } from "../../backend/lib/api/operations";
 import { documentedOperations, llmsText } from "./api-docs";
 
 describe("llms.txt video covers", () => {
@@ -24,5 +24,27 @@ describe("read, write and sensitive write in the docs", () => {
     expect(text).toContain("- delete_media (");
     expect(text).toMatch(/- delete_media \([^)]*; write\):/);
     expect(text).toContain("posts.read");
+  });
+});
+
+// The Inbox has been open to everyone since November 21, 2026, and the server offers its tools.
+// The website has no Inbox switch of its own, so the docs must list them without one.
+describe("Inbox tools in the docs", () => {
+  const inboxTools = operations.filter((op) => op.inbox).map((op) => op.name);
+
+  it("documents every comment, DM, contact and automation tool", () => {
+    expect(inboxTools.length).toBeGreaterThan(10);
+    const documented = documentedOperations().map((op) => op.name);
+    for (const name of inboxTools) expect(documented, name).toContain(name);
+  });
+
+  it("gives them their level in llms.txt, the sending ones as sensitive write", () => {
+    const text = llmsText();
+    expect(text).toMatch(/- list_comments \([^)]*; read\):/);
+    expect(text).toMatch(/- update_contact \([^)]*; write\):/);
+    for (const name of ["send_message", "reply_to_comment", "dm_commenter", "hide_comment", "delete_comment", "create_automation", "update_automation"]) {
+      expect(text, name).toMatch(new RegExp(`- ${name} \\([^)]*; sensitive write\\):`));
+    }
+    expect(text).toContain("## Comments, DMs and automations");
   });
 });

@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-06T03:15:00-05:00",
+    kind: "Improved",
+    title: "The docs list the Inbox and automation tools",
+    body: "The tools page in the docs now lists every tool your AI agent has, including the ones for comments, DMs, contacts and comment-to-DM automations, which were missing from it. Each one shows whether it reads, writes or sends something other people will see. The same list is in llms.txt, with a short section on how replies and automations work.",
+  },
+  {
     at: "2026-12-06T02:30:00-05:00",
     kind: "New",
     title: "Connect an AI agent as read only",

@@ -124,7 +124,7 @@ None is asked for. Post captions and messages are whatever the person writes. No
 
 ## Tool classification (guidelines 3.2 and 5.6)
 
-22 read, 16 write, 15 sensitive write. A tool that can do both takes the higher level. The same labels are on https://www.postsocial.xyz/docs/tools once this branch ships.
+22 read, 16 write, 15 sensitive write. A tool that can do both takes the higher level. The same labels are on https://www.postsocial.xyz/docs/tools and in https://www.postsocial.xyz/llms.txt, for all 53 tools.
 
 | Tool | What it does | Level | Why sensitive |
 |---|---|---|---|
