@@ -77,6 +77,34 @@ describe("apps whose id is a web address", () => {
     expect(isMetadataClientId("https://grok.com:8443/x.json")).toBe(false);
   });
 
+  // The file Antigravity serves at this address (antigravity.google/docs/mcp, "Client ID Metadata Document").
+  const ANTIGRAVITY = "https://antigravity.google/oauth/client-metadata.json";
+  const antigravityDoc = {
+    client_id: ANTIGRAVITY,
+    client_name: "Google Antigravity",
+    client_uri: "https://antigravity.google",
+    logo_uri: "https://antigravity.google/assets/image/brand/antigravity-icon__full-color.png",
+    redirect_uris: ["https://antigravity.google/oauth-callback"],
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    token_endpoint_auth_method: "none",
+  };
+
+  it("accepts Google Antigravity by its own domain, and no other Google address", async () => {
+    expect(isMetadataClientId(ANTIGRAVITY)).toBe(true);
+    expect(await readClientMetadata(ANTIGRAVITY, serve(antigravityDoc))).toEqual({
+      name: "Google Antigravity",
+      redirectUris: ["https://antigravity.google/oauth-callback"],
+      clientUri: "https://antigravity.google",
+    });
+    // google.com hosts pages anyone can publish, so it is not on the list. Antigravity's
+    // remote agents (antigravity.google.com) register themselves instead.
+    expect(isMetadataClientId("https://sites.google.com/view/someone/client.json")).toBe(false);
+    expect(isMetadataClientId("https://antigravity.google.com/oauth/client-metadata.json")).toBe(false);
+    expect(isMetadataClientId("https://antigravity.google.evil.example/x.json")).toBe(false);
+    expect(isMetadataClientId("https://notantigravity.google/x.json")).toBe(false);
+  });
+
   it("reads the app's name and return addresses from its file", async () => {
     expect(await readClientMetadata(GROK, serve(grokDoc))).toEqual({
       name: "Grok",
