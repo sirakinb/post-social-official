@@ -6,8 +6,8 @@ Claude plugin is already public (see below).
 
 ## CLI on npm (`npx postsocial`)
 
-1. **Choose a license.** MIT is the usual choice (Post Bridge's CLI is MIT). Claude adds
-   it to `cli/package.json` and a `cli/LICENSE` file.
+1. **Choose a license.** Done 2026-12-07: MIT, in `cli/package.json` and `cli/LICENSE`. The
+   rest of this repository stays all rights reserved (see the README's License section).
 2. **npm account.** Create or sign in to an npm account (ideally an organization like
    `postsocial`), with two-factor sign-in on. In Terminal: `npm login`.
 3. **Publish.** `cli/build.sh`, then `cd cli && npm publish`. The name `postsocial` was
