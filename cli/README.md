@@ -24,3 +24,8 @@ npx postsocial create-post --help           # every option for one command
 - **Big files:** `upload` sends files straight to storage in parts.
 
 Docs: https://www.postsocial.xyz/docs
+
+## License
+
+MIT. See [LICENSE](LICENSE). The license covers this command-line tool, not the Post Social
+service. Use of the service is under the [terms of service](https://www.postsocial.xyz/terms).

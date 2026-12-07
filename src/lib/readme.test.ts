@@ -39,9 +39,15 @@ describe("README.md", () => {
     const paths = [...readme.matchAll(/`((?:src|backend|worker|migrations|infra|cli|integrations|docs)\/[^`]*)`/g)].map((m) => m[1]);
     expect(paths.length).toBeGreaterThan(8);
     for (const p of paths) expect(existsSync(path.join(root, p)), p).toBe(true);
-    for (const folder of ["integrations/plugin-repo", "integrations/antigravity"]) {
-      expect(readFileSync(path.join(root, folder, "LICENSE"), "utf8"), folder).toMatch(/^MIT License/);
+    // The parts people install are MIT, each with its own file; the README says which.
+    for (const folder of ["cli", "integrations/plugin-repo", "integrations/antigravity"]) {
+      expect(section("License"), folder).toContain(`\`${folder}/\``);
+      expect(readFileSync(path.join(root, folder, "LICENSE"), "utf8"), folder).toMatch(/^MIT License\n\nCopyright \(c\) 2026 Pentridge Media LLC\n/);
     }
+    expect(JSON.parse(readFileSync(path.join(root, "cli/package.json"), "utf8")).license).toBe("MIT");
+    // No license file at the root: the rest of the repository is all rights reserved.
+    expect(existsSync(path.join(root, "LICENSE"))).toBe(false);
+    expect(section("License")).toContain("all rights reserved");
   });
 
   it("carries no keys and uses the house words", () => {

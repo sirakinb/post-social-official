@@ -579,7 +579,7 @@ wrong or expired.
   `cli/build.sh`; try it against dev with `node cli/dist/postsocial.mjs --base-url
   http://localhost:3333 <command>`. Its commands come from the server's OpenAPI document.
   **Not published yet:** publishing needs the owner's npm account (`npm login`, then
-  `cd cli && npm publish` after a build). Decide the license first.
+  `cd cli && npm publish` after a build). It is MIT (`cli/LICENSE`).
 - The Claude plugin (MCP server + `post-social` skill, and a marketplace file) lives in its
   own public repo, https://github.com/sirakinb/post-social-claude-plugin, not in this one.
   Claude's plugin directory reads that repo, and it can't be swapped for another after

@@ -124,8 +124,8 @@ npm test
 
 ## License
 
-The plugin files in `integrations/plugin-repo/` and `integrations/antigravity/` are MIT; each
-folder has its own `LICENSE`.
+The command-line tool in `cli/` and the plugin files in `integrations/plugin-repo/` and
+`integrations/antigravity/` are MIT; each folder has its own `LICENSE`.
 
 The rest of this repository is © 2026 Pentridge Media LLC, all rights reserved. You are
 welcome to read it, but it is not open source and comes with no license to copy, change or
