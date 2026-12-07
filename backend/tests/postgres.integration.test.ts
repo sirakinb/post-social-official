@@ -21,6 +21,7 @@ import { scramVerifier, setPasswordStatement } from "../lib/scram";
 import { provisionWorkspace } from "../lib/signup";
 import { recordWorkerBeat, secondsSinceWorkerBeat } from "../lib/worker-heartbeat";
 import { createService } from "../service";
+import { subscribeAccounts } from "../../worker/src/inbox/runner";
 
 const enabled = process.env.POSTSOCIAL_PG_TESTS === "1";
 const port = process.env.LOCAL_DB_PORT ?? "55432";
@@ -673,6 +674,82 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       const mine = await userSql(userPool, people.ada.id)<{ id: string }>(`select id from public.workspaces`, []);
       expect(mine.map((row) => row.id)).toEqual([people.ada.workspaceId]);
     });
+  });
+
+  it("moves an Instagram account to another workspace with its inbox: the webhook id goes with it", async () => {
+    // Two workspaces, as in prod on 2026-12-07: the account was disconnected in one and
+    // connected again in the other.
+    const users: string[] = [];
+    const workspace = async (name: string) => {
+      const [user] = await sql<{ id: string }>(`INSERT INTO auth.users (email, email_verified, profile) VALUES ($1, true, $2) RETURNING id`, [`pg-${name}-${suffix}@postsocial.test`, { name }]);
+      users.push(user.id);
+      return (await provisionWorkspace(sql, { userId: user.id, displayName: `${name} ${suffix}`, entryPoint: "ui" })).workspace_id;
+    };
+    const first = await workspace("cy");
+    const second = await workspace("di");
+    try {
+      const webhookId = `1784${suffix.replace(/\D/g, "")}`;
+      const graphCalls: string[] = [];
+      const http = (async (url: string) => {
+        graphCalls.push(String(url));
+        return new Response(JSON.stringify(String(url).includes("me?fields=user_id") ? { user_id: webhookId } : { success: true }));
+      }) as typeof fetch;
+      const logs: string[] = [];
+      const deps = { sql, http, setting: () => "", token: async () => "tok", linkBase: "https://www.postsocial.xyz", log: (message: string) => logs.push(message) };
+      const connect = async (workspaceId: string) => {
+        const [account] = await sql<{ id: string }>(
+          `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, capabilities) VALUES ($1, 'instagram', $2, 'maker', 'Maker', '{}') RETURNING id`,
+          [workspaceId, `ig-move-${suffix}`],
+        );
+        await sql(`INSERT INTO public.inbox_accounts (connected_account_id, workspace_id) VALUES ($1, $2)`, [account.id, workspaceId]);
+        return account.id;
+      };
+      const inbox = async (accountId: string) =>
+        (await sql<{ webhook_id: string | null; subscribed: boolean; due: boolean }>(
+          `SELECT webhook_id, subscribed_at IS NOT NULL AS subscribed, next_attempt_at <= now() AS due FROM public.inbox_accounts WHERE connected_account_id = $1`,
+          [accountId],
+        ))[0];
+      const disconnect = (accountId: string) => sql(`SELECT public.disconnect_account($1, 'Disconnected by a workspace member.')`, [accountId]);
+
+      const old = await connect(first);
+      await subscribeAccounts(deps);
+      expect(await inbox(old)).toMatchObject({ webhook_id: webhookId, subscribed: true });
+
+      // Disconnecting lets go of the webhook id.
+      await disconnect(old);
+      expect(await inbox(old)).toMatchObject({ webhook_id: null, subscribed: false });
+
+      // An account disconnected before that (the stuck prod row) still holds it...
+      await sql(`UPDATE public.inbox_accounts SET webhook_id = $2, subscribed_at = now() WHERE connected_account_id = $1`, [old, webhookId]);
+      const moved = await connect(second);
+      // ...so the account connected in the other workspace takes it over when it subscribes.
+      await subscribeAccounts(deps);
+      expect(await inbox(moved)).toMatchObject({ webhook_id: webhookId, subscribed: true });
+      expect(await inbox(old)).toMatchObject({ webhook_id: null, subscribed: false });
+      expect(logs).toContain("inbox webhook taken over");
+
+      // A connected account never loses its webhook id to another.
+      const [again] = await sql<{ id: string }>(`UPDATE public.connected_accounts SET health = 'connected', health_reason = NULL, disconnected_at = NULL WHERE id = $1 RETURNING id`, [old]);
+      await sql(`UPDATE public.connected_accounts SET external_account_id = $2 WHERE id = $1`, [again.id, `ig-move-${suffix}-again`]);
+      logs.length = 0;
+      await subscribeAccounts(deps);
+      expect(logs).toContain("inbox subscribe failed");
+      expect(await inbox(moved)).toMatchObject({ webhook_id: webhookId, subscribed: true });
+      await disconnect(again.id);
+
+      // Disconnected and connected again in the same workspace (our access was revoked at
+      // Instagram meanwhile): it subscribes again instead of counting as subscribed.
+      await disconnect(moved);
+      await sql(`UPDATE public.connected_accounts SET health = 'connected', health_reason = NULL, disconnected_at = NULL WHERE id = $1`, [moved]);
+      expect(await inbox(moved)).toMatchObject({ webhook_id: null, subscribed: false, due: true });
+      graphCalls.length = 0;
+      await subscribeAccounts(deps);
+      expect(await inbox(moved)).toMatchObject({ webhook_id: webhookId, subscribed: true });
+      expect(graphCalls.some((url) => url.includes("me/subscribed_apps"))).toBe(true);
+    } finally {
+      await sql(`DELETE FROM public.workspaces WHERE id = ANY($1::uuid[])`, [[first, second]]);
+      await sql(`DELETE FROM auth.users WHERE id = ANY($1::uuid[])`, [users]);
+    }
   });
 
   it("a login can sign in with a password that was only ever sent to the database as a hash", async () => {

@@ -418,16 +418,20 @@ sends people to a `convex.site` address:
 
 Bluesky has no developer app to register. Our app is described by a page we serve, and
 that page's address is our client id:
-`{CONNECTIONS_BASE_URL}/oauth/bluesky/client-metadata.json` (with our public key at
-`/oauth/bluesky/jwks.json`). It uses the official atproto OAuth (pushed requests, PKCE,
-DPoP-bound tokens, `private_key_jwt`), so nobody types a password into Post Social.
+`{CONNECTIONS_PUBLIC_URL}/oauth/bluesky/client-metadata.json`, i.e.
+`https://www.postsocial.xyz/oauth/bluesky/client-metadata.json` on prod and
+`https://dev.postsocial.xyz/oauth/bluesky/client-metadata.json` on dev (with our public key
+at `/oauth/bluesky/jwks.json`). Where `CONNECTIONS_PUBLIC_URL` isn't set, the code falls back
+to `CONNECTIONS_BASE_URL` (`backend/lib/connections/addresses.ts`). Bluesky only renews
+tokens under the client id they were issued to, so changing the client id makes every
+Bluesky account reconnect once; this happened to accounts connected before the move to AWS
+(2026-11-26). It uses the official atproto OAuth (pushed requests, PKCE, DPoP-bound tokens,
+`private_key_jwt`), so nobody types a password into Post Social.
 
 - **Secret.** `BLUESKY_CLIENT_JWK`: an ES256 private key as a JWK with a `kid`, one per
-  environment, on the `connections` function and the worker. Create and store it in one
-  step, without it being shown:
-  `scripts/insforge-env.sh dev secrets add BLUESKY_CLIENT_JWK "$(node -e 'const c=require("crypto");const {privateKey}=c.generateKeyPairSync("ec",{namedCurve:"P-256"});console.log(JSON.stringify({...privateKey.export({format:"jwk"}),kid:c.randomUUID().slice(0,8)}))')"`
-  Replacing it signs every Bluesky account out (their tokens are tied to our key), so
-  people reconnect.
+  environment, in the API's and the worker's settings (`postsocial/<env>/api` and
+  `postsocial/<env>/worker`). Replacing it signs every Bluesky account out (their tokens are
+  tied to our key), so people reconnect.
 - **Permissions.** `atproto transition:generic`: post and upload media for the account.
   Access lasts minutes and is renewed when used; each refresh token works once, so the
   worker holds the credential's lease while renewing.
@@ -575,7 +579,7 @@ wrong or expired.
   `cli/build.sh`; try it against dev with `node cli/dist/postsocial.mjs --base-url
   http://localhost:3333 <command>`. Its commands come from the server's OpenAPI document.
   **Not published yet:** publishing needs the owner's npm account (`npm login`, then
-  `cd cli && npm publish` after a build). Decide the license first.
+  `cd cli && npm publish` after a build). It is MIT (`cli/LICENSE`).
 - The Claude plugin (MCP server + `post-social` skill, and a marketplace file) lives in its
   own public repo, https://github.com/sirakinb/post-social-claude-plugin, not in this one.
   Claude's plugin directory reads that repo, and it can't be swapped for another after
