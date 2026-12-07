@@ -179,6 +179,27 @@ describe("comment-to-DM", () => {
     expect(saved.params).toEqual(["acc", "1784", ["comments", "messages"]]);
   });
 
+  it("takes the webhook id over from a disconnected copy of the account, e.g. one moved to another workspace", async () => {
+    const db = fakeSql();
+    const sql = (async (query: string, params: unknown[]) => {
+      if (query.includes("RETURNING ia.connected_account_id")) {
+        db.writes.push({ query, params });
+        return [{ connected_account_id: "old-acc" }];
+      }
+      return db.sql(query, params);
+    }) as Sql;
+    const logs: Array<[string, unknown]> = [];
+    expect(await subscribeAccounts({ ...deps(db, fakeGraph()), sql, log: (message, data) => logs.push([message, data]) })).toBe(1);
+    const release = db.writes.findIndex((w) => w.query.includes("RETURNING ia.connected_account_id"));
+    const claim = db.writes.findIndex((w) => w.query.includes("SET webhook_id"));
+    // Only a disconnected holder lets go, and before this account claims the id (a unique index).
+    expect(db.writes[release].query).toContain("a.health = 'disconnected'");
+    expect(db.writes[release].params).toEqual(["acc", "1784"]);
+    expect(release).toBeLessThan(claim);
+    expect(db.writes[claim].params).toEqual(["acc", "1784", ["comments", "messages"]]);
+    expect(logs).toContainEqual(["inbox webhook taken over", { account: "acc", from: ["old-acc"] }]);
+  });
+
   it("answers a Facebook Page comment the same way, by name, through the Page's Graph calls", async () => {
     const comment = facebookComment({ item: "comment", verb: "add", comment_id: "p1_c1", post_id: "page1_p1", parent_id: "page1_p1", from: { id: "psid9", name: "Jay Doe" }, message: "guide pls" })!;
     expect(comment).toEqual({ id: "p1_c1", text: "guide pls", from: { id: "psid9", name: "Jay Doe" }, media: { id: "page1_p1" }, parent_id: undefined });

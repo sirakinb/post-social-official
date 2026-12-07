@@ -178,6 +178,17 @@ export async function subscribeAccounts(deps: InboxDeps) {
       } else {
         await graph(deps, token, `${encodeURIComponent(webhookId)}/subscribed_apps?subscribed_fields=${fields.join(",")}`, { method: "POST", platform: "facebook" });
       }
+      // One social account belongs to one workspace, but a disconnected copy of it can still
+      // hold its webhook id: say it was moved to another workspace, and disconnected before
+      // disconnecting let go of the id (20261207120000). The live connection takes it over.
+      const released = await deps.sql<{ connected_account_id: string }>(
+        `UPDATE public.inbox_accounts ia SET subscribed_at = NULL, subscribed_fields = '{}', webhook_id = NULL
+         FROM public.connected_accounts a
+         WHERE a.id = ia.connected_account_id AND ia.webhook_id = $2 AND ia.connected_account_id <> $1 AND a.health = 'disconnected'
+         RETURNING ia.connected_account_id`,
+        [account.id, webhookId],
+      );
+      if (released.length) deps.log?.("inbox webhook taken over", { account: account.id, from: released.map((row) => row.connected_account_id) });
       await deps.sql(
         `UPDATE public.inbox_accounts SET webhook_id = $2, subscribed_fields = $3, subscribed_at = now(), last_error = NULL WHERE connected_account_id = $1`,
         [account.id, webhookId, fields],
