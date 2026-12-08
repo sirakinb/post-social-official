@@ -1066,7 +1066,7 @@ export const operations: Operation[] = [
     analytics: true,
     title: "Post stats",
     description:
-      "Lists published posts with their stats (views, likes, comments, shares, and saves, reposts or quotes where the platform reports them), plus totals per platform. Includes the same accounts' posts made outside Post Social (outside: true, no post_id), where the platform shares them. Sort by any stat to find what performed best. For each account's followers, reach, audience and best times, use get_analytics_overview.",
+      "Lists published posts with their stats (views, likes, comments, shares, and saves, reposts or quotes where the platform reports them), plus totals per platform. Includes the same accounts' posts made outside Post Social (outside: true, no post_id), where the platform shares them. Sort by any stat to find what performed best. A YouTube video posted through Post Social also carries more: watch_minutes, avg_view_seconds, avg_view_percent and subscribers_gained over its life (YouTube counts these two to three days late). For each account's followers, reach, audience and best times, use get_analytics_overview.",
     method: "GET",
     path: "/v1/analytics",
     input: {
@@ -1086,7 +1086,7 @@ export const operations: Operation[] = [
     analytics: true,
     title: "Account stats overview",
     description:
-      "The Analytics page's overview for a period: totals (posts, views, likes, comments, shares, saves, engagement rate, followers and follower change), a week-by-week series, and each account's followers, growth, engagement, and the platform's own account numbers (insights: views, reach per day, profile views, interactions) and audience (age, gender, country, city) where the platform shares them. Also the best hours to post (hour_of_week_utc: 0 is Monday 00:00 UTC), which formats and posting cadence do best, and how engagement builds up after posting. Counts posts made outside Post Social too. For the posts themselves, use list_analytics.",
+      "The Analytics page's overview for a period: totals (posts, views, likes, comments, shares, saves, engagement rate, followers and follower change), a week-by-week series, and each account's followers, growth, engagement, and the platform's own account numbers (insights: views, reach per day, profile views, interactions; for a YouTube channel also watch_minutes, subscribers_gained and subscribers_lost) and audience (age, gender, country, city; for a YouTube channel its viewers, and traffic: where views came from) where the platform shares them. Also the best hours to post (hour_of_week_utc: 0 is Monday 00:00 UTC), which formats and posting cadence do best, and how engagement builds up after posting. Counts posts made outside Post Social too. For the posts themselves, use list_analytics.",
     method: "GET",
     path: "/v1/analytics/overview",
     input: {

@@ -17,7 +17,7 @@ import { makePosters } from "./posters";
 import { syncAvatars } from "./avatars";
 import { runNextPublishJob } from "./publish/runner";
 import { runFollowerSweep } from "./analytics/followers";
-import { runAccountSweep } from "./analytics/account";
+import { purgeYouTubeStats, runAccountSweep } from "./analytics/account";
 import { runMetricsSweep } from "./analytics/runner";
 import { runStatsHealthCheck } from "./analytics/health";
 import { createAdminAlert } from "./alerts";
@@ -165,6 +165,8 @@ if (analyticsPlatforms.length || preview.platforms.length || (publicApiKey && pu
   // Whole-account numbers (each account's own posts, account insights, audience), about twice
   // a day per account, for the platforms read through their own API.
   void every(5 * 60 * 1000, "account stats sweep", () => runAccountSweep({ sql, setting: (name) => setting(name), platforms: analyticsPlatforms, log }));
+  // YouTube's stored numbers are kept only while they are being refreshed (see purgeYouTubeStats).
+  void every(6 * 60 * 60 * 1000, "youtube stats clean-up", () => purgeYouTubeStats(sql));
 }
 // Daily stats health check for every switched-on platform, alerting only the admin
 // (ALERT_EMAIL, plus PostHog). First run 10 minutes after start, so a deploy is checked.

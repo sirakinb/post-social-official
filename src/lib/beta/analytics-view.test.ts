@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canSeeSources, count, localSlot, percent, resultsOf, signed, sortPosts } from "./analytics-view";
+import { canSeeSources, count, localSlot, percent, resultsOf, signed, sortPosts, viewLength, watchTime } from "./analytics-view";
 
 describe("who sees where numbers came from", () => {
   it("everyone on dev; on production only the admins listed", () => {
@@ -55,5 +55,20 @@ describe("sorting posts", () => {
     expect(sortPosts(posts, "newest").map((p) => p.id)).toEqual(["new", "mid", "old"]);
     expect(sortPosts(posts, "engagements").map((p) => p.id)).toEqual(["old", "mid", "new"]);
     expect(sortPosts(posts, "rate").map((p) => p.id)).toEqual(["mid", "new", "old"]);
+  });
+});
+
+describe("YouTube watch time", () => {
+  it("says minutes watched the way people do", () => {
+    expect(watchTime(45)).toBe("45 min");
+    expect(watchTime(59.6)).toBe("60 min");
+    expect(watchTime(60)).toBe("1 hr");
+    expect(watchTime(750)).toBe("12.5 hr");
+    expect(watchTime(74_400)).toBe("1,240 hr");
+  });
+
+  it("shows an average view as minutes and seconds", () => {
+    expect(viewLength(42)).toBe("0:42");
+    expect(viewLength(725.4)).toBe("12:05");
   });
 });

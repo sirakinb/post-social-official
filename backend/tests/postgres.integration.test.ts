@@ -22,6 +22,11 @@ import { provisionWorkspace } from "../lib/signup";
 import { recordWorkerBeat, secondsSinceWorkerBeat } from "../lib/worker-heartbeat";
 import { createService } from "../service";
 import { subscribeAccounts } from "../../worker/src/inbox/runner";
+import { catchUpYouTubeComments, purgeYouTubeComments, resetYouTubeInbox, sendYouTube } from "../../worker/src/inbox/youtube";
+import { purgeYouTubeStats, runAccountSweep, type AccountRead } from "../../worker/src/analytics/account";
+import { analyticsDashboard } from "../lib/analytics-dashboard";
+import { createAutomation, getAutomation } from "../lib/inbox/automations";
+import { listComments } from "../lib/inbox/inbox";
 
 const enabled = process.env.POSTSOCIAL_PG_TESTS === "1";
 const port = process.env.LOCAL_DB_PORT ?? "55432";
@@ -751,6 +756,115 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       await sql(`DELETE FROM auth.users WHERE id = ANY($1::uuid[])`, [users]);
     }
   });
+
+  it("YouTube: a channel's comments, a keyword automation's reply, and its whole-channel numbers", async () => {
+    const ws = people.ada.workspaceId;
+    const caller: Caller = { userId: people.ada.id, displayName: `ada ${suffix}`, entryPoint: "ui" };
+    const manage = "https://www.googleapis.com/auth/youtube.force-ssl";
+    const [account] = await sql<{ id: string }>(
+      `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, capabilities, scopes)
+       VALUES ($1, 'youtube', $2, 'youtube', 'YouTube channel', '{}', $3) RETURNING id`,
+      [ws, `workspace:${ws}`, ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly", manage]],
+    );
+    try {
+      resetYouTubeInbox();
+      const at = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
+      const comment = (id: string, author: string, text: string, when: string, extra: Record<string, unknown> = {}) => ({
+        id,
+        snippet: { videoId: "vid-1_a", authorDisplayName: `@${author}`, authorChannelId: { value: `UC${author}` }, textDisplay: text, publishedAt: when, ...extra },
+      });
+      let published: unknown[] = [{ id: "c1", snippet: { videoId: "vid-1_a", topLevelComment: comment("c1", "fan", "Great video", at(3600)), totalReplyCount: 0 } }];
+      const held = [{ id: "c2", snippet: { videoId: "vid-1_a", topLevelComment: comment("c2", "spammer", "Buy now", at(1800), { moderationStatus: "heldForReview" }), totalReplyCount: 0 } }];
+      const sent: Array<{ method: string; url: URL; body: unknown }> = [];
+      const http = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+        const url = new URL(String(input));
+        const method = init.method ?? "GET";
+        if (method !== "GET") sent.push({ method, url, body: init.body ? JSON.parse(String(init.body)) : undefined });
+        if (url.pathname.endsWith("/channels")) return new Response(JSON.stringify({ items: [{ id: "UCown" }] }));
+        if (url.pathname.endsWith("/commentThreads")) return new Response(JSON.stringify({ items: url.searchParams.get("moderationStatus") === "heldForReview" ? held : published }));
+        if (url.pathname.endsWith("/comments") && method === "POST") return new Response(JSON.stringify({ id: `reply-${sent.length}`, snippet: { authorChannelId: { value: "UCown" } } }));
+        if (url.pathname.endsWith("/comments/setModerationStatus")) return new Response(null, { status: 204 });
+        return new Response(JSON.stringify({ error: { message: "unexpected" } }), { status: 500 });
+      }) as typeof fetch;
+      const deps = { sql, http, setting: (name: string) => (name === "INBOX_WORKSPACES" ? ws : ""), token: async () => "tok", linkBase: "https://www.postsocial.xyz" };
+      const inbox = { sql, inbox: { all: true, workspaces: [] } };
+      const comments = () => sql<{ id: string; platform_comment_id: string; hidden: boolean; from_account: boolean; replied: boolean; parent_comment_id: string | null }>(
+        `SELECT id, platform_comment_id, hidden, from_account, replied_at IS NOT NULL AS replied, parent_comment_id FROM public.inbox_comments WHERE connected_account_id = $1 AND deleted_at IS NULL ORDER BY created_at`,
+        [account.id],
+      );
+
+      // The channel's published and held comments arrive; reading them again changes nothing.
+      expect(await catchUpYouTubeComments(deps)).toBe(2);
+      await catchUpYouTubeComments(deps);
+      expect((await comments()).map((c) => [c.platform_comment_id, c.hidden])).toEqual([["c1", false], ["c2", true]]);
+      const listed = await listComments(inbox, caller, { workspace_id: ws, account_id: account.id });
+      expect(listed.comments.find((c) => c.text === "Great video")).toMatchObject({ can_dm: false, post_url: "https://www.youtube.com/watch?v=vid-1_a" });
+      // The Inbox lists the channel, and the composer knows it can use playlists.
+      expect((await inboxAccountsList(sql, caller, { workspace_id: ws })).accounts.map((a) => a.id)).toContain(account.id);
+      expect(((await composerPage(sql, caller, { workspace_id: ws })).accounts as Array<{ id: string; youtube_manage: boolean }>).find((a) => a.id === account.id)?.youtube_manage).toBe(true);
+
+      // A keyword automation: reply only, on a video whose id holds a hyphen.
+      const { automation } = await createAutomation(inbox, caller, { workspace_id: ws, account_id: account.id, name: "Guide", keywords: ["guide"], platform_post_id: "vid-1_a", comment_reply: "Here it is {username}" });
+      expect(automation).toMatchObject({ dm_message: "", comment_reply: "Here it is {username}", platform_post_id: "vid-1_a" });
+      // An earlier comment that matches is left alone; one written after the automation is answered once.
+      published = [
+        { id: "c4", snippet: { videoId: "vid-1_a", topLevelComment: comment("c4", "newfan", "GUIDE please", at(-2)), totalReplyCount: 0 } },
+        { id: "c3", snippet: { videoId: "vid-1_a", topLevelComment: comment("c3", "early", "send the guide", at(600)), totalReplyCount: 0 } },
+        ...published,
+      ];
+      const later = () => Date.now() + 5000;
+      await catchUpYouTubeComments(deps, later);
+      await catchUpYouTubeComments(deps, later);
+      expect(sent.filter((s) => s.method === "POST" && s.url.pathname.endsWith("/comments")).map((s) => s.body)).toEqual([{ snippet: { parentId: "c4", textOriginal: "Here it is @newfan" } }]);
+      const { activity } = await getAutomation(inbox, caller, { automation_id: automation.id });
+      expect(activity).toHaveLength(1);
+      expect(activity[0]).toMatchObject({ platform_comment_id: "c4", commenter_username: "newfan", status: "sent", reply_status: "sent", reason: null });
+      const after = await comments();
+      expect(after.find((c) => c.platform_comment_id === "c4")).toMatchObject({ replied: true });
+      expect(after.find((c) => c.from_account)).toMatchObject({ parent_comment_id: "c4" });
+
+      // Hiding from the Inbox holds the comment for review on YouTube.
+      await sendYouTube(deps, { id: account.id, display_name: "YouTube channel" }, { kind: "hide_comment", comment_id: after.find((c) => c.platform_comment_id === "c1")!.id, text: null });
+      expect(sent.at(-1)!.url.searchParams.get("moderationStatus")).toBe("heldForReview");
+      expect((await comments()).find((c) => c.platform_comment_id === "c1")?.hidden).toBe(true);
+
+      // The whole channel: its videos, each day's numbers, subscribers, and its real name.
+      const read: AccountRead = {
+        posts: [{ platformPostId: "vid-1_a", publishedAt: at(86_400), caption: "Launch day", permalink: "https://www.youtube.com/watch?v=vid-1_a", format: "video", views: 900, likes: 40, comments: 5, shares: 12 }],
+        insightDays: [
+          { day: at(2 * 86_400).slice(0, 10), views: 300, interactions: 27, watchMinutes: 410, subscribersGained: 6, subscribersLost: 1 },
+          { day: at(3 * 86_400).slice(0, 10), views: 250, watchMinutes: 380 },
+        ],
+        audience: { age: [{ label: "25-34", value: 55.5 }], traffic: [{ label: "Shorts feed", value: 600 }] },
+        followers: 1520,
+        profile: { handle: "akibuilds", displayName: "Aki Builds" },
+      };
+      const sweep = () => runAccountSweep({ sql, setting: () => "", platforms: ["youtube"], readers: { youtube: async () => read }, token: async () => "tok", onlyWorkspace: ws });
+      expect(await sweep()).toBe(1);
+      expect(await sql(`SELECT handle, display_name FROM public.connected_accounts WHERE id = $1`, [account.id])).toEqual([{ handle: "akibuilds", display_name: "Aki Builds" }]);
+      // The days are saved over themselves when YouTube corrects them.
+      read.insightDays![0].views = 320;
+      await sql(`UPDATE public.account_stats_syncs SET next_sync_at = now() WHERE connected_account_id = $1`, [account.id]);
+      expect(await sweep()).toBe(1);
+      const dashboard = await analyticsDashboard(sql, caller, ["youtube"], { workspace_id: ws, period: "last_30_days" });
+      const channel = dashboard.accounts.find((a) => a.id === account.id)!;
+      expect(channel).toMatchObject({ name: "Aki Builds", followers: 1520, posts: 1, outside_posts: 1 });
+      expect(channel.insights).toMatchObject({ days: 2, views: 570, interactions: 27, watch_minutes: 790, subscribers_gained: 6, subscribers_lost: 1 });
+      expect(channel.audience).toEqual(read.audience);
+      // The video can be changed from Analytics: the channel allowed managing it.
+      expect(dashboard.posts[0]).toMatchObject({ outside: true, youtube_video_id: "vid-1_a", stats: { views: 900, likes: 40, comments: 5, shares: 12 } });
+
+      // Nothing is removed while it is fresh; a disconnected channel's comments and numbers go at once.
+      expect(await purgeYouTubeStats(sql)).toBe(0);
+      expect(await purgeYouTubeComments(sql)).toBe(0);
+      await sql(`SELECT public.disconnect_account($1, 'Disconnected by a workspace member.')`, [account.id]);
+      expect(await purgeYouTubeStats(sql)).toBe(4); // the video, two days and the audience
+      expect(await purgeYouTubeComments(sql)).toBeGreaterThanOrEqual(4);
+      expect(await comments()).toEqual([]);
+    } finally {
+      await sql(`DELETE FROM public.connected_accounts WHERE id = $1`, [account.id]);
+    }
+  }, 60_000);
 
   it("a login can sign in with a password that was only ever sent to the database as a hash", async () => {
     // What migrate.mjs --bootstrap does on AWS for app_admin, on a throwaway login here.

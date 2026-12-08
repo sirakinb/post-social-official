@@ -15,7 +15,9 @@
 //   comments written after it was last changed and in the last two days: a channel's older
 //   comments arrive too when it is first read.
 // - Requests: reads cost 1 unit and every reply, hide or removal 50, from the project's 10,000
-//   a day. When the day's units run out, reading stops until midnight Pacific time. Automatic
+//   a day. A channel whose newest comment is over a day old is read hourly, and one with
+//   nothing in a week every three hours, so quiet channels don't use the units up. When the
+//   day's units run out, reading stops until midnight Pacific time. Automatic
 //   replies stop earlier (YOUTUBE_AUTO_REPLIES_PER_DAY, 100 unless set), so replies, hides and
 //   removals made by hand still go through.
 import type { Sql } from "../../../backend/lib/access";
@@ -60,13 +62,17 @@ function nextMidnightPacific(now: number) {
 // is read again only when someone has replied since.
 // settled: comments an automation has already dealt with, so they aren't looked up again on
 // every sweep while they are recent. Lost on a restart, where the database still says so.
-const state = { pausedUntil: 0, channels: new Map<string, string>(), replyTotals: new Map<string, number>(), settled: new Set<string>() };
+// readAfter: when a quiet channel is next read (see the header). Lost on a restart, which
+// only means one early read.
+const state = { pausedUntil: 0, channels: new Map<string, string>(), replyTotals: new Map<string, number>(), settled: new Set<string>(), readAfter: new Map<string, number>() };
 export function resetYouTubeInbox() {
   state.pausedUntil = 0;
   state.channels.clear();
   state.replyTotals.clear();
   state.settled.clear();
+  state.readAfter.clear();
 }
+const HOUR_MS = 3600_000;
 
 async function youtube(deps: InboxDeps, token: string, path: string, init: { method?: string; body?: unknown; now?: () => number } = {}): Promise<Json> {
   const response = await (deps.http ?? fetch)(`${API}${path}`, {
@@ -167,10 +173,12 @@ export async function catchUpYouTubeComments(deps: InboxDeps, now = Date.now) {
   if (now() < state.pausedUntil) return 0;
   let found = 0;
   for (const account of await channels(deps)) {
+    if (now() < (state.readAfter.get(account.id) ?? 0)) continue;
     try {
       const token = await tokenOf(deps, account);
       const channelId = await channelOf(deps, account, token, now);
       let rules: Promise<Rule[]> | null = null;
+      let newest = 0;
       // Held first: a comment in the published list is shown, whatever a held thread said of it.
       for (const held of [true, false]) {
         const body = await youtube(
@@ -199,6 +207,7 @@ export async function catchUpYouTubeComments(deps: InboxDeps, now = Date.now) {
             const saved = { ...row, parentId: row === top ? null : (row.parentId ?? top.id) };
             await save(deps, account, saved);
             found++;
+            newest = Math.max(newest, Date.parse(saved.at));
             // Someone else's comment that people can see: an automation may answer it.
             if (!saved.own && !saved.hidden && now() - Date.parse(saved.at) <= ANSWER_WITHIN_MS) {
               rules ??= activeRules(deps, account.id);
@@ -207,6 +216,10 @@ export async function catchUpYouTubeComments(deps: InboxDeps, now = Date.now) {
           }
         }
       }
+      // Every sweep while people are commenting; less often once the channel has gone quiet.
+      const quietFor = now() - newest;
+      if (quietFor > 24 * HOUR_MS) state.readAfter.set(account.id, now() + (quietFor > 7 * 24 * HOUR_MS ? 3 : 1) * HOUR_MS - 60_000);
+      else state.readAfter.delete(account.id);
     } catch (error) {
       deps.log?.("youtube comments catch-up failed", { account: account.id, error: (error as Error).message });
       if (now() < state.pausedUntil) break;

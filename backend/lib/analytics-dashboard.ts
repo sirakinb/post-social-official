@@ -32,6 +32,11 @@ export type PostRow = {
   reach?: number | string | null; // people who saw it, where the platform's own API reports it
   fetched_at: string | null;
   next_fetch_at: string | null;
+  // YouTube Analytics, over the video's life: minutes watched, and how long and how much of
+  // it people watch on average.
+  watch_minutes?: number | string | null;
+  avg_view_seconds?: number | string | null;
+  avg_view_percent?: number | string | null;
   // Posted on the account outside Post Social (whole-account analytics, account_posts).
   outside?: boolean;
   // A YouTube video's id, when its channel allowed managing it: the video can then be changed
@@ -43,9 +48,23 @@ export type AccountRow = { id: string; platform: Platform; display_name: string;
 export type FollowerRow = { connected_account_id: string; day: string; followers: number | string; source: "official" | "public" };
 export type DayRow = { destination_id: string; day: string } & Partial<Record<Counter, number | string | null>>;
 // One day of an account's own numbers, and its latest audience (whole-account analytics).
-export type InsightRow = { connected_account_id: string; day: string; views: number | string | null; reach: number | string | null; profile_views: number | string | null; interactions: number | string | null; engaged: number | string | null };
+// watch_minutes, subscribers_gained and subscribers_lost are YouTube's (YouTube Analytics).
+type Count = number | string | null;
+export type InsightRow = {
+  connected_account_id: string;
+  day: string;
+  views: Count;
+  reach: Count;
+  profile_views: Count;
+  interactions: Count;
+  engaged: Count;
+  watch_minutes?: Count;
+  subscribers_gained?: Count;
+  subscribers_lost?: Count;
+};
 export type Breakdown = Array<{ label: string; value: number }>;
-export type AudienceRow = { connected_account_id: string; breakdowns: Partial<Record<"age" | "gender" | "country" | "city", Breakdown>>; fetched_at: string };
+// traffic: where a YouTube channel's views came from.
+export type AudienceRow = { connected_account_id: string; breakdowns: Partial<Record<"age" | "gender" | "country" | "city" | "traffic", Breakdown>>; fetched_at: string };
 
 const DAY = 86_400_000;
 const round = (n: number, digits = 4) => Math.round(n * 10 ** digits) / 10 ** digits;
@@ -133,6 +152,9 @@ export function buildDashboard(input: {
         published_at: p.published_at,
         stats,
         reach: p.reach === null || p.reach === undefined ? null : Number(p.reach),
+        watch_minutes: numberOrNull(p.watch_minutes),
+        avg_view_seconds: numberOrNull(p.avg_view_seconds),
+        avg_view_percent: numberOrNull(p.avg_view_percent),
         engagements,
         engagement_rate: rate === null ? null : round(rate),
         source: (p.source ?? "official") as Source,
@@ -326,10 +348,16 @@ export function accountInsights(days: InsightRow[]) {
     interactions: total("interactions"),
     engaged: total("engaged"),
     reach_per_day: reachDays.length ? Math.round(reachDays.reduce((t, d) => t + Number(d.reach), 0) / reachDays.length) : null,
+    // YouTube: minutes its videos were watched, and subscribers gained and lost, over the period.
+    watch_minutes: total("watch_minutes"),
+    subscribers_gained: total("subscribers_gained"),
+    subscribers_lost: total("subscribers_lost"),
     since: [...days].sort((a, b) => a.day.localeCompare(b.day))[0].day,
   };
-  return [result.views, result.profile_views, result.interactions, result.engaged, result.reach_per_day].some((v) => v !== null) ? result : null;
+  return [result.views, result.profile_views, result.interactions, result.engaged, result.reach_per_day, result.watch_minutes, result.subscribers_gained, result.subscribers_lost].some((v) => v !== null) ? result : null;
 }
+
+const numberOrNull = (value: unknown) => (value === null || value === undefined || value === "" || Number.isNaN(Number(value)) ? null : Number(value));
 
 export type Dashboard = ReturnType<typeof buildDashboard>;
 
@@ -348,6 +376,9 @@ export async function analyticsDashboard(sql: Sql, caller: Caller, platforms: Pl
       `SELECT m.destination_id, m.post_id, m.platform, m.connected_account_id, m.published_at, m.views, m.likes, m.comments, m.shares,
          m.saves, m.reposts, m.quotes, m.source, m.fetched_at, m.next_fetch_at, left(p.caption, 200) AS caption, d.live_url,
          CASE WHEN m.extra->>'reach' ~ '^[0-9]+$' THEN (m.extra->>'reach')::bigint END AS reach,
+         CASE WHEN m.extra->>'watch_minutes' ~ '^[0-9.]+$' THEN (m.extra->>'watch_minutes')::numeric END AS watch_minutes,
+         CASE WHEN m.extra->>'avg_view_seconds' ~ '^[0-9.]+$' THEN (m.extra->>'avg_view_seconds')::numeric END AS avg_view_seconds,
+         CASE WHEN m.extra->>'avg_view_percent' ~ '^[0-9.]+$' THEN (m.extra->>'avg_view_percent')::numeric END AS avg_view_percent,
          a.display_name AS account,
          CASE WHEN m.platform = 'youtube' AND $5 = ANY(a.scopes) THEN d.platform_request_id END AS youtube_video_id,
          CASE WHEN EXISTS (SELECT 1 FROM public.post_media pm JOIN public.media_assets ma ON ma.id = pm.media_asset_id WHERE pm.post_id = m.post_id AND ma.media_type = 'video') THEN 'video'
@@ -377,7 +408,8 @@ export async function analyticsDashboard(sql: Sql, caller: Caller, platforms: Pl
       [input.workspace_id, enabled, platform, days, YOUTUBE_MANAGE_SCOPE],
     ),
     sql<InsightRow>(
-      `SELECT connected_account_id, to_char(day, 'YYYY-MM-DD') AS day, views, reach, profile_views, interactions, engaged
+      `SELECT connected_account_id, to_char(day, 'YYYY-MM-DD') AS day, views, reach, profile_views, interactions, engaged,
+         watch_minutes, subscribers_gained, subscribers_lost
        FROM public.account_insight_days WHERE workspace_id = $1 AND day >= (now() - make_interval(days => $2))::date`,
       [input.workspace_id, days],
     ),

@@ -70,7 +70,7 @@ const PLATFORMS: Platform[] = [
       "Optional: tags (500 characters in all), a category, made for kids, and whether subscribers are told.",
       "Cover: an image from your media library or a frame of the video.",
     ],
-    connect: "The account shows as a YouTube channel, because the permission Post Social asks for covers uploading only.",
+    connect: "A channel first shows as “YouTube channel”. Its real name appears once Post Social has read its stats or posted to it.",
   },
   {
     id: "linkedin",

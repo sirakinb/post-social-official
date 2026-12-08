@@ -96,6 +96,26 @@ describe("YouTube comments", () => {
     expect(inserted(writes).slice(0, 3).map((w) => w.params[2])).toEqual(["c1", "c1.r9", "c1.r1"]);
   });
 
+  it("reads a quiet channel less often: hourly after a day without comments, every three hours after a week", async () => {
+    const quiet = deps([mine, threads([thread(comment("c1", "fan", "Nice", 30))])]);
+    await catchUpYouTubeComments(quiet.d, () => NOW);
+    const reads = () => quiet.calls.filter((c) => c.url.pathname.endsWith("/commentThreads")).length;
+    expect(reads()).toBe(2);
+    await catchUpYouTubeComments(quiet.d, () => NOW + 15 * 60_000);
+    await catchUpYouTubeComments(quiet.d, () => NOW + 45 * 60_000);
+    expect(reads()).toBe(2);
+    await catchUpYouTubeComments(quiet.d, () => NOW + 60 * 60_000);
+    expect(reads()).toBe(4);
+
+    resetYouTubeInbox();
+    const silent = deps([mine, threads([])]);
+    await catchUpYouTubeComments(silent.d, () => NOW);
+    await catchUpYouTubeComments(silent.d, () => NOW + 2 * 3600_000);
+    expect(silent.calls.filter((c) => c.url.pathname.endsWith("/commentThreads"))).toHaveLength(2);
+    await catchUpYouTubeComments(silent.d, () => NOW + 3 * 3600_000);
+    expect(silent.calls.filter((c) => c.url.pathname.endsWith("/commentThreads"))).toHaveLength(4);
+  });
+
   it("reads nothing where the inbox is off", async () => {
     const { d, calls } = deps([]);
     d.setting = () => "";

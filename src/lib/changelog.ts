@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-08T20:05:00-05:00",
+    kind: "New",
+    title: "Your whole YouTube channel in Analytics",
+    body: "Analytics now covers your whole YouTube channel, not only the videos you posted through Post Social: every video from the last 90 days with its views, likes, comments and shares, your subscriber count, watch time, new subscribers, who watches (age, gender and country) and where views come from. Videos posted through Post Social also show how long people watched. Your channel now appears under its real name. If your YouTube numbers don't show, reconnect YouTube from Accounts.",
+  },
+  {
     at: "2026-12-08T20:00:00-05:00",
     kind: "New",
     title: "Regular YouTube videos",

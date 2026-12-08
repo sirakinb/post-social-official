@@ -8,7 +8,7 @@ import { useState, useSyncExternalStore } from "react";
 import { PlatformCardIcon } from "@/components/platform-logos";
 import { Card, CardHeader } from "@/components/beta/ui";
 import { cn } from "@/lib/utils";
-import { FORMAT_LABELS, PLATFORM_COLORS, POST_SORTS, TABS, count, localSlot, percent, resultsOf, signed, type Tab } from "@/lib/beta/analytics-view";
+import { FORMAT_LABELS, PLATFORM_COLORS, POST_SORTS, TABS, count, localSlot, percent, resultsOf, signed, viewLength, watchTime, type Tab } from "@/lib/beta/analytics-view";
 import type { Dashboard } from "../../../../../backend/lib/analytics-dashboard";
 import type { Platform } from "../../../../../backend/lib/connections/platforms";
 import { YouTubeVideoButton } from "./youtube-video";
@@ -318,14 +318,17 @@ export function AccountTable({ accounts, showSources }: { accounts: Account[]; s
 }
 
 // What each account did as a whole over the period, from the platform's own account numbers:
-// views and interactions added up, reach as a daily average, and profile visits.
+// views and interactions added up, reach as a daily average, profile visits, and for YouTube
+// how long its videos were watched and the subscribers it gained.
 function AccountActivity({ accounts, days }: { accounts: Account[]; days: number }) {
-  const shown = (key: "views" | "reach_per_day" | "profile_views" | "interactions") => accounts.some((a) => a.insights?.[key] !== null && a.insights?.[key] !== undefined);
+  const shown = (key: "views" | "reach_per_day" | "profile_views" | "interactions" | "watch_minutes" | "subscribers_gained") => accounts.some((a) => a.insights?.[key] !== null && a.insights?.[key] !== undefined);
   const columns = ([
     { key: "views", label: "Views", title: "Times the account's posts and profile were seen" },
     { key: "reach_per_day", label: "Reach per day", title: "People reached on an average day" },
     { key: "profile_views", label: "Profile visits", title: "Visits to the account's profile" },
     { key: "interactions", label: "Interactions", title: "Likes, comments, shares, saves and replies on everything the account posted" },
+    { key: "watch_minutes", label: "Watch time", title: "How long the channel's videos were watched (YouTube)" },
+    { key: "subscribers_gained", label: "New subscribers", title: "Subscribers the channel gained (YouTube). The ones it lost are not taken off." },
   ] as const).filter((c) => shown(c.key));
   return (
     <div className="overflow-x-auto">
@@ -350,7 +353,7 @@ function AccountActivity({ accounts, days }: { accounts: Account[]; days: number
               </td>
               {columns.map((c) => {
                 const value = a.insights?.[c.key];
-                return <td key={c.key} className="px-3 py-2.5 text-right tabular-nums text-ps-text">{value !== null && value !== undefined ? count(value) : ""}</td>;
+                return <td key={c.key} className="px-3 py-2.5 text-right tabular-nums text-ps-text">{value !== null && value !== undefined ? (c.key === "watch_minutes" ? watchTime(value) : count(value)) : ""}</td>;
               })}
             </tr>
           ))}
@@ -366,11 +369,12 @@ const AUDIENCE_PARTS = [
   { key: "city", label: "Top cities" },
   { key: "age", label: "Age" },
   { key: "gender", label: "Gender" },
+  { key: "traffic", label: "Where views come from" },
 ] as const;
 const GENDERS: Record<string, string> = { F: "Women", M: "Men", U: "Not shared" };
 
 // Who follows the account, as the platform reports it (Instagram and Threads, for accounts
-// with at least 100 followers).
+// with at least 100 followers), or who watches a YouTube channel and how they found it.
 function AudienceCard({ account: a }: { account: Account }) {
   const parts = AUDIENCE_PARTS.filter((p) => a.audience?.[p.key]?.length);
   return (
@@ -459,6 +463,17 @@ export function PostRow({ post, showSources, manageIn }: { post: Post; showSourc
               <span className="font-medium tabular-nums text-ps-text">{count(r.value)}</span> {r.label}
             </li>
           ))}
+          {post.watch_minutes !== null && post.watch_minutes !== undefined && (
+            <li className="rounded-full bg-ps-segment px-2 py-0.5 text-[11px] text-ps-muted">
+              <span className="font-medium tabular-nums text-ps-text">{watchTime(post.watch_minutes)}</span> watched
+            </li>
+          )}
+          {post.avg_view_seconds !== null && post.avg_view_seconds !== undefined && (
+            <li className="rounded-full bg-ps-segment px-2 py-0.5 text-[11px] text-ps-muted">
+              <span className="font-medium tabular-nums text-ps-text">{viewLength(post.avg_view_seconds)}</span> average view
+              {post.avg_view_percent !== null && post.avg_view_percent !== undefined && <> ({Math.round(post.avg_view_percent)}%)</>}
+            </li>
+          )}
         </ul>
       </div>
       {post.engagement_rate !== null && (

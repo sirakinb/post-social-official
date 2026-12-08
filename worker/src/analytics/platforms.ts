@@ -3,6 +3,7 @@
 // are listed in `unavailable` and left out, never reported as zero.
 import { parseJson } from "../json";
 import type { Platform } from "../../../backend/lib/connections/platforms";
+import { YOUTUBE_EPOCH, pacificDay, reportRows, reportUrl } from "./youtube-analytics";
 import { LINKEDIN_API, LINKEDIN_VERSION, isLinkedInPage, linkedinAuthor } from "../../../backend/lib/connections/linkedin";
 
 export type Counters = { views?: number; likes?: number; comments?: number; shares?: number; saves?: number; reposts?: number; quotes?: number };
@@ -126,11 +127,22 @@ async function threads(ctx: FetchContext): Promise<MetricsResult> {
 
 async function youtube(ctx: FetchContext): Promise<MetricsResult> {
   const token = await ctx.token();
+  const headers = { Authorization: `Bearer ${token}` };
   // Needs youtube.readonly; the upload permission alone cannot read statistics.
-  const body = await tryOr(() => getJson(ctx, `https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${encodeURIComponent(ctx.platformId)}`, { headers: { Authorization: `Bearer ${token}` } }));
+  const body = await tryOr(() => getJson(ctx, `https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${encodeURIComponent(ctx.platformId)}`, { headers }));
   if (!body) return { extra: {}, unavailable: ["views", "likes", "comments"] };
   const stats = body.items?.[0]?.statistics ?? {};
-  return { views: num(stats.viewCount), likes: num(stats.likeCount), comments: num(stats.commentCount), extra: {}, unavailable: [] };
+  const result: MetricsResult = { views: num(stats.viewCount), likes: num(stats.likeCount), comments: num(stats.commentCount), extra: {}, unavailable: [] };
+  // What only YouTube Analytics counts, over the video's whole life: shares, how long it was
+  // watched and the subscribers it brought. It runs two to three days behind and may not
+  // answer at all (a brand new video, or the report refused), so it only ever adds numbers.
+  const report = await tryOr(() =>
+    getJson(ctx, reportUrl({ startDate: YOUTUBE_EPOCH, endDate: pacificDay(Date.now()), metrics: "estimatedMinutesWatched,averageViewDuration,averageViewPercentage,shares,subscribersGained", filters: `video==${ctx.platformId}` }), { headers }),
+  );
+  const [row] = reportRows(report);
+  if (!row) return result;
+  const extra = { watch_minutes: num(row.estimatedMinutesWatched), avg_view_seconds: num(row.averageViewDuration), avg_view_percent: num(row.averageViewPercentage), subscribers_gained: num(row.subscribersGained) };
+  return { ...result, shares: num(row.shares), extra: Object.fromEntries(Object.entries(extra).filter(([, value]) => value !== undefined)) as Record<string, number> };
 }
 
 async function tiktok(ctx: FetchContext): Promise<MetricsResult> {
