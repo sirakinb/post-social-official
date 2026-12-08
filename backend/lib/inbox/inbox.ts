@@ -141,7 +141,7 @@ export async function listComments(deps: InboxDeps, caller: Caller, input: { wor
   const { limit, offset } = page(input);
   const comments = await deps.sql(
     `SELECT c.id, c.platform_comment_id, c.platform_post_id, c.commenter_username, c.text, c.hidden, c.replied_at, c.dm_sent_at, c.created_at, c.contact_id,
-            (a.platform NOT IN ('threads', 'linkedin') AND c.dm_sent_at IS NULL AND c.created_at > now() - interval '${PRIVATE_REPLY_DAYS} days') AS can_dm,
+            (a.platform NOT IN ('threads', 'linkedin', 'youtube') AND c.dm_sent_at IS NULL AND c.created_at > now() - interval '${PRIVATE_REPLY_DAYS} days') AS can_dm,
             (a.platform <> 'threads') AS can_delete,
             -- LinkedIn has no hiding for apps; its comments can be deleted instead.
             (a.platform <> 'linkedin') AS can_hide,
@@ -151,7 +151,9 @@ export async function listComments(deps: InboxDeps, caller: Caller, input: { wor
             ${ACCOUNT_JSON} AS account,
             (SELECT left(p.caption, 120) FROM public.destinations d JOIN public.posts p ON p.id = d.post_id
              WHERE d.connected_account_id = c.connected_account_id AND d.platform_request_id = c.platform_post_id LIMIT 1) AS post_caption,
-            (SELECT d.live_url FROM public.destinations d WHERE d.connected_account_id = c.connected_account_id AND d.platform_request_id = c.platform_post_id LIMIT 1) AS post_url,
+            -- A YouTube comment can be on any of the channel's videos, posted from here or not.
+            coalesce((SELECT d.live_url FROM public.destinations d WHERE d.connected_account_id = c.connected_account_id AND d.platform_request_id = c.platform_post_id LIMIT 1),
+                     CASE WHEN a.platform = 'youtube' AND c.platform_post_id IS NOT NULL THEN 'https://www.youtube.com/watch?v=' || c.platform_post_id END) AS post_url,
             (SELECT jsonb_agg(jsonb_build_object('kind', o.kind, 'status', o.status, 'error', o.error) ORDER BY o.created_at)
              FROM (SELECT DISTINCT ON (kind) kind, status, error, created_at FROM public.inbox_outbox
                    WHERE comment_id = c.id ORDER BY kind, created_at DESC) o
@@ -188,6 +190,7 @@ async function queueForComment(deps: InboxDeps, caller: Caller, kind: string, in
   if (kind === "private_reply") {
     if (comment.platform === "threads") throw new ApiError(409, "Threads has no DMs. Reply publicly instead.");
     if (comment.platform === "linkedin") throw new ApiError(409, "LinkedIn doesn't let apps send DMs from a Page. Reply publicly instead.");
+    if (comment.platform === "youtube") throw new ApiError(409, "YouTube has no DMs for apps. Reply publicly instead.");
     if (comment.dm_sent_at) throw new ApiError(409, "This commenter already got a DM for this comment. Meta allows one per comment.");
     if (Date.now() - Date.parse(comment.created_at) > PRIVATE_REPLY_DAYS * 86_400_000) throw new ApiError(409, `Meta only allows a DM to a commenter within ${PRIVATE_REPLY_DAYS} days of the comment.`);
     const [{ n }] = await deps.sql<{ n: number }>(`SELECT count(*)::int AS n FROM public.inbox_outbox WHERE comment_id = $1 AND kind = 'private_reply' AND status = 'queued'`, [id]);
@@ -205,7 +208,7 @@ export const replyToComment = (deps: InboxDeps, caller: Caller, input: { comment
 export const dmCommenter = (deps: InboxDeps, caller: Caller, input: { comment_id?: unknown; text?: unknown }) => queueForComment(deps, caller, "private_reply", input, message(input.text));
 export const hideComment = (deps: InboxDeps, caller: Caller, input: { comment_id?: unknown; hidden?: unknown }) =>
   queueForComment(deps, caller, input.hidden === false ? "unhide_comment" : "hide_comment", input, null);
-// Deletes a comment on Instagram or Facebook for good: someone's comment, or the account's own reply.
+// Deletes a comment for good (Instagram, Facebook, LinkedIn Pages, YouTube): someone's comment, or the account's own reply.
 export const deleteComment = (deps: InboxDeps, caller: Caller, input: { comment_id?: unknown }) => queueForComment(deps, caller, "delete_comment", input, null);
 
 // --- Contacts -------------------------------------------------------------------------

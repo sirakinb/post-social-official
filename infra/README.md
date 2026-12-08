@@ -90,6 +90,9 @@ website), never in the repo.
 - **Services:** `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`,
   `ALERT_EMAIL`, `POSTHOG_KEY`, `SCRAPECREATORS_API_KEY`
 - **Switches:** `ANALYTICS_PLATFORMS`, `ANALYTICS_PUBLIC_PLATFORMS`, `INBOX_WORKSPACES`,
+  `YOUTUBE_FULL_WORKSPACES` (optional, API only: workspace ids whose YouTube connection also
+  asks for the permissions Google's review has not approved yet, for comments in the Inbox,
+  playlists and changing a video after posting; `all` once Google has approved them),
   `AUTOMATION_CHARGES_FROM` (optional, API and worker: the first day, `YYYY-MM-DD` UTC, that
   automated DMs are charged for on that environment; it overrides the date in
   `backend/lib/pricing.ts`, so dev can start before prod),

@@ -133,10 +133,25 @@ export const INBOX_SCOPES: Partial<Record<Platform, string[]>> = {
 
 const inboxHere = (setting: Settings, workspaceId?: string | null) => Boolean(workspaceId) && inboxOn(inboxSwitch((name) => optional(setting, name)), workspaceId!);
 
+// YouTube beyond posting and post stats. One permission lets Post Social manage the channel:
+// read, answer, hide and remove comments, add videos to playlists, and change or delete a
+// video after it is posted. Google shows a warning screen for a permission its review has not
+// approved yet, so it is asked for only in the workspaces YOUTUBE_FULL_WORKSPACES lists (ids),
+// or everywhere once that says "all".
+export const YOUTUBE_MANAGE_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl";
+export const YOUTUBE_FULL_SCOPES = [YOUTUBE_MANAGE_SCOPE];
+
+export function youtubeFullHere(setting: Settings, workspaceId?: string | null) {
+  if (!workspaceId) return false;
+  const listed = optional(setting, "YOUTUBE_FULL_WORKSPACES").split(",").map((w) => w.trim().toLowerCase()).filter(Boolean);
+  return listed.includes("all") || listed.includes(workspaceId.toLowerCase());
+}
+
 export function scopesFor(platform: Platform, setting: Settings, workspaceId?: string | null) {
   // The Community Management app asks for its own set, stats and comments included.
   if (platform === "linkedin" && linkedinApp(setting).pages) return LINKEDIN_PAGES_SCOPES;
   const base = officialHere(platform, setting, workspaceId) ? [...SCOPES[platform], ...ANALYTICS_SCOPES[platform]] : SCOPES[platform];
+  if (platform === "youtube") return youtubeFullHere(setting, workspaceId) ? [...base, ...YOUTUBE_FULL_SCOPES] : base;
   return INBOX_SCOPES[platform] && inboxHere(setting, workspaceId) ? [...base, ...INBOX_SCOPES[platform]!] : base;
 }
 

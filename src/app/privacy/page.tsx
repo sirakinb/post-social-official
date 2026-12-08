@@ -197,6 +197,15 @@ export default function PrivacyPage() {
                   do not read your watch history, playlists, subscriptions, or
                   videos you did not publish through Post Social.
                 </li>
+                <li>
+                  <strong className="text-ink">youtube.force-ssl:</strong>{" "}
+                  requested only where YouTube comments are switched on for
+                  your workspace&apos;s Inbox. It lets us read the comments on
+                  your channel&apos;s videos and, when you or an AI app you
+                  connected ask, post your reply, hide a comment, show it again
+                  or remove it. We do not use it to change or delete your
+                  videos, playlists or channel settings.
+                </li>
               </ul>
               <p className="mt-2 text-sm leading-relaxed">
                 The Google user data we store are your OAuth access and refresh
@@ -205,6 +214,10 @@ export default function PrivacyPage() {
                 posts you publish, and those videos&apos; view, like and comment
                 counts. The counts are refreshed for 30 days after a video is
                 published and are shown only to members of your workspace.
+                Where YouTube comments are switched on, we also store comments
+                on your channel&apos;s videos (the text, the commenter&apos;s
+                channel name and ID, and the video ID) for no more than 30
+                days, and delete them when you disconnect YouTube.
                 Everything is deleted when you delete your workspace, and the
                 tokens are deleted as soon as you disconnect YouTube. Google
                 user data is shared only with YouTube itself to perform the

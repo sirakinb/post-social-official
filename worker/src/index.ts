@@ -28,6 +28,7 @@ import { createTelemetry } from "../../backend/lib/telemetry";
 import { runInboxSweep, subscribeAccounts } from "./inbox/runner";
 import { catchUpThreadsReplies, fillContactProfiles, runOutbox } from "./inbox/inbox";
 import { catchUpLinkedInComments, purgeLinkedInComments } from "./inbox/linkedin";
+import { catchUpYouTubeComments, purgeYouTubeComments } from "./inbox/youtube";
 
 function setting(name: string, fallback?: string) {
   const value = process.env[name] ?? fallback;
@@ -211,4 +212,7 @@ if (inboxOnHere && linkBase) {
   // LinkedIn Pages send no webhooks: their comments are read every 5 minutes, and leave the
   // inbox after 48 hours (LinkedIn's storage rule).
   void every(5 * 60 * 1000, "linkedin comments", async () => (await catchUpLinkedInComments(inboxDeps)) + (await purgeLinkedInComments(inboxDeps.sql)));
+  // YouTube sends no comment webhooks either: each channel's comments are read every 15 minutes
+  // (two of the Google project's daily units a time), and leave the inbox after 30 days.
+  void every(15 * 60 * 1000, "youtube comments", async () => (await catchUpYouTubeComments(inboxDeps)) + (await purgeYouTubeComments(inboxDeps.sql)));
 }

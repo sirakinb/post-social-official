@@ -138,12 +138,15 @@ export async function mediaByIds(sql: Sql, caller: Caller, input: { workspace_id
 }
 
 // The accounts the Inbox works with: Instagram, Facebook Pages, Threads and LinkedIn that
-// are still connected. (The page keeps LinkedIn Company Pages only.)
+// are still connected (the page keeps LinkedIn Company Pages only), and YouTube channels
+// that allowed managing comments.
 export async function inboxAccountsList(sql: Sql, caller: Caller, input: { workspace_id?: unknown }) {
   const workspaceId = await memberOf(sql, caller, input);
   const accounts = await sql(
     `SELECT id, platform, handle, display_name, external_account_id FROM public.connected_accounts
-     WHERE workspace_id = $1 AND platform IN ('instagram', 'facebook', 'threads', 'linkedin') AND health <> 'disconnected'
+     WHERE workspace_id = $1 AND health <> 'disconnected'
+       AND (platform IN ('instagram', 'facebook', 'threads', 'linkedin')
+            OR (platform = 'youtube' AND 'https://www.googleapis.com/auth/youtube.force-ssl' = ANY(scopes)))
      ORDER BY display_name`,
     [workspaceId],
   );
