@@ -14,10 +14,11 @@ export default async function NewAutomationPage({ searchParams }: { searchParams
   if (!workspace) return <p className="p-8 text-ps-muted">You are not a member of any workspace yet.</p>;
   const status = await callServer<{ enabled: boolean }>("inbox_status", { workspace_id: workspace.id });
   if (!status?.enabled || workspace.role === "reviewer") notFound();
-  // Automations run on Instagram, Facebook Pages and Threads (the Inbox also lists LinkedIn).
+  // Automations run on Instagram, Facebook Pages, Threads and YouTube channels that allowed
+  // managing comments (the Inbox also lists LinkedIn).
   const accounts = pageReadsViaApi()
     ? ((await callServer<{ accounts: Array<AccountOption & { external_account_id?: string }> }>("inbox_accounts", { workspace_id: workspace.id }))?.accounts ?? [])
-        .filter((a) => ["instagram", "facebook", "threads"].includes(String(a.platform)))
+        .filter((a) => ["instagram", "facebook", "threads", "youtube"].includes(String(a.platform)))
         .map(({ external_account_id: _, ...a }) => a as AccountOption)
     : (((await client.database.from("connected_accounts").select("id, platform, handle, display_name").eq("workspace_id", workspace.id).in("platform", ["instagram", "facebook", "threads"]).neq("health", "disconnected").order("display_name")).data ?? []) as AccountOption[]);
   const back = `/beta/inbox/automations${params.workspace ? `?workspace=${encodeURIComponent(params.workspace)}` : ""}`;
@@ -31,8 +32,8 @@ export default async function NewAutomationPage({ searchParams }: { searchParams
         <AutomationForm workspaceId={workspace.id} accounts={accounts} backHref={back} />
       ) : (
         <Card className="mt-6 p-8 text-center">
-          <p className="m-0 text-[15px] font-medium">Connect an Instagram, Facebook or Threads account first</p>
-          <p className="mt-1 text-ps-muted">Automations answer comments on Instagram Business and Creator accounts, Facebook Pages and Threads.</p>
+          <p className="m-0 text-[15px] font-medium">Connect an Instagram, Facebook, Threads or YouTube account first</p>
+          <p className="mt-1 text-ps-muted">Automations answer comments on Instagram Business and Creator accounts, Facebook Pages, Threads and YouTube channels.</p>
           <Link href="/beta/accounts" className="mt-3 inline-flex h-9 items-center rounded-lg bg-ps-plum px-3.5 text-[13px] font-medium text-ps-ground">Go to Accounts</Link>
         </Card>
       )}

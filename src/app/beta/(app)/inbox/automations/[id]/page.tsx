@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { LocalTime } from "@/components/beta/local-time";
 import { Card, Status } from "@/components/beta/ui";
 import { callServer, loadViewer } from "@/lib/beta/workspace";
+import { accountName, REPLY_ONLY_PLATFORMS } from "../../account-label";
 import { AutomationForm } from "../automation-form";
 import type { ActivityRow, AutomationRow } from "../types";
 import { AutomationControls } from "./controls";
@@ -22,7 +23,7 @@ function Tile(props: { label: string; value: string; note?: string }) {
 }
 
 const outcome: Record<ActivityRow["status"], { tone: "live" | "failed" | "quiet"; label: string }> = {
-  sent: { tone: "live", label: "DM sent" },
+  sent: { tone: "live", label: "Sent" },
   failed: { tone: "failed", label: "Didn't send" },
   skipped: { tone: "quiet", label: "Skipped" },
 };
@@ -43,6 +44,8 @@ export default async function AutomationPage({ params, searchParams }: { params:
   const ws = query.workspace ? `?workspace=${encodeURIComponent(query.workspace)}` : "";
   const back = `/beta/inbox/automations${ws}`;
   const editing = canEdit && query.edit === "1";
+  // Threads and YouTube have no DMs for apps: there the automation's answer is its public reply.
+  const replyOnly = REPLY_ONLY_PLATFORMS.includes(a.account?.platform ?? "");
   const rate = a.sent && a.dm_buttons.length ? `${Math.round((a.people_clicked / a.sent) * 100)}% of people who got the DM` : undefined;
 
   return (
@@ -54,7 +57,7 @@ export default async function AutomationPage({ params, searchParams }: { params:
             {a.name} {a.is_active ? <Status tone="live" label="On" /> : <Status tone="quiet" label="Paused" />}
           </h1>
           <p className="mt-1 text-ps-muted">
-            {a.account?.handle ? `@${a.account.handle}` : a.account?.display_name} · {a.platform_post_id ? "One post" : "Every post"} ·{" "}
+            {a.account ? accountName(a.account) : null} · {a.platform_post_id ? "One post" : "Every post"} ·{" "}
             {a.keywords.length ? `Keywords: ${a.keywords.map((k) => k.toUpperCase()).join(", ")}` : "Any comment"}
           </p>
         </div>
@@ -72,7 +75,7 @@ export default async function AutomationPage({ params, searchParams }: { params:
         <>
           <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Tile label="Comments matched" value={count(a.triggered)} />
-            <Tile label="DMs sent" value={count(a.sent)} note={a.failed ? `${count(a.failed)} didn't send` : undefined} />
+            <Tile label={replyOnly ? "Replies sent" : "DMs sent"} value={count(a.sent)} note={a.failed ? `${count(a.failed)} didn't send` : undefined} />
             <Tile label="Link clicks" value={a.dm_buttons.length ? count(a.clicks) : "—"} note={a.dm_buttons.length ? undefined : "No link buttons"} />
             <Tile label="People who clicked" value={a.dm_buttons.length ? count(a.people_clicked) : "—"} note={rate} />
           </div>
@@ -82,14 +85,14 @@ export default async function AutomationPage({ params, searchParams }: { params:
               <h2 className="m-0 text-[13px] font-medium">Activity</h2>
             </div>
             {activity.length === 0 ? (
-              <p className="m-0 px-4 py-8 text-center text-ps-muted">Nothing yet. Comments that match show up here within seconds.</p>
+              <p className="m-0 px-4 py-8 text-center text-ps-muted">Nothing yet. Comments that match show up here {a.account?.platform === "youtube" ? "within 15 minutes" : "within seconds"}.</p>
             ) : (
               <table className="w-full min-w-[720px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-ps-line text-xs text-ps-subtle">
                     <th className="px-4 py-2.5 font-normal">When</th>
                     <th className="px-4 py-2.5 font-normal">Comment</th>
-                    <th className="px-4 py-2.5 font-normal">DM</th>
+                    <th className="px-4 py-2.5 font-normal">{replyOnly ? "Answer" : "DM"}</th>
                     <th className="px-4 py-2.5 font-normal">Public reply</th>
                     <th className="px-4 py-2.5 text-right font-normal">Clicks</th>
                   </tr>

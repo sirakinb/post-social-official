@@ -10,13 +10,19 @@ const ago = (hours: number) => new Date(NOW - hours * 3600_000).toISOString();
 
 type Route = (url: URL, init: RequestInit) => Response | undefined;
 
-function deps(routes: Route[], rows: { comment?: Record<string, unknown>; accounts?: unknown[] } = {}) {
+type Rows = { comment?: Record<string, unknown>; accounts?: unknown[]; rules?: unknown[]; answeredBefore?: number; sentToday?: number; claimed?: boolean };
+
+function deps(routes: Route[], rows: Rows = {}, settings: Record<string, string> = {}) {
   const writes: Array<{ query: string; params: unknown[] }> = [];
   const calls: Array<{ method: string; url: URL; body: unknown }> = [];
   const sql = (async (query: string, params: unknown[] = []) => {
     if (query.includes("FROM public.connected_accounts a") && query.includes("a.platform = 'youtube'") && query.startsWith("SELECT")) return rows.accounts ?? [CHANNEL];
     if (query.includes("SELECT platform_comment_id, platform_post_id, parent_comment_id")) return rows.comment ? [rows.comment] : [];
+    if (query.includes("FROM public.comment_automations")) return rows.rules ?? [];
+    if (query.includes("commenter_id = $2 AND status = 'sent'")) return [{ n: rows.answeredBefore ?? 0 }];
+    if (query.includes("a.platform = 'youtube' AND r.status = 'sent'")) return [{ n: rows.sentToday ?? 0 }];
     writes.push({ query, params });
+    if (query.includes("INSERT INTO public.automation_runs")) return rows.claimed === false ? [] : [{ id: "run-1" }];
     return [];
   }) as unknown as Sql;
   const http = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -28,7 +34,7 @@ function deps(routes: Route[], rows: { comment?: Record<string, unknown>; accoun
     }
     return new Response(JSON.stringify({ error: { message: "unexpected" } }), { status: 500 });
   }) as typeof fetch;
-  const d: InboxDeps = { sql, setting: (name) => (name === "INBOX_WORKSPACES" ? "w1" : ""), linkBase: "https://x", http, token: async () => "tok" };
+  const d: InboxDeps = { sql, setting: (name) => settings[name] ?? (name === "INBOX_WORKSPACES" ? "w1" : ""), linkBase: "https://x", http, token: async () => "tok", random: () => 0 };
   return { d, writes, calls };
 }
 
@@ -133,7 +139,7 @@ describe("YouTube inbox actions", () => {
     await sendYouTube(d, CHANNEL, { kind: "comment_reply", comment_id: "row-1", text: "Thank you" });
     expect(calls[0].body).toEqual({ snippet: { parentId: "c1", textOriginal: "Thank you" } });
     expect(inserted(writes)[0].params).toEqual(["w1", "acc-1", "c1.new", "vid1", "c1", CHANNEL_ID, "Thank you"]);
-    expect(writes.some((w) => w.query.includes("SET replied_at = now()"))).toBe(true);
+    expect(writes.find((w) => w.query.includes("SET replied_at = coalesce(replied_at, now())"))?.params).toEqual(["acc-1", "c1"]);
   });
 
   it("answers a reply under the thread's top comment", async () => {
@@ -183,5 +189,97 @@ describe("YouTube inbox actions", () => {
     await expect(sendYouTube(d, CHANNEL, { kind: "private_reply", comment_id: "row-1", text: "hi" })).rejects.toThrow("YouTube has no DMs for apps");
     const old = deps([() => json({ error: { message: "Insufficient Permission", errors: [{ reason: "insufficientPermissions" }] } }, 403)], { comment: stored });
     await expect(sendYouTube(old.d, CHANNEL, { kind: "comment_reply", comment_id: "row-1", text: "hi" })).rejects.toThrow("Reconnect YouTube");
+  });
+});
+
+describe("YouTube keyword automations", () => {
+  beforeEach(() => resetYouTubeInbox());
+  const rule = (extra: Record<string, unknown> = {}) => ({
+    id: "rule-1", workspace_id: "w1", platform_post_id: null, keywords: ["guide"], match_mode: "word", exclude_keywords: [],
+    created_at: ago(72), updated_at: ago(24), comment_reply: "Here you go {username}", comment_reply_variations: [], repeat_mode: "once", ...extra,
+  });
+  const posted: Route = (u, init) => (u.pathname.endsWith("/comments") && init.method === "POST" ? json({ id: "c1.auto", snippet: { authorChannelId: { value: CHANNEL_ID } } }) : undefined);
+  const replies = (calls: Array<{ method: string; body: unknown }>) => calls.filter((c) => c.method === "POST").map((c) => c.body);
+  const runs = (writes: Array<{ query: string; params: unknown[] }>) => writes.filter((w) => w.query.includes("automation_runs"));
+
+  it("answers a new comment that matches with the public reply, once", async () => {
+    const { d, writes, calls } = deps([mine, threads([thread(comment("c1", "fan", "Send the GUIDE please", 1))]), posted], { rules: [rule()] });
+    await catchUpYouTubeComments(d, () => NOW);
+    expect(replies(calls)).toEqual([{ snippet: { parentId: "c1", textOriginal: "Here you go @fan" } }]);
+    const [claim, outcome] = runs(writes);
+    // workspace, automation, account, comment, video, commenter, handle, text, reason
+    expect(claim.params).toEqual(["w1", "rule-1", "acc-1", "c1", "vid1", "UCfan", "fan", "Send the GUIDE please", "Sending"]);
+    expect(outcome.params).toEqual(["run-1", "sent", null]);
+    // The reply is kept in the inbox and the comment counts as replied.
+    expect(inserted(writes).at(-1)?.params).toEqual(["w1", "acc-1", "c1.auto", "vid1", "c1", CHANNEL_ID, "Here you go @fan"]);
+    // The comment is read again on the next sweep and left alone.
+    await catchUpYouTubeComments(d, () => NOW + 900_000);
+    expect(replies(calls)).toHaveLength(1);
+  });
+
+  it("answers a reply inside a thread under the thread's top comment", async () => {
+    const inThread = comment("c1.r1", "fan", "guide", 1, { parentId: "c1" });
+    const { d, calls } = deps([mine, threads([thread(comment("c1", "other", "Nice", 3), [inThread])]), posted], { rules: [rule()] });
+    await catchUpYouTubeComments(d, () => NOW);
+    expect(replies(calls)).toEqual([{ snippet: { parentId: "c1", textOriginal: "Here you go @fan" } }]);
+  });
+
+  it("leaves alone the channel's own comments, held ones, old ones, ones from before the automation changed, and ones that don't match", async () => {
+    const { d, writes, calls } = deps(
+      [
+        mine,
+        threads(
+          [
+            thread(comment("own", "own", "guide", 1, { authorChannelId: { value: CHANNEL_ID } })),
+            thread(comment("old", "fan", "guide", 49)),
+            thread(comment("before", "fan", "guide", 30)), // the automation was last changed 24 hours ago
+            thread(comment("other", "fan", "Great video", 1)),
+          ],
+          [thread(comment("held", "spammer", "guide", 1, { moderationStatus: "heldForReview" }))],
+        ),
+        posted,
+      ],
+      { rules: [rule()] },
+    );
+    await catchUpYouTubeComments(d, () => NOW);
+    expect(replies(calls)).toEqual([]);
+    expect(runs(writes)).toEqual([]);
+  });
+
+  it("keeps to one video when the automation names one", async () => {
+    const { d, calls } = deps([mine, threads([thread(comment("c1", "fan", "guide", 1))]), posted], { rules: [rule({ platform_post_id: "another-video" })] });
+    await catchUpYouTubeComments(d, () => NOW);
+    expect(replies(calls)).toEqual([]);
+  });
+
+  it("answers a person once, stops at the day's limit, and never answers a comment another run has claimed", async () => {
+    const one = [mine, threads([thread(comment("c1", "fan", "guide", 1))]), posted];
+    const again = deps(one, { rules: [rule()], answeredBefore: 1 });
+    await catchUpYouTubeComments(again.d, () => NOW);
+    expect(replies(again.calls)).toEqual([]);
+    expect(runs(again.writes)[0].params[8]).toBe("Already answered this person");
+
+    resetYouTubeInbox();
+    const full = deps(one, { rules: [rule()], sentToday: 5 }, { YOUTUBE_AUTO_REPLIES_PER_DAY: "5" });
+    await catchUpYouTubeComments(full.d, () => NOW);
+    expect(replies(full.calls)).toEqual([]);
+    expect(String(runs(full.writes)[0].params[8])).toMatch(/automatic YouTube replies are used up/);
+
+    resetYouTubeInbox();
+    const everyTime = deps(one, { rules: [rule({ repeat_mode: "every_comment" })], answeredBefore: 1 });
+    await catchUpYouTubeComments(everyTime.d, () => NOW);
+    expect(replies(everyTime.calls)).toHaveLength(1);
+
+    resetYouTubeInbox();
+    const taken = deps(one, { rules: [rule()], claimed: false });
+    await catchUpYouTubeComments(taken.d, () => NOW);
+    expect(replies(taken.calls)).toEqual([]);
+  });
+
+  it("records why a reply didn't go out", async () => {
+    const refused: Route = (u, init) => (u.pathname.endsWith("/comments") && init.method === "POST" ? json({ error: { message: "Comments are turned off", errors: [{ reason: "forbidden" }] } }, 403) : undefined);
+    const { d, writes } = deps([mine, threads([thread(comment("c1", "fan", "guide", 1))]), refused], { rules: [rule()] });
+    expect(await catchUpYouTubeComments(d, () => NOW)).toBe(1);
+    expect(runs(writes)[1].params).toEqual(["run-1", "failed", "Comments are turned off"]);
   });
 });

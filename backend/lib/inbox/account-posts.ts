@@ -1,7 +1,8 @@
 // An account's recent posts, read straight from the platform (Instagram, Facebook Pages,
-// Threads), so an automation can be attached to any post on the account: published through
-// Post Social or made in the platform's own app, seconds ago or months ago. Listing an
-// account's own posts needs only its basic access, which every connection has.
+// Threads, YouTube), so an automation can be attached to any post on the account: published
+// through Post Social or made in the platform's own app, seconds ago or months ago. Listing an
+// account's own posts needs only its basic access, which every connection has; a YouTube
+// channel's videos need the permission its automations need anyway.
 import type { Sql } from "../access";
 import type { Platform, Settings } from "../connections/platforms";
 import { accountToken } from "../../../worker/src/credentials";
@@ -23,6 +24,7 @@ const TIMEOUT_MS = 8000;
 const IG = "https://graph.instagram.com/v25.0";
 const FB = "https://graph.facebook.com/v25.0";
 const TH = "https://graph.threads.net/v1.0";
+const YT = "https://www.googleapis.com/youtube/v3";
 
 // The platform's "next page" address carries our access token, so it never leaves the server.
 // The cursor we hand out holds only its paging values, and only these are ever put back.
@@ -108,9 +110,50 @@ const READERS: Record<string, { url: (account: LiveAccount) => string; post: (it
 // never reach us, so they can't carry an automation.
 const usable = (platform: string, item: Item) => !(platform === "threads" && item.media_type === "REPOST_FACADE");
 
+// YouTube answers with JSON and its own paging: the access goes in a header, never the address.
+async function youtubeGet(deps: LiveDeps, token: string, path: string) {
+  const response = await (deps.http ?? fetch)(`${YT}${path}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const body = (await response.json().catch(() => null)) as { items?: Item[]; nextPageToken?: string; error?: unknown } | null;
+  if (!response.ok || !body || body.error || !Array.isArray(body.items)) throw new Error(`YouTube didn't return the list (HTTP ${response.status}).`);
+  return body as { items: Item[]; nextPageToken?: string };
+}
+
+// The channel this connection manages, and the playlist that holds every video it uploaded.
+async function youtubeChannel(deps: LiveDeps, token: string) {
+  const [channel] = (await youtubeGet(deps, token, "/channels?part=contentDetails&mine=true")).items as Array<{ id?: unknown; contentDetails?: { relatedPlaylists?: { uploads?: unknown } } }>;
+  const id = typeof channel?.id === "string" ? channel.id : null;
+  const uploads = typeof channel?.contentDetails?.relatedPlaylists?.uploads === "string" ? channel.contentDetails.relatedPlaylists.uploads : null;
+  if (!id || !uploads) throw new Error("This Google account has no YouTube channel.");
+  return { id, uploads };
+}
+
+// A channel's videos, newest first: Shorts, regular videos, and ones uploaded in YouTube itself.
+async function youtubePosts(deps: LiveDeps, account: LiveAccount, cursor?: unknown): Promise<LivePage> {
+  const token = await accountToken(deps, { id: account.id, platform: "youtube", displayName: account.display_name });
+  const { uploads } = await youtubeChannel(deps, token);
+  const page = decodeCursor(cursor).find(([key]) => key === "after")?.[1];
+  const body = await youtubeGet(deps, token, `/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(uploads)}&maxResults=${PAGE_SIZE}${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`);
+  const posts = (body.items as Array<{ snippet?: { title?: unknown; publishedAt?: unknown; thumbnails?: Record<string, { url?: unknown } | undefined> }; contentDetails?: { videoId?: unknown; videoPublishedAt?: unknown } }>)
+    .map((item): Omit<LivePost, "published_at"> & { published_at: string | null } => {
+      const id = typeof item.contentDetails?.videoId === "string" ? item.contentDetails.videoId : "";
+      const thumbnails = item.snippet?.thumbnails ?? {};
+      return {
+        platform_post_id: id,
+        caption: clip(item.snippet?.title),
+        published_at: iso(item.contentDetails?.videoPublishedAt ?? item.snippet?.publishedAt),
+        live_url: `https://www.youtube.com/watch?v=${id}`,
+        thumbnail_url: link(thumbnails.medium?.url) ?? link(thumbnails.default?.url),
+        format: "video",
+      };
+    })
+    .filter((post): post is LivePost => Boolean(post.published_at && /^[0-9A-Za-z_-]{6,20}$/.test(post.platform_post_id)));
+  return { posts, next_cursor: body.nextPageToken ? encodeCursor(`https://cursor.invalid/?after=${encodeURIComponent(body.nextPageToken)}`) : null };
+}
+
 // One page of the account's posts, newest first. Throws when the platform can't be read
 // (expired access, an outage, a timeout); the caller falls back to the posts we have saved.
 export async function liveAccountPosts(deps: LiveDeps, account: LiveAccount, cursor?: unknown): Promise<LivePage> {
+  if (account.platform === "youtube") return youtubePosts(deps, account, cursor);
   const reader = READERS[account.platform];
   if (!reader) throw new Error(`No post list for ${account.platform}.`);
   const token = await accountToken(deps, { id: account.id, platform: account.platform as Platform, displayName: account.display_name });
@@ -133,6 +176,17 @@ export async function liveAccountPosts(deps: LiveDeps, account: LiveAccount, cur
 // saving one is refused, but only when the platform says clearly that the post isn't there.
 export async function postOnAccount(deps: LiveDeps, account: LiveAccount, platformPostId: string): Promise<boolean | null> {
   if (account.platform === "facebook") return platformPostId.startsWith(`${account.external_account_id}_`);
+  if (account.platform === "youtube") {
+    // A video names its channel; it is the account's when that is the channel signed in.
+    try {
+      const token = await accountToken(deps, { id: account.id, platform: "youtube", displayName: account.display_name });
+      const [{ id }, found] = await Promise.all([youtubeChannel(deps, token), youtubeGet(deps, token, `/videos?part=snippet&id=${encodeURIComponent(platformPostId)}`)]);
+      const owner = (found.items[0] as { snippet?: { channelId?: unknown } } | undefined)?.snippet?.channelId;
+      return owner === id;
+    } catch {
+      return null;
+    }
+  }
   const base = account.platform === "instagram" ? IG : account.platform === "threads" ? TH : null;
   if (!base) return null;
   try {

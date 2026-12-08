@@ -1,8 +1,8 @@
 import { Label, PlatformMark } from "@/components/beta/ui";
 
 // The follower's side of an automation, step by step: their comment, the DM they get (with its
-// link buttons), and the public reply under their comment. Threads has no DMs, so there it's
-// the comment and the reply.
+// link buttons), and the public reply under their comment. Threads and YouTube have no DMs for apps, so
+// there it's the comment and the reply.
 export function AutomationPreview(props: {
   platform: string;
   account: string;

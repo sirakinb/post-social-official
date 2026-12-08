@@ -3,6 +3,7 @@
 // only). Scopes are exactly those in the PRD, section 6. Bluesky's sign-in is different
 // (pushed requests and DPoP-bound tokens) and lives in atproto.ts.
 import { inboxOn, inboxSwitch } from "../inbox/automations";
+import { YOUTUBE_MANAGE_SCOPE } from "./youtube-access";
 import { BLUESKY_SCOPE, publicProfile, refreshSession, revokeSession, type BlueskySession } from "./atproto";
 import type { TokenSet } from "./crypto";
 import { xPriceText } from "../pricing";
@@ -133,12 +134,10 @@ export const INBOX_SCOPES: Partial<Record<Platform, string[]>> = {
 
 const inboxHere = (setting: Settings, workspaceId?: string | null) => Boolean(workspaceId) && inboxOn(inboxSwitch((name) => optional(setting, name)), workspaceId!);
 
-// YouTube beyond posting and post stats. One permission lets Post Social manage the channel:
-// read, answer, hide and remove comments, add videos to playlists, and change or delete a
-// video after it is posted. Google shows a warning screen for a permission its review has not
-// approved yet, so it is asked for only in the workspaces YOUTUBE_FULL_WORKSPACES lists (ids),
-// or everywhere once that says "all".
-export const YOUTUBE_MANAGE_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl";
+// YouTube beyond posting and post stats (youtube-access.ts says what each permission allows).
+// Google shows a warning screen for a permission its review has not approved yet, so these are
+// asked for only in the workspaces YOUTUBE_FULL_WORKSPACES lists (ids), or everywhere once
+// that says "all".
 export const YOUTUBE_FULL_SCOPES = [YOUTUBE_MANAGE_SCOPE];
 
 export function youtubeFullHere(setting: Settings, workspaceId?: string | null) {

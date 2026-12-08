@@ -6,6 +6,7 @@
 // One action per page (or per piece several pages share), each answered with as few
 // statements as it can: on InsForge every statement is a round trip.
 import { ApiError, isAgentCaller, membership, requireUuid, type Caller, type Sql } from "../access";
+import { YOUTUBE_MANAGE_SCOPE } from "../connections/youtube-access";
 
 // Sent, scheduled or on its way: everything except drafts, cancelled and failed posts.
 const SENT = ["awaiting_approval", "approved", "scheduled", "processing", "published", "partially_published"];
@@ -146,9 +147,9 @@ export async function inboxAccountsList(sql: Sql, caller: Caller, input: { works
     `SELECT id, platform, handle, display_name, external_account_id FROM public.connected_accounts
      WHERE workspace_id = $1 AND health <> 'disconnected'
        AND (platform IN ('instagram', 'facebook', 'threads', 'linkedin')
-            OR (platform = 'youtube' AND 'https://www.googleapis.com/auth/youtube.force-ssl' = ANY(scopes)))
+            OR (platform = 'youtube' AND $2 = ANY(scopes)))
      ORDER BY display_name`,
-    [workspaceId],
+    [workspaceId, YOUTUBE_MANAGE_SCOPE],
   );
   return { accounts };
 }

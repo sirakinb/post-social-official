@@ -10,19 +10,27 @@
 // - Hiding is YouTube's "held for review" (nobody but its writer sees it; it can be shown
 //   again). Removing someone's comment is "rejected", which can't be undone. Only a comment's
 //   writer may delete it, so the channel's own replies are deleted and other people's rejected.
-// - YouTube has no DMs for apps: replies are public.
+// - YouTube has no DMs for apps: replies are public. A keyword automation
+//   (backend/lib/inbox/automations.ts) therefore answers with its public reply only, and only
+//   comments written after it was last changed and in the last two days: a channel's older
+//   comments arrive too when it is first read.
 // - Requests: reads cost 1 unit and every reply, hide or removal 50, from the project's 10,000
-//   a day. When the day's units run out, reading stops until midnight Pacific time.
+//   a day. When the day's units run out, reading stops until midnight Pacific time. Automatic
+//   replies stop earlier (YOUTUBE_AUTO_REPLIES_PER_DAY, 100 unless set), so replies, hides and
+//   removals made by hand still go through.
 import type { Sql } from "../../../backend/lib/access";
+import { YOUTUBE_MANAGE_SCOPE } from "../../../backend/lib/connections/youtube-access";
 import { inboxSwitch } from "../../../backend/lib/inbox/automations";
+import { personalize, pickAutomation, pickVariation, type AutomationRule } from "../../../backend/lib/inbox/match";
 import { accountToken } from "../credentials";
 import type { InboxDeps } from "./runner";
 
-export const YOUTUBE_INBOX_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl";
 export const YOUTUBE_KEEP_DAYS = 30;
 const KEEP_MS = YOUTUBE_KEEP_DAYS * 86_400_000;
 const API = "https://www.googleapis.com/youtube/v3";
 const TEXT_MAX = 10_000;
+const ANSWER_WITHIN_MS = 2 * 86_400_000;
+const AUTO_REPLIES_PER_DAY = 100;
 
 export class YouTubeInboxError extends Error {
   constructor(message: string, public status?: number, public reason?: string) {
@@ -50,11 +58,14 @@ function nextMidnightPacific(now: number) {
 // Shared by every channel: the units belong to Post Social's Google project.
 // replyTotals: each thread's reply count when all its replies were last read, so the full list
 // is read again only when someone has replied since.
-const state = { pausedUntil: 0, channels: new Map<string, string>(), replyTotals: new Map<string, number>() };
+// settled: comments an automation has already dealt with, so they aren't looked up again on
+// every sweep while they are recent. Lost on a restart, where the database still says so.
+const state = { pausedUntil: 0, channels: new Map<string, string>(), replyTotals: new Map<string, number>(), settled: new Set<string>() };
 export function resetYouTubeInbox() {
   state.pausedUntil = 0;
   state.channels.clear();
   state.replyTotals.clear();
+  state.settled.clear();
 }
 
 async function youtube(deps: InboxDeps, token: string, path: string, init: { method?: string; body?: unknown; now?: () => number } = {}): Promise<Json> {
@@ -104,7 +115,7 @@ async function channels(deps: InboxDeps): Promise<Channel[]> {
     `SELECT a.id, a.workspace_id, a.platform, a.display_name FROM public.connected_accounts a
      WHERE a.platform = 'youtube' AND a.health <> 'disconnected' AND $3 = ANY(a.scopes) AND ($1 OR a.workspace_id::text = ANY($2::text[]))
      ORDER BY a.created_at LIMIT 50`,
-    [on.all, on.workspaces, YOUTUBE_INBOX_SCOPE],
+    [on.all, on.workspaces, YOUTUBE_MANAGE_SCOPE],
   );
 }
 
@@ -159,6 +170,7 @@ export async function catchUpYouTubeComments(deps: InboxDeps, now = Date.now) {
     try {
       const token = await tokenOf(deps, account);
       const channelId = await channelOf(deps, account, token, now);
+      let rules: Promise<Rule[]> | null = null;
       // Held first: a comment in the published list is shown, whatever a held thread said of it.
       for (const held of [true, false]) {
         const body = await youtube(
@@ -184,8 +196,14 @@ export async function catchUpYouTubeComments(deps: InboxDeps, now = Date.now) {
           }
           for (const row of [top, ...replies.map((reply) => rowOf(reply, channelId, false, videoId))]) {
             if (!row || now() - Date.parse(row.at) > KEEP_MS) continue;
-            await save(deps, account, { ...row, parentId: row === top ? null : (row.parentId ?? top.id) });
+            const saved = { ...row, parentId: row === top ? null : (row.parentId ?? top.id) };
+            await save(deps, account, saved);
             found++;
+            // Someone else's comment that people can see: an automation may answer it.
+            if (!saved.own && !saved.hidden && now() - Date.parse(saved.at) <= ANSWER_WITHIN_MS) {
+              rules ??= activeRules(deps, account.id);
+              await answer(deps, account, token, saved, await rules, now).catch((error) => deps.log?.("youtube automation failed", { account: account.id, error: (error as Error).message }));
+            }
           }
         }
       }
@@ -210,6 +228,87 @@ export async function purgeYouTubeComments(sql: Sql) {
   return removed.length;
 }
 
+type Rule = AutomationRule & { workspace_id: string; updated_at: string; comment_reply: string | null; comment_reply_variations: string[]; repeat_mode: "once" | "every_comment" };
+
+async function activeRules(deps: InboxDeps, accountId: string): Promise<Rule[]> {
+  const rules = await deps.sql<Rule>(
+    `SELECT id, workspace_id, platform_post_id, keywords, match_mode, exclude_keywords, created_at, updated_at, comment_reply, comment_reply_variations, repeat_mode
+     FROM public.comment_automations WHERE connected_account_id = $1 AND is_active`,
+    [accountId],
+  );
+  return rules.map((r) => ({ ...r, created_at: new Date(r.created_at).toISOString(), updated_at: new Date(r.updated_at).toISOString() }));
+}
+
+// How many automatic replies a day all channels may send together, from the units they share.
+function autoRepliesPerDay(deps: InboxDeps) {
+  let raw = "";
+  try {
+    raw = deps.setting("YOUTUBE_AUTO_REPLIES_PER_DAY") ?? "";
+  } catch {
+    // not set
+  }
+  const n = Number(raw);
+  return raw.trim() && Number.isFinite(n) && n >= 0 ? Math.floor(n) : AUTO_REPLIES_PER_DAY;
+}
+
+// The channel's reply under a comment, kept so it shows in the inbox. YouTube threads are one
+// level deep: a reply to a reply goes under the thread's top comment.
+async function postReply(deps: InboxDeps, account: { id: string; workspace_id: string }, token: string, to: { id: string; parentId: string | null; videoId: string | null }, text: string) {
+  const sent = await youtube(deps, token, "/comments?part=snippet", { method: "POST", body: { snippet: { parentId: to.parentId ?? to.id, textOriginal: text } } });
+  await deps.sql(
+    `INSERT INTO public.inbox_comments (workspace_id, connected_account_id, platform_comment_id, platform_post_id, parent_comment_id, commenter_id, text, from_account)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, true) ON CONFLICT (connected_account_id, platform_comment_id) DO NOTHING`,
+    [account.workspace_id, account.id, typeof sent.id === "string" ? sent.id : `reply:${crypto.randomUUID()}`, to.videoId, to.id,
+      typeof sent.snippet?.authorChannelId?.value === "string" ? sent.snippet.authorChannelId.value : null, text],
+  );
+  await deps.sql(`UPDATE public.inbox_comments SET replied_at = coalesce(replied_at, now()) WHERE connected_account_id = $1 AND platform_comment_id = $2`, [account.id, to.id]);
+}
+
+// One comment against the channel's automations. The comment is claimed first (one row per
+// automation and comment), so a comment read on every sweep is still answered once.
+async function answer(deps: InboxDeps, account: Channel, token: string, row: Row, rules: Rule[], now: () => number) {
+  const fresh = rules.filter((r) => Date.parse(r.updated_at) <= Date.parse(row.at));
+  const rule = pickAutomation(fresh, { text: row.text, postId: row.videoId });
+  if (!rule) return;
+  const key = `${rule.id}:${row.id}`;
+  if (state.settled.has(key)) return;
+  if (state.settled.size > 50_000) state.settled.clear();
+  state.settled.add(key);
+
+  const already = rule.repeat_mode === "once" && row.authorId
+    ? (await deps.sql<{ n: number }>(`SELECT count(*)::int AS n FROM public.automation_runs WHERE automation_id = $1 AND commenter_id = $2 AND status = 'sent'`, [rule.id, row.authorId]))[0]?.n
+    : 0;
+  // Automatic replies sent today (YouTube's day turns over at midnight Pacific), all channels.
+  const dayStart = new Date(nextMidnightPacific(now()) - 86_400_000 - 60_000).toISOString();
+  const [{ n: sentToday } = { n: 0 }] = already ? [{ n: 0 }] : await deps.sql<{ n: number }>(
+    `SELECT count(*)::int AS n FROM public.automation_runs r JOIN public.connected_accounts a ON a.id = r.connected_account_id
+     WHERE a.platform = 'youtube' AND r.status = 'sent' AND r.created_at >= $1`,
+    [dayStart],
+  );
+  const skip = already ? "Already answered this person"
+    : Number(sentToday) >= autoRepliesPerDay(deps) ? "Today's automatic YouTube replies are used up, so this comment wasn't answered. It's in the Inbox to answer by hand."
+    : null;
+  const [run] = await deps.sql<{ id: string }>(
+    `INSERT INTO public.automation_runs (workspace_id, automation_id, connected_account_id, platform_comment_id, platform_post_id, commenter_id, commenter_username, comment_text, status, reason)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'skipped', $9)
+     ON CONFLICT (automation_id, platform_comment_id) DO NOTHING RETURNING id`,
+    [rule.workspace_id, rule.id, account.id, row.id, row.videoId, row.authorId, row.author, row.text.slice(0, 2000), skip ?? "Sending"],
+  );
+  if (!run || skip) return;
+
+  let status: "sent" | "failed" = "sent";
+  let reason: string | null = null;
+  try {
+    const reply = personalize(pickVariation(rule.comment_reply ?? "", rule.comment_reply_variations, deps.random ?? Math.random), row.author);
+    if (!reply) throw new YouTubeInboxError("This automation has no public reply.");
+    await postReply(deps, account, token, row, reply);
+  } catch (error) {
+    status = "failed";
+    reason = (error as Error).message.slice(0, 300);
+  }
+  await deps.sql(`UPDATE public.automation_runs SET status = $2, reason = $3, dm_text = NULL, reply_status = $2 WHERE id = $1`, [run.id, status, reason]);
+}
+
 type Queued = { kind: string; comment_id: string | null; text: string | null };
 type Stored = { platform_comment_id: string; platform_post_id: string | null; parent_comment_id: string | null; workspace_id: string; from_account: boolean };
 
@@ -227,18 +326,8 @@ export async function sendYouTube(deps: InboxDeps, account: { id: string; displa
   const token = await tokenOf(deps, account);
 
   if (item.kind === "comment_reply") {
-    // YouTube threads are one level deep: a reply to a reply goes under the thread's top comment.
-    const parentId = comment.parent_comment_id ?? comment.platform_comment_id;
-    const text = (item.text ?? "").slice(0, TEXT_MAX);
-    const sent = await youtube(deps, token, "/comments?part=snippet", { method: "POST", body: { snippet: { parentId, textOriginal: text } } });
-    // The channel's own reply: kept so it shows under the comment.
-    await deps.sql(
-      `INSERT INTO public.inbox_comments (workspace_id, connected_account_id, platform_comment_id, platform_post_id, parent_comment_id, commenter_id, text, from_account)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, true) ON CONFLICT (connected_account_id, platform_comment_id) DO NOTHING`,
-      [comment.workspace_id, account.id, typeof sent.id === "string" ? sent.id : `reply:${crypto.randomUUID()}`, comment.platform_post_id, comment.platform_comment_id,
-        typeof sent.snippet?.authorChannelId?.value === "string" ? sent.snippet.authorChannelId.value : null, text],
-    );
-    await deps.sql(`UPDATE public.inbox_comments SET replied_at = now() WHERE id = $1`, [item.comment_id]);
+    await postReply(deps, { id: account.id, workspace_id: comment.workspace_id }, token,
+      { id: comment.platform_comment_id, parentId: comment.parent_comment_id, videoId: comment.platform_post_id }, (item.text ?? "").slice(0, TEXT_MAX));
     return;
   }
 
