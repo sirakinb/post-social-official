@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { YOUTUBE_CATEGORIES } from "../../../../../backend/lib/publishing/validate";
@@ -15,11 +16,12 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((t, 
 // that allowed managing them, to people who may change things.
 export function YouTubeVideoButton(props: { workspaceId: string; accountId: string; videoId: string }) {
   const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
   return (
     <>
       {" · "}
       <button type="button" onClick={() => setOpen(true)} className="text-ps-plum-soft hover:underline">Edit on YouTube</button>
-      {open && <YouTubeVideoDialog {...props} onClose={() => setOpen(false)} />}
+      {open && <YouTubeVideoDialog {...props} onClose={close} />}
     </>
   );
 }
@@ -52,6 +54,14 @@ function YouTubeVideoDialog(props: { workspaceId: string; accountId: string; vid
     };
   }, [workspaceId, accountId, videoId]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   // Only what the person changed is sent, so nothing else on the video is touched.
   function changes(v: YouTubeVideo): YouTubeVideoChanges {
     const tags = splitTags(form.tags);
@@ -79,6 +89,8 @@ function YouTubeVideoDialog(props: { workspaceId: string; accountId: string; vid
     setVideo(result.data.video);
     setForm((f) => ({ ...f, playlist: "" }));
     setSaved(true);
+    // Saved, but the playlist didn't take the video: say so next to "Saved".
+    if (result.data.playlist_error) setError(result.data.playlist_error);
     router.refresh();
   }
 
@@ -93,7 +105,8 @@ function YouTubeVideoDialog(props: { workspaceId: string; accountId: string; vid
   }
 
   const set = (change: Partial<typeof form>) => (setForm((f) => ({ ...f, ...change })), setSaved(false));
-  return (
+  // Drawn at the end of the page, not inside the line of text the button sits in.
+  return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Edit on YouTube" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
       <form onSubmit={save} className="flex max-h-[88vh] w-full max-w-lg flex-col rounded-2xl border border-ps-fg/10 bg-ps-dialog text-left shadow-[0_24px_60px_rgba(0,0,0,0.55)]" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between gap-2 border-b border-ps-fg/[0.06] px-5 py-3.5">
@@ -149,7 +162,7 @@ function YouTubeVideoDialog(props: { workspaceId: string; accountId: string; vid
             </>
           )}
           {error && <p role="alert" className="m-0 text-xs text-ps-failed-text">{error}</p>}
-          {saved && !error && <p role="status" className="m-0 text-xs text-ps-muted">Saved on YouTube.</p>}
+          {saved && <p role="status" className="m-0 text-xs text-ps-muted">Saved on YouTube.</p>}
         </div>
         {video && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ps-fg/[0.06] px-5 py-3.5">
@@ -170,6 +183,7 @@ function YouTubeVideoDialog(props: { workspaceId: string; accountId: string; vid
           </div>
         )}
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }

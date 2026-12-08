@@ -223,8 +223,9 @@ export default function PrivacyPage() {
                 tokens, encrypted at rest (AES-256-GCM) on the server and never
                 exposed to the browser; your channel&apos;s name and handle;
                 the video ID, title and public watch link of your videos, with
-                their counts; and your channel&apos;s daily numbers and viewer
-                breakdowns. They are shown only to members of your workspace.
+                their counts; and your channel&apos;s daily numbers, its
+                subscriber count for each day and viewer breakdowns. They are
+                shown only to members of your workspace.
                 The counts of a video you posted through Post Social are
                 refreshed for 90 days after it is published and kept with the
                 record of that post. Your channel&apos;s video list, daily
@@ -233,8 +234,10 @@ export default function PrivacyPage() {
                 YouTube comments are switched on, we also store comments on
                 your channel&apos;s videos (the text, the commenter&apos;s
                 channel name and ID, and the video ID) for no more than 30
-                days. Your channel&apos;s comments, video list, daily numbers
-                and viewer breakdowns are deleted when you disconnect YouTube.
+                days, including in the record of what an automation answered.
+                Your channel&apos;s comments, video list, daily numbers,
+                subscriber counts and viewer breakdowns are deleted when you
+                disconnect YouTube.
                 Everything is deleted when you delete your workspace, and the
                 tokens are deleted as soon as you disconnect YouTube. Google
                 user data is shared only with YouTube itself to perform the

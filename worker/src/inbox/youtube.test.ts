@@ -10,7 +10,7 @@ const ago = (hours: number) => new Date(NOW - hours * 3600_000).toISOString();
 
 type Route = (url: URL, init: RequestInit) => Response | undefined;
 
-type Rows = { comment?: Record<string, unknown>; accounts?: unknown[]; rules?: unknown[]; answeredBefore?: number; sentToday?: number; claimed?: boolean; actionsUsedUp?: boolean };
+type Rows = { comment?: Record<string, unknown>; accounts?: unknown[]; rules?: unknown[]; answeredBefore?: number; sentToday?: number; claimed?: boolean; actionsUsedUp?: boolean; channelRepliesUsedUp?: boolean; answered?: boolean };
 
 function deps(routes: Route[], rows: Rows = {}, settings: Record<string, string> = {}) {
   const writes: Array<{ query: string; params: unknown[] }> = [];
@@ -18,7 +18,9 @@ function deps(routes: Route[], rows: Rows = {}, settings: Record<string, string>
   const sql = (async (query: string, params: unknown[] = []) => {
     if (query.includes("FROM public.connected_accounts a") && query.includes("a.platform = 'youtube'") && query.startsWith("SELECT")) return rows.accounts ?? [CHANNEL];
     if (query.includes("SELECT platform_comment_id, platform_post_id, parent_comment_id")) return rows.comment ? [rows.comment] : [];
-    if (query.includes("reserve_platform_call")) return [{ retry_at: rows.actionsUsedUp ? "2026-12-09T00:00:00.000Z" : null }];
+    if (query.includes("'youtube_comment_action'")) return [{ retry_at: rows.actionsUsedUp ? "2026-12-09T00:00:00.000Z" : null }];
+    if (query.includes("'youtube_auto_reply'")) return [{ retry_at: rows.channelRepliesUsedUp ? "2026-12-09T00:00:00.000Z" : null }];
+    if (query.includes("AS answered")) return [{ answered: rows.answered ?? false }];
     if (query.includes("FROM public.comment_automations")) return rows.rules ?? [];
     if (query.includes("commenter_id = $2 AND status = 'sent'")) return [{ n: rows.answeredBefore ?? 0 }];
     if (query.includes("a.platform = 'youtube' AND r.status = 'sent'")) return [{ n: rows.sentToday ?? 0 }];
@@ -97,24 +99,56 @@ describe("YouTube comments", () => {
     expect(inserted(writes).slice(0, 3).map((w) => w.params[2])).toEqual(["c1", "c1.r9", "c1.r1"]);
   });
 
-  it("reads a quiet channel less often: hourly after a day without comments, every three hours after a week", async () => {
-    const quiet = deps([mine, threads([thread(comment("c1", "fan", "Nice", 30))])]);
+  it("reads a channel with no comment in a week hourly, unless an automation is waiting there", async () => {
+    const reads = (calls: Array<{ url: URL }>) => calls.filter((c) => c.url.pathname.endsWith("/commentThreads")).length;
+    const quiet = deps([mine, threads([thread(comment("c1", "fan", "Nice", 8 * 24))])]);
     await catchUpYouTubeComments(quiet.d, () => NOW);
-    const reads = () => quiet.calls.filter((c) => c.url.pathname.endsWith("/commentThreads")).length;
-    expect(reads()).toBe(2);
+    expect(reads(quiet.calls)).toBe(2);
     await catchUpYouTubeComments(quiet.d, () => NOW + 15 * 60_000);
     await catchUpYouTubeComments(quiet.d, () => NOW + 45 * 60_000);
-    expect(reads()).toBe(2);
+    expect(reads(quiet.calls)).toBe(2);
     await catchUpYouTubeComments(quiet.d, () => NOW + 60 * 60_000);
-    expect(reads()).toBe(4);
+    expect(reads(quiet.calls)).toBe(4);
 
+    // A comment in the last week keeps the channel on every sweep.
     resetYouTubeInbox();
-    const silent = deps([mine, threads([])]);
-    await catchUpYouTubeComments(silent.d, () => NOW);
-    await catchUpYouTubeComments(silent.d, () => NOW + 2 * 3600_000);
-    expect(silent.calls.filter((c) => c.url.pathname.endsWith("/commentThreads"))).toHaveLength(2);
-    await catchUpYouTubeComments(silent.d, () => NOW + 3 * 3600_000);
-    expect(silent.calls.filter((c) => c.url.pathname.endsWith("/commentThreads"))).toHaveLength(4);
+    const active = deps([mine, threads([thread(comment("c1", "fan", "Nice", 3 * 24))])]);
+    await catchUpYouTubeComments(active.d, () => NOW);
+    await catchUpYouTubeComments(active.d, () => NOW + 15 * 60_000);
+    expect(reads(active.calls)).toBe(4);
+
+    // So does an automation, however quiet the channel: its answer is promised within 15 minutes.
+    resetYouTubeInbox();
+    const waiting = deps([mine, threads([])], { rules: [{ id: "rule-1", workspace_id: "w1", platform_post_id: null, keywords: ["guide"], match_mode: "word", exclude_keywords: [], created_at: ago(72), updated_at: ago(24), comment_reply: "Here", comment_reply_variations: [], repeat_mode: "once" }] });
+    await catchUpYouTubeComments(waiting.d, () => NOW);
+    await catchUpYouTubeComments(waiting.d, () => NOW + 15 * 60_000);
+    expect(reads(waiting.calls)).toBe(4);
+  });
+
+  it("reads on when a whole page of threads is newer than the last read (a busy video)", async () => {
+    let page = 0;
+    const busy: Route = (u) => {
+      if (!u.pathname.endsWith("/commentThreads") || u.searchParams.get("moderationStatus") !== "published") return u.pathname.endsWith("/commentThreads") ? json({ items: [] }) : undefined;
+      page = u.searchParams.get("pageToken") === "P2" ? 2 : 1;
+      // Page 1 holds only brand new threads; page 2 reaches back before the last read.
+      return page === 1 ? json({ items: [thread(comment("new", "fan", "Wow", 0.01))], nextPageToken: "P2" }) : json({ items: [thread(comment("older", "fan", "First", 5))], nextPageToken: "P3" });
+    };
+    const { d, calls } = deps([mine, busy]);
+    const published = () => calls.filter((c) => c.url.pathname.endsWith("/commentThreads") && c.url.searchParams.get("moderationStatus") === "published").map((c) => c.url.searchParams.get("pageToken"));
+    // The first read of a channel takes one page.
+    await catchUpYouTubeComments(d, () => NOW - 3600_000);
+    expect(published()).toEqual([null]);
+    // The next one sees a full page of new threads and reads the page behind it, then stops.
+    await catchUpYouTubeComments(d, () => NOW);
+    expect(published()).toEqual([null, null, "P2"]);
+  });
+
+  it("asks which channel again after a reconnect, which can sign in a different one", async () => {
+    const first = deps([mine, threads([])], { accounts: [{ ...CHANNEL, last_connected_at: "2026-12-01T00:00:00Z" }] });
+    await catchUpYouTubeComments(first.d, () => NOW);
+    const again = deps([mine, threads([])], { accounts: [{ ...CHANNEL, last_connected_at: "2026-12-08T00:00:00Z" }] });
+    await catchUpYouTubeComments(again.d, () => NOW + 2 * 3600_000);
+    expect(again.calls.filter((c) => c.url.pathname.endsWith("/channels"))).toHaveLength(1);
   });
 
   it("reads nothing where the inbox is off", async () => {
@@ -148,6 +182,10 @@ describe("YouTube comments", () => {
     expect(queries[0]).toContain("a.platform = 'youtube'");
     expect(queries[0]).toContain("interval '30 days'");
     expect(queries[0]).toContain("a.health = 'disconnected'");
+    // What an automation's activity kept of the comment goes under the same rule; the line stays.
+    expect(queries[1]).toContain("UPDATE public.automation_runs r SET comment_text = NULL, commenter_username = NULL, commenter_id = NULL");
+    expect(queries[1]).toContain("interval '30 days'");
+    expect(queries[1]).toContain("a.health = 'disconnected'");
   });
 });
 
@@ -301,6 +339,36 @@ describe("YouTube keyword automations", () => {
     const taken = deps(one, { rules: [rule()], claimed: false });
     await catchUpYouTubeComments(taken.d, () => NOW);
     expect(replies(taken.calls)).toEqual([]);
+  });
+
+  it("never answers a comment that already has an answer, from another automation or from the channel", async () => {
+    // Say a one-video automation answered it and was then changed: the every-video one must not answer too.
+    const { d, writes, calls } = deps([mine, threads([thread(comment("c1", "fan", "guide", 1))]), posted], { rules: [rule()], answered: true });
+    await catchUpYouTubeComments(d, () => NOW);
+    expect(replies(calls)).toEqual([]);
+    expect(runs(writes)).toEqual([]);
+  });
+
+  it("gives one channel only so many automatic replies a day", async () => {
+    const { d, writes, calls } = deps([mine, threads([thread(comment("c1", "fan", "guide", 1))]), posted], { rules: [rule()], channelRepliesUsedUp: true });
+    await catchUpYouTubeComments(d, () => NOW);
+    expect(replies(calls)).toEqual([]);
+    expect(runs(writes).at(-1)!.params).toEqual(["run-1", expect.stringMatching(/^This channel's automatic YouTube replies are used up/)]);
+  });
+
+  it("tries again on the next read when the database couldn't record the claim", async () => {
+    const { d, calls } = deps([mine, threads([thread(comment("c1", "fan", "guide", 1))]), posted], { rules: [rule()] });
+    const sql = d.sql;
+    let fail = true;
+    d.sql = (async (query: string, params: unknown[]) => {
+      if (fail && query.includes("INSERT INTO public.automation_runs")) throw new Error("connection lost");
+      return sql(query, params);
+    }) as unknown as Sql;
+    await catchUpYouTubeComments(d, () => NOW);
+    expect(replies(calls)).toEqual([]);
+    fail = false;
+    await catchUpYouTubeComments(d, () => NOW + 900_000);
+    expect(replies(calls)).toHaveLength(1);
   });
 
   it("records why a reply didn't go out", async () => {

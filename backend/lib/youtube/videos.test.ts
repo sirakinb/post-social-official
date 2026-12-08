@@ -132,6 +132,22 @@ describe("a video that is already up", () => {
     expect(sent.body).toEqual({ id: "a-b_c1", status: { embeddable: true, license: "youtube", publicStatsViewable: true, privacyStatus: "unlisted", selfDeclaredMadeForKids: true } });
   });
 
+  it("leaves 'made for kids' and a release time alone unless it is safe to send them back", async () => {
+    const put: Route = (c) => (c.method === "PUT" ? json({ id: "a-b_c1", ...c.body }) : undefined);
+    const status = async (now: Record<string, unknown>, fields: Record<string, unknown>) => {
+      const { deps, calls } = setup([mine, current({ status: now }), put]);
+      await updateYouTubeVideo(deps, agent(), { ...input, video_id: "a-b_c1", ...fields });
+      return calls.find((c) => c.method === "PUT")!.body!.status as Record<string, unknown>;
+    };
+    // YouTube said nothing about kids (it may have decided by itself): nothing is declared for it.
+    expect(await status({ selfDeclaredMadeForKids: undefined, privacyStatus: "public" }, { privacy_status: "unlisted" })).not.toHaveProperty("selfDeclaredMadeForKids");
+    // A release time still ahead stays with a video that stays private...
+    const ahead = new Date(Date.now() + 86_400_000).toISOString();
+    expect(await status({ privacyStatus: "private", publishAt: ahead }, { made_for_kids: true })).toMatchObject({ privacyStatus: "private", publishAt: ahead });
+    // ...and one already past is never sent back: YouTube would publish the video at once.
+    expect(await status({ privacyStatus: "private", publishAt: "2026-01-01T00:00:00Z" }, { made_for_kids: true })).not.toHaveProperty("publishAt");
+  });
+
   it("adds it to a playlist, on its own or with other changes", async () => {
     const add: Route = (c) => (c.method === "POST" && c.url.pathname.endsWith("/playlistItems") ? json({ id: "item-1" }) : undefined);
     const { deps, calls } = setup([mine, current(), add]);
@@ -140,6 +156,19 @@ describe("a video that is already up", () => {
     expect(calls.filter((c) => c.method !== "GET").map((c) => [c.method, c.url.pathname, c.body])).toEqual([
       ["POST", "/youtube/v3/playlistItems", { snippet: { playlistId: "PLabc123", resourceId: { kind: "youtube#video", videoId: "a-b_c1" } } }],
     ]);
+  });
+
+  it("keeps and records the other changes when the playlist won't take the video", async () => {
+    const put: Route = (c) => (c.method === "PUT" ? json({ id: "a-b_c1", ...c.body }) : undefined);
+    const noPlaylist: Route = (c) => (c.url.pathname.endsWith("/playlistItems") ? json({ error: { message: "Playlist not found." } }, 404) : undefined);
+    const { deps, writes } = setup([mine, current(), put, noPlaylist]);
+    const result = await updateYouTubeVideo(deps, agent(), { ...input, video_id: "a-b_c1", title: "New title", playlist_id: "PLgone" });
+    expect(result.video.title).toBe("New title");
+    expect(result).not.toHaveProperty("added_to_playlist");
+    expect(result.playlist_error).toBe("The other changes were saved, but the video wasn't added to the playlist: YouTube couldn't find that playlist on this channel.");
+    expect(JSON.parse(String(writes[0].params[6]))).toEqual({ video_id: "a-b_c1", changed: ["title"] });
+    // Asked for the playlist alone, the refusal is the answer.
+    await expect(updateYouTubeVideo(setup([mine, current(), noPlaylist]).deps, agent(), { ...input, video_id: "a-b_c1", playlist_id: "PLgone" })).rejects.toThrow("couldn't find that playlist");
   });
 
   it("refuses what YouTube would refuse, before asking it", async () => {

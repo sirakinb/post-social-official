@@ -131,6 +131,8 @@ async function youtube(ctx: FetchContext): Promise<MetricsResult> {
   // Needs youtube.readonly; the upload permission alone cannot read statistics.
   const body = await tryOr(() => getJson(ctx, `https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${encodeURIComponent(ctx.platformId)}`, { headers }));
   if (!body) return { extra: {}, unavailable: ["views", "likes", "comments"] };
+  // The channel can always see its own videos, private ones too: none means it was deleted.
+  if (Array.isArray(body.items) && !body.items.length) throw new Error("Video not found on YouTube.");
   const stats = body.items?.[0]?.statistics ?? {};
   const result: MetricsResult = { views: num(stats.viewCount), likes: num(stats.likeCount), comments: num(stats.commentCount), extra: {}, unavailable: [] };
   // What only YouTube Analytics counts, over the video's whole life: shares, how long it was

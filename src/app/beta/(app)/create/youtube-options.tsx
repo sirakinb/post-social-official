@@ -30,7 +30,8 @@ export function YouTubeOptions({ workspaceId, account, choice, caption, onChange
 
   const title = choice.title ?? defaultTitle(caption);
   const tagsUsed = youtubeTagsLength(splitTags(choice.tags ?? ""));
-  const more = Boolean(choice.tags || choice.category || choice.playlistId || choice.madeForKids || choice.notifySubscribers === false);
+  // Open from the start when the post already uses one of them; after that the person decides.
+  const [more, setMore] = useState(() => Boolean(choice.tags || choice.category || choice.playlistId || choice.madeForKids || choice.notifySubscribers === false));
   return (
     <>
       <label className="flex flex-col gap-1.5">
@@ -47,7 +48,7 @@ export function YouTubeOptions({ workspaceId, account, choice, caption, onChange
           ))}
         </span>
       </div>
-      <details open={more || undefined} className="group">
+      <details open={more} onToggle={(e) => setMore(e.currentTarget.open)} className="group">
         <summary className="cursor-pointer list-none text-xs text-ps-plum hover:underline">
           <span className="group-open:hidden">More settings</span>
           <span className="hidden group-open:inline">Fewer settings</span>

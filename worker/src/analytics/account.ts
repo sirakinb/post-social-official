@@ -6,10 +6,13 @@
 // out, never reported as zero; posts still come in with what the account can read.
 import type { Sql } from "../../../backend/lib/access";
 import type { Platform, Settings } from "../../../backend/lib/connections/platforms";
+import { purgeYouTubeStats } from "../../../backend/lib/youtube/stored";
 import { accountToken } from "../credentials";
 import { parseJson } from "../json";
 import { BLUESKY_APPVIEW } from "./platforms";
 import { TRAFFIC_SOURCES, pacificDay, reportRows, reportUrl } from "./youtube-analytics";
+
+export { purgeYouTubeStats };
 
 export type Format = "video" | "carousel" | "photo" | "text";
 export type AccountPost = {
@@ -508,27 +511,6 @@ async function youtube(ctx: ReadContext): Promise<AccountRead> {
 }
 
 export const ACCOUNT_READERS: Partial<Record<Platform, (ctx: ReadContext) => Promise<AccountRead>>> = { instagram, facebook, threads, tiktok, bluesky, youtube };
-
-// YouTube's rules for stored data (API Services Developer Policies, III.E.4): what was read
-// with a channel's access is refreshed or deleted within 30 days, and deleted when the channel
-// is disconnected. Each read refreshes the last 90 days, so whatever a read has stopped
-// refreshing for 30 days, and everything of a disconnected channel, is removed.
-export async function purgeYouTubeStats(sql: Sql) {
-  let removed = 0;
-  for (const [table, alias] of [["account_posts", "o"], ["account_insight_days", "d"], ["account_audiences", "u"]] as const) {
-    const rows = await sql<{ n: number }>(
-      `WITH gone AS (
-         DELETE FROM public.${table} ${alias} USING public.connected_accounts a
-         WHERE a.id = ${alias}.connected_account_id AND a.platform = 'youtube'
-           AND (a.health = 'disconnected' OR ${alias}.fetched_at < now() - interval '30 days')
-         RETURNING 1)
-       SELECT count(*)::int AS n FROM gone`,
-      [],
-    );
-    removed += Number(rows[0]?.n ?? 0);
-  }
-  return removed;
-}
 
 // ---------- The sweep ----------
 export type AccountDeps = {

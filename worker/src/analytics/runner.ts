@@ -224,8 +224,13 @@ async function fetchOne(deps: MetricsDeps, row: Claimed, now: () => number) {
   const values = [result.views, result.likes, result.comments, result.shares, result.saves, result.reposts, result.quotes].map((v) => (v === undefined ? null : v));
   await deps.sql(
     `WITH m AS (
-       UPDATE public.post_metrics SET views = $2, likes = $3, comments = $4, shares = $5, saves = $6, reposts = $7, quotes = $8,
-         extra = $9::jsonb, unavailable = $10, fetched_at = now(), next_fetch_at = $11, fetch_lease_until = NULL,
+       UPDATE public.post_metrics SET views = $2, likes = $3, comments = $4,
+         -- YouTube's shares and watch time come from a report that sometimes doesn't answer:
+         -- the last ones read are kept rather than blanked.
+         shares = CASE WHEN platform = 'youtube' AND $14 = 'official' THEN coalesce($5, shares) ELSE $5 END,
+         saves = $6, reposts = $7, quotes = $8,
+         extra = CASE WHEN platform = 'youtube' AND $14 = 'official' AND $9::jsonb = '{}'::jsonb THEN extra ELSE $9::jsonb END,
+         unavailable = $10, fetched_at = now(), next_fetch_at = $11, fetch_lease_until = NULL,
          refresh_requested_at = NULL, last_error = NULL, source = $14
        WHERE destination_id = $1
      ), d AS (

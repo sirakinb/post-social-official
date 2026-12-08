@@ -55,7 +55,7 @@ export default async function CommentsPage({ searchParams }: { searchParams: Pro
         <div>
           <h1 className="m-0 text-lg font-medium">Comments</h1>
           <p className="mt-1 text-ps-muted">Comments and replies on your Instagram, Facebook and Threads posts, your LinkedIn Pages&apos; posts and your YouTube videos. Reply, DM the commenter, hide it or delete it.</p>
-          <p className="mt-1 text-xs text-ps-subtle">LinkedIn comments stay here for 48 hours, without the commenter&apos;s profile, as LinkedIn&apos;s rules require. YouTube comments arrive within 15 minutes and stay for 30 days; ones YouTube is holding for review show as hidden.</p>
+          <p className="mt-1 text-xs text-ps-subtle">LinkedIn comments stay here for 48 hours, without the commenter&apos;s profile, as LinkedIn&apos;s rules require. YouTube comments arrive within 15 minutes (within an hour on a channel with no comments in the last week) and stay for 30 days; ones YouTube is holding for review show as hidden.</p>
         </div>
         <nav aria-label="Filter" className="flex gap-1 rounded-lg border border-ps-line bg-ps-surface p-1 text-xs">
           {FILTERS.map((f) => (

@@ -54,7 +54,7 @@ export async function getYouTubePlaylists(workspaceId: string, accountId: string
   return youtube<{ playlists: Array<{ id: string; title: string }> }>({ action: "youtube_playlists", workspace_id: workspaceId, account_id: accountId }, false);
 }
 export async function updateYouTubeVideo(t: Target, changes: YouTubeVideoChanges) {
-  return youtube<{ video: YouTubeVideo }>({ action: "update_youtube_video", ...target(t), ...changes }, true);
+  return youtube<{ video: YouTubeVideo; playlist_error?: string }>({ action: "update_youtube_video", ...target(t), ...changes }, true);
 }
 export async function deleteYouTubeVideo(t: Target) {
   return youtube<{ deleted: boolean }>({ action: "delete_youtube_video", ...target(t) }, true);

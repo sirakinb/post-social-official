@@ -165,8 +165,10 @@ if (analyticsPlatforms.length || preview.platforms.length || (publicApiKey && pu
   // Whole-account numbers (each account's own posts, account insights, audience), about twice
   // a day per account, for the platforms read through their own API.
   void every(5 * 60 * 1000, "account stats sweep", () => runAccountSweep({ sql, setting: (name) => setting(name), platforms: analyticsPlatforms, log }));
-  // YouTube's stored numbers are kept only while they are being refreshed (see purgeYouTubeStats).
-  void every(6 * 60 * 60 * 1000, "youtube stats clean-up", () => purgeYouTubeStats(sql));
+  // What is stored from YouTube is kept only while it is being refreshed, and goes when the
+  // channel is disconnected (purgeYouTubeStats, purgeYouTubeComments). This runs whatever is
+  // switched on, so turning a feature off never leaves its data behind.
+  void every(6 * 60 * 60 * 1000, "youtube clean-up", async () => (await purgeYouTubeStats(sql)) + (await purgeYouTubeComments(sql)));
 }
 // Daily stats health check for every switched-on platform, alerting only the admin
 // (ALERT_EMAIL, plus PostHog). First run 10 minutes after start, so a deploy is checked.

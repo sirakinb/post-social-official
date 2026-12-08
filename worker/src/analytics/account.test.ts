@@ -315,8 +315,11 @@ describe("YouTube's stored numbers", () => {
     const queries: string[] = [];
     const sql = (async (query: string) => (queries.push(query), [{ n: 2 }])) as unknown as Sql;
     expect(await purgeYouTubeStats(sql)).toBe(6);
-    expect(queries.map((q) => q.match(/DELETE FROM public\.(\w+)/)![1])).toEqual(["account_posts", "account_insight_days", "account_audiences"]);
-    for (const q of queries) {
+    expect(queries.map((q) => q.match(/DELETE FROM public\.(\w+)/)![1])).toEqual(["account_posts", "account_insight_days", "account_audiences", "account_follower_days"]);
+    // The daily subscriber count is history while the channel is connected: it goes only on disconnect.
+    expect(queries[3]).toContain("a.health = 'disconnected'");
+    expect(queries[3]).not.toContain("30 days");
+    for (const q of queries.slice(0, 3)) {
       expect(q).toContain("a.platform = 'youtube'");
       expect(q).toContain("a.health = 'disconnected'");
       expect(q).toContain("fetched_at < now() - interval '30 days'");

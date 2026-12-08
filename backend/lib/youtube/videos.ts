@@ -54,7 +54,7 @@ async function countChange(deps: YouTubeDeps, channel: Channel) {
     // not set
   }
   const max = raw.trim() && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Math.floor(Number(raw)) : CHANGES_PER_DAY;
-  const [limit] = await deps.sql<{ retry_at: string | null }>(`SELECT public.reserve_platform_call($1, 'youtube_change', $2, 86400) AS retry_at`, [channel.id, max]);
+  const [limit] = max > 0 ? await deps.sql<{ retry_at: string | null }>(`SELECT public.reserve_platform_call($1, 'youtube_change', $2, 86400) AS retry_at`, [channel.id, max]) : [{ retry_at: "now" }];
   if (limit?.retry_at) throw new ApiError(429, `This channel has made ${max} changes on YouTube through Post Social today, the most allowed in a day. Try again tomorrow, or make the change in YouTube Studio.`);
 }
 
@@ -243,23 +243,39 @@ export async function updateYouTubeVideo(deps: YouTubeDeps, caller: Caller, inpu
     if (statusChanges) {
       const keep = ["embeddable", "license", "publicStatsViewable", "containsSyntheticMedia"].filter((key) => now.status[key] !== undefined);
       const privacyStatus = status ?? now.status.privacyStatus;
+      const madeForKids = kids ?? now.status.selfDeclaredMadeForKids;
+      // A release scheduled for later only stands while the video stays private; one whose
+      // time has passed is left out, or YouTube would publish the video at once.
+      const scheduled = privacyStatus === "private" && Date.parse(String(now.status.publishAt ?? "")) > Date.now();
       body.status = {
         ...Object.fromEntries(keep.map((key) => [key, now.status[key]])),
         privacyStatus,
-        selfDeclaredMadeForKids: kids ?? now.status.selfDeclaredMadeForKids ?? false,
-        // A scheduled release only stands while the video stays private.
-        ...(now.status.publishAt && privacyStatus === "private" ? { publishAt: now.status.publishAt } : {}),
+        // Only said when the person says it or the channel had: YouTube can also decide a
+        // video is for kids by itself, and that isn't ours to undo.
+        ...(typeof madeForKids === "boolean" ? { selfDeclaredMadeForKids: madeForKids } : {}),
+        ...(scheduled ? { publishAt: now.status.publishAt } : {}),
       };
     }
     const updated = await youtube(deps, channel.token, `/videos?part=${[snippetChanges ? "snippet" : "", statusChanges ? "status" : ""].filter(Boolean).join(",")}`, { method: "PUT", body });
     after = { snippet: (updated.snippet ?? body.snippet ?? now.snippet) as Json, status: (updated.status ?? body.status ?? now.status) as Json };
   }
+  // The video's own changes are made by now. If the playlist then refuses, they still stand
+  // and are still recorded: the answer says the playlist didn't take it, instead of failing.
+  let playlistError: string | null = null;
   if (playlist) {
-    await youtube(deps, channel.token, "/playlistItems?part=snippet", { method: "POST", body: { snippet: { playlistId: playlist, resourceId: { kind: "youtube#video", videoId: id } } }, what: "playlist" });
+    await youtube(deps, channel.token, "/playlistItems?part=snippet", { method: "POST", body: { snippet: { playlistId: playlist, resourceId: { kind: "youtube#video", videoId: id } } }, what: "playlist" }).catch((error) => {
+      if (!(snippetChanges || statusChanges) || !(error instanceof ApiError)) throw error;
+      playlistError = error.message;
+    });
   }
-  const changed = [title !== undefined && "title", description !== undefined && "description", tags !== undefined && "tags", category !== undefined && "category", status !== undefined && "privacy_status", kids !== undefined && "made_for_kids", playlist && "playlist"].filter(Boolean);
-  await audit(deps, caller, channel, "youtube.video_updated", `Changed the YouTube video ${String(after.snippet.title ?? id)}`, { video_id: id, changed, ...(playlist ? { playlist_id: playlist } : {}) });
-  return { video: videoOf(id, { ...after, item: now.item }), ...(playlist ? { added_to_playlist: playlist } : {}) };
+  const added = Boolean(playlist) && !playlistError;
+  const changed = [title !== undefined && "title", description !== undefined && "description", tags !== undefined && "tags", category !== undefined && "category", status !== undefined && "privacy_status", kids !== undefined && "made_for_kids", added && "playlist"].filter(Boolean);
+  await audit(deps, caller, channel, "youtube.video_updated", `Changed the YouTube video ${String(after.snippet.title ?? id)}`, { video_id: id, changed, ...(added ? { playlist_id: playlist } : {}) });
+  return {
+    video: videoOf(id, { ...after, item: now.item }),
+    ...(added ? { added_to_playlist: playlist } : {}),
+    ...(playlistError ? { playlist_error: `The other changes were saved, but the video wasn't added to the playlist: ${playlistError}` } : {}),
+  };
 }
 
 // Deletes a video from YouTube for good. Our own record of the post stays, as for every sent

@@ -102,6 +102,11 @@ describe("Threads, YouTube and TikTok stats", () => {
     expect(await FETCHERS.youtube(no)).toEqual({ extra: {}, unavailable: ["views", "likes", "comments"] });
   });
 
+  it("YouTube says a video is gone when the channel can no longer see it", async () => {
+    const gone = ctx("yt1", [(u) => (u.pathname === "/youtube/v3/videos" ? json({ items: [] }) : undefined)]);
+    await expect(FETCHERS.youtube(gone)).rejects.toThrow(/not found/);
+  });
+
   it("YouTube adds shares, watch time and subscribers from YouTube Analytics when it answers", async () => {
     let asked: URL | null = null;
     const c = ctx("yt-1_a", [

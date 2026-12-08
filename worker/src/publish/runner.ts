@@ -4,7 +4,6 @@
 import type { Telemetry } from "../../../backend/lib/telemetry";
 import type { Sql } from "../../../backend/lib/access";
 import { type Platform, type Settings } from "../../../backend/lib/connections/platforms";
-import { canManageYouTube } from "../../../backend/lib/connections/youtube-access";
 import { accountSession, accountToken } from "../credentials";
 import type { R2 } from "../../../backend/lib/media/r2";
 import { destinationProblems, type DestinationOptions } from "../../../backend/lib/publishing/validate";
@@ -102,7 +101,7 @@ export async function runNextPublishJob(deps: PublishDeps): Promise<boolean> {
       if (plan && plan.connected > plan.max) {
         throw new PublishError("over_plan_accounts", `This workspace has ${plan.connected} connected accounts and the ${plan.name} plan covers ${plan.max}, so posting is paused. To post again, add a card on the Billing page or disconnect accounts, then press Retry.`);
       }
-      const problems = destinationProblems({ options: b.options, caption: b.caption, media: b.media, capabilities: { ...(b.account.capabilities as { video_max_seconds?: number }), ...(b.platform === "youtube" ? { youtube_manage: canManageYouTube(b.account.scopes) } : {}) }, cover: b.cover });
+      const problems = destinationProblems({ options: b.options, caption: b.caption, media: b.media, capabilities: b.account.capabilities as { video_max_seconds?: number }, cover: b.cover });
       if (problems.length) throw new PublishError("invalid", problems.join(" "));
     }
 

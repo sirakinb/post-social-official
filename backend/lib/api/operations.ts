@@ -200,7 +200,7 @@ const automationOperations: Operation[] = [
     inbox: true,
     title: "Set up comment-to-DM",
     description:
-      "Creates an automation on an Instagram account or Facebook Page: when someone comments one of the keywords (on one post, or every post), Post Social DMs them, with optional link buttons and an optional public reply. dm_message is required there. Threads and YouTube have no DMs for apps: on a Threads account or a YouTube channel the automation answers with comment_reply only (required; the DM fields are ignored). YouTube comments are read every 15 minutes, so a reply follows within that time, and the channel must have allowed managing comments (reconnect YouTube if create_automation says so). Only use it when the person asked for it; it messages real people.",
+      "Creates an automation on an Instagram account or Facebook Page: when someone comments one of the keywords (on one post, or every post), Post Social DMs them, with optional link buttons and an optional public reply. dm_message is required there. Threads and YouTube have no DMs for apps: on a Threads account or a YouTube channel the automation answers with comment_reply only (required; the DM fields are ignored). YouTube comments are read every 15 minutes, so a reply follows within that time, each channel gets up to 30 automatic replies a day, and the channel must have allowed managing comments (reconnect YouTube if create_automation says so). Only use it when the person asked for it; it messages real people.",
     method: "POST",
     path: "/v1/automations",
     input: { properties: { account_id: id("connected Instagram account, Facebook Page, Threads account or YouTube channel"), ...automationFields }, required: ["account_id", "name"] },
@@ -309,7 +309,7 @@ const automationOperations: Operation[] = [
     inbox: true,
     title: "Comments on your posts",
     description:
-      "Lists comments on the workspace's Instagram, Facebook Page, Threads and LinkedIn Page posts and YouTube videos, newest first, with the post, whether it was replied to, DMed (can_dm: Meta allows one DM per comment, within 7 days) or hidden. filter unreplied shows the ones still waiting. YouTube: every video on the channel counts, the last 30 days of comments are kept, new ones arrive within 15 minutes, and comments YouTube is holding for review are listed as hidden (hide_comment with hidden: false approves one).",
+      "Lists comments on the workspace's Instagram, Facebook Page, Threads and LinkedIn Page posts and YouTube videos, newest first, with the post, whether it was replied to, DMed (can_dm: Meta allows one DM per comment, within 7 days) or hidden. filter unreplied shows the ones still waiting. YouTube: every video on the channel counts, the last 30 days of comments are kept, new ones arrive within 15 minutes (within an hour on a channel with no comments in the last week and no automation), and comments YouTube is holding for review are listed as hidden (hide_comment with hidden: false approves one).",
     method: "GET",
     path: "/v1/comments",
     input: {
@@ -478,7 +478,7 @@ const youtubeOperations: Operation[] = [
     name: "update_youtube_video",
     youtube: true,
     title: "Change a YouTube video",
-    description: `Changes a video that is already on YouTube: its title, description, tags, category, who can see it, or whether it is made for kids, and can add it to a playlist. Send only what should change; everything else stays as it is. Only make the changes the person asked for: they show publicly. ${YOUTUBE_NEEDS}`,
+    description: `Changes a video that is already on YouTube: its title, description, tags, category, who can see it, or whether it is made for kids, and can add it to a playlist. Send only what should change; everything else stays as it is. If the answer carries playlist_error, the other changes were saved but the video wasn't added to the playlist. Only make the changes the person asked for: they show publicly. ${YOUTUBE_NEEDS}`,
     method: "PATCH",
     path: "/v1/accounts/{account_id}/youtube/videos/{video_id}",
     input: { properties: { account_id: youtubeChannel, video_id: youtubeVideoId, ...youtubeVideoFields }, required: ["account_id", "video_id"] },
