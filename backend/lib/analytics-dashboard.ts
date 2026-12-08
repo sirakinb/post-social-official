@@ -8,6 +8,7 @@ import { ApiError, membership, type Caller, type Sql } from "./access";
 import { xNeedsCard } from "./x-billing";
 import { publicHandle } from "./connections/handles";
 import { DISPLAY_NAMES, type Platform } from "./connections/platforms";
+import { YOUTUBE_MANAGE_SCOPE } from "./connections/youtube-access";
 
 export const DASHBOARD_PERIODS = { last_7_days: 7, last_30_days: 30, last_90_days: 90 } as const;
 export const REFRESHES_PER_DAY = 3;
@@ -33,6 +34,9 @@ export type PostRow = {
   next_fetch_at: string | null;
   // Posted on the account outside Post Social (whole-account analytics, account_posts).
   outside?: boolean;
+  // A YouTube video's id, when its channel allowed managing it: the video can then be changed
+  // or deleted from here (backend/lib/youtube/videos.ts).
+  youtube_video_id?: string | null;
 } & Partial<Record<Counter, number | string | null>>;
 
 export type AccountRow = { id: string; platform: Platform; display_name: string; handle: string | null; avatar_url: string | null };
@@ -133,6 +137,7 @@ export function buildDashboard(input: {
         engagement_rate: rate === null ? null : round(rate),
         source: (p.source ?? "official") as Source,
         outside: Boolean(p.outside),
+        youtube_video_id: p.youtube_video_id ?? null,
       };
     })
     .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at));
@@ -344,6 +349,7 @@ export async function analyticsDashboard(sql: Sql, caller: Caller, platforms: Pl
          m.saves, m.reposts, m.quotes, m.source, m.fetched_at, m.next_fetch_at, left(p.caption, 200) AS caption, d.live_url,
          CASE WHEN m.extra->>'reach' ~ '^[0-9]+$' THEN (m.extra->>'reach')::bigint END AS reach,
          a.display_name AS account,
+         CASE WHEN m.platform = 'youtube' AND $5 = ANY(a.scopes) THEN d.platform_request_id END AS youtube_video_id,
          CASE WHEN EXISTS (SELECT 1 FROM public.post_media pm JOIN public.media_assets ma ON ma.id = pm.media_asset_id WHERE pm.post_id = m.post_id AND ma.media_type = 'video') THEN 'video'
               WHEN (SELECT count(*) FROM public.post_media pm WHERE pm.post_id = m.post_id) > 1 THEN 'carousel'
               WHEN EXISTS (SELECT 1 FROM public.post_media pm WHERE pm.post_id = m.post_id) THEN 'photo'
@@ -355,19 +361,20 @@ export async function analyticsDashboard(sql: Sql, caller: Caller, platforms: Pl
        WHERE m.workspace_id = $1 AND m.platform = ANY($2::text[]) AND ($3::text IS NULL OR m.platform = $3)
          AND m.published_at >= now() - make_interval(days => $4)
        ORDER BY m.published_at DESC LIMIT 3000`,
-      [input.workspace_id, enabled, platform, days],
+      [input.workspace_id, enabled, platform, days, YOUTUBE_MANAGE_SCOPE],
     ),
     // Posts on the same accounts made outside Post Social (read through the platform's own API).
     sql<PostRow>(
       `SELECT 'outside:' || o.id AS destination_id, '' AS post_id, o.platform, o.connected_account_id, o.published_at, o.views, o.likes, o.comments,
          o.shares, o.saves, o.reposts, o.quotes, o.source, o.fetched_at, NULL AS next_fetch_at, o.caption, o.permalink AS live_url, o.reach,
-         a.display_name AS account, o.format, true AS outside
+         a.display_name AS account, o.format, true AS outside,
+         CASE WHEN o.platform = 'youtube' AND $5 = ANY(a.scopes) THEN o.platform_post_id END AS youtube_video_id
        FROM public.account_posts o
        JOIN public.connected_accounts a ON a.id = o.connected_account_id
        WHERE o.workspace_id = $1 AND o.platform = ANY($2::text[]) AND ($3::text IS NULL OR o.platform = $3) AND a.health <> 'disconnected'
          AND o.published_at >= now() - make_interval(days => $4)
        ORDER BY o.published_at DESC LIMIT 3000`,
-      [input.workspace_id, enabled, platform, days],
+      [input.workspace_id, enabled, platform, days, YOUTUBE_MANAGE_SCOPE],
     ),
     sql<InsightRow>(
       `SELECT connected_account_id, to_char(day, 'YYYY-MM-DD') AS day, views, reach, profile_views, interactions, engaged

@@ -18,6 +18,8 @@ import { PERIODS, usageReport } from "../usage";
 import { automationNote, xPriceText } from "../pricing";
 import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../inbox/inbox";
 import { LIMITS, MATCH_MODES, automationPosts, createAutomation, deleteAutomation, getAutomation, listAutomations, updateAutomation, type InboxSwitch } from "../inbox/automations";
+import { YOUTUBE_CATEGORIES } from "../publishing/validate";
+import { createYouTubePlaylist, deleteYouTubeVideo, getYouTubeVideo, listYouTubePlaylists, updateYouTubeVideo } from "../youtube/videos";
 
 export type ApiDeps = {
   sql: Sql;
@@ -26,6 +28,7 @@ export type ApiDeps = {
   webAppUrl: string;
   analyticsPlatforms: Platform[]; // platforms whose stats are switched on here (none: no stats tools)
   inbox?: InboxSwitch; // where comment-to-DM automations are switched on (none: no automation tools)
+  youtubeFull?: boolean; // YouTube's channel tools are switched on for some workspace here (YOUTUBE_FULL_WORKSPACES)
   pause?: (ms: number) => Promise<void>; // how status checks wait between reads (tests skip the wait)
   setting?: Settings; // secrets: a connected account's saved access (disconnecting revokes it at the platform)
   stripe?: Stripe | null; // billing: off (null) where Stripe isn't set up
@@ -56,6 +59,7 @@ export type Operation = {
   strict?: boolean; // unknown input fields are refused (400) instead of ignored
   analytics?: boolean; // only offered where stats are switched on
   inbox?: boolean; // only offered where automations are switched on
+  youtube?: boolean; // only offered where YouTube's channel permission is asked for (YOUTUBE_FULL_WORKSPACES)
   run: (deps: ApiDeps, caller: AgentCaller, input: Record<string, unknown>) => Promise<unknown>;
 };
 
@@ -79,7 +83,7 @@ const OPTIONS_HELP = [
   "instagram: media_type image | reel | carousel; caption (overrides the shared caption); trial_reel manual | auto (Reels only: shown to non-followers first; manual means the person shares it with followers in the Instagram app, auto means Instagram shares it if it does well; left out, a normal Reel).",
   "facebook: media_type text | link | image | reel | video; message (overrides caption); link (for link posts); title (videos).",
   "threads: media_type text | image | video | carousel; text (overrides caption).",
-  "youtube (Shorts, one vertical video up to 3 min): title (required, up to 100 characters); description; privacy_status public | unlisted | private (required).",
+  `youtube (one video): media_type short (vertical or square, up to 3 min) | video (a regular video, any shape, up to 12 hours; YouTube limits channels that haven't verified a phone number to 15 min), left out it follows the video; title (required, up to 100 characters); description (up to 5,000; neither may contain < or >); privacy_status public | unlisted | private (required); tags (a list, 500 characters in all); category ${Object.keys(YOUTUBE_CATEGORIES).join(" | ")} (default people); made_for_kids (default false); notify_subscribers (default true); playlist_id (adds the video to one of the channel's playlists once it is up; only for channels that allowed managing the channel).`,
   VIDEO_COVERS_HELP,
   "tiktok: delivery_mode direct (posts straight away; needs privacy_level PUBLIC_TO_EVERYONE | MUTUAL_FOLLOW_FRIENDS | FOLLOWER_OF_CREATOR | SELF_ONLY, the audience the person asked for, never assumed) or inbox (a draft in the creator's TikTok inbox, where they finish it and tap Post); left out, it follows the account's tiktok_delivery from list_accounts (direct unless the person chose inbox; set_tiktok_delivery changes it); media_type video (one video) | photo (1 to 35 images as a swipeable carousel; JPEG, PNG or WebP, resized for TikTok automatically), left out it follows the media; title (photo posts only, up to 90 characters); comments_enabled, duet_enabled, stitch_enabled (default off; Duet and Stitch are video only); disclose_your_brand, disclose_branded_content; ai_generated.",
   "linkedin (the member's own profile): media_type text | image | video, left out it follows the media; text (overrides caption, up to 3,000 characters); title (videos); visibility PUBLIC (default) | CONNECTIONS. Images: 1 to 20 JPEG, PNG or GIF (2 or more show as a gallery). Videos: one MP4, 3 seconds to 30 minutes, up to 500 MB.",
@@ -408,6 +412,94 @@ const automationOperations: Operation[] = [
     strict: true,
     destructive: true,
     run: (deps, caller, input) => updateContact({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
+  },
+];
+
+// A YouTube channel after posting: its playlists, and changing or deleting a video that is up.
+const youtubeChannel = id("connected YouTube channel");
+const youtubeVideoId: JsonSchema = { type: "string", maxLength: 20, description: "The YouTube video's id: the part after watch?v= or /shorts/ in its link, or a post's platform id from get_post." };
+const youtubeVideoFields: Record<string, JsonSchema> = {
+  title: { type: "string", maxLength: 100, description: "The new title (up to 100 characters, no < or >)." },
+  description: { type: "string", maxLength: 5000, description: "The new description (up to 5,000 characters, no < or >)." },
+  tags: { type: "array", maxItems: 100, items: { type: "string", maxLength: 100 }, description: "The full list of tags; it replaces the current one (500 characters in all). An empty list clears them." },
+  category: { type: "string", enum: Object.keys(YOUTUBE_CATEGORIES), description: "The video's category." },
+  privacy_status: { type: "string", enum: ["public", "unlisted", "private"], description: "Who can see the video." },
+  made_for_kids: { type: "boolean", description: "Whether the video is made for kids (YouTube turns off comments and some features on those)." },
+  playlist_id: { type: "string", maxLength: 64, description: "Adds the video to this playlist (an id from list_youtube_playlists)." },
+};
+const YOUTUBE_NEEDS = "The channel must have allowed managing it: if the answer says to reconnect YouTube, the person does that on the Accounts page.";
+const youtubeDeps = (deps: ApiDeps) => ({ sql: deps.sql, setting: deps.setting });
+const youtubeOperations: Operation[] = [
+  {
+    name: "list_youtube_playlists",
+    youtube: true,
+    title: "A YouTube channel's playlists",
+    description: `Lists a YouTube channel's playlists (id, title, how many videos, who can see it), 50 at a time: pass next_cursor back as cursor for more. A playlist's id goes in create_post's youtube options (playlist_id) or update_youtube_video. ${YOUTUBE_NEEDS}`,
+    method: "GET",
+    path: "/v1/accounts/{account_id}/youtube/playlists",
+    input: { properties: { account_id: youtubeChannel, cursor: { type: "string", maxLength: 200, description: "next_cursor from the previous page." } }, required: ["account_id"] },
+    readOnly: true,
+    run: (deps, caller, input) => listYouTubePlaylists(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
+  },
+  {
+    name: "create_youtube_playlist",
+    youtube: true,
+    title: "Create a YouTube playlist",
+    description: `Creates a playlist on a YouTube channel. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
+    method: "POST",
+    path: "/v1/accounts/{account_id}/youtube/playlists",
+    input: {
+      properties: {
+        account_id: youtubeChannel,
+        title: { type: "string", maxLength: 150, description: "The playlist's name." },
+        description: { type: "string", maxLength: 5000, description: "What the playlist is about." },
+        privacy_status: { type: "string", enum: ["public", "unlisted", "private"], default: "public", description: "Who can see the playlist." },
+      },
+      required: ["account_id", "title"],
+    },
+    creates: true,
+    strict: true,
+    openWorld: true,
+    sensitive: true,
+    run: (deps, caller, input) => createYouTubePlaylist(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
+  },
+  {
+    name: "get_youtube_video",
+    youtube: true,
+    title: "A YouTube video's details",
+    description: `Shows a video on the channel as YouTube has it now: title, description, tags, category, who can see it, and its views, likes and comment count. Works for any video on the channel, posted through Post Social or not. ${YOUTUBE_NEEDS}`,
+    method: "GET",
+    path: "/v1/accounts/{account_id}/youtube/videos/{video_id}",
+    input: { properties: { account_id: youtubeChannel, video_id: youtubeVideoId }, required: ["account_id", "video_id"] },
+    readOnly: true,
+    run: (deps, caller, input) => getYouTubeVideo(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
+  },
+  {
+    name: "update_youtube_video",
+    youtube: true,
+    title: "Change a YouTube video",
+    description: `Changes a video that is already on YouTube: its title, description, tags, category, who can see it, or whether it is made for kids, and can add it to a playlist. Send only what should change; everything else stays as it is. Only make the changes the person asked for: they show publicly. ${YOUTUBE_NEEDS}`,
+    method: "PATCH",
+    path: "/v1/accounts/{account_id}/youtube/videos/{video_id}",
+    input: { properties: { account_id: youtubeChannel, video_id: youtubeVideoId, ...youtubeVideoFields }, required: ["account_id", "video_id"] },
+    strict: true,
+    destructive: true,
+    openWorld: true,
+    sensitive: true,
+    run: (deps, caller, input) => updateYouTubeVideo(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
+  },
+  {
+    name: "delete_youtube_video",
+    youtube: true,
+    title: "Delete a YouTube video",
+    description: `Deletes a video from YouTube for good, with its views, likes and comments. It can't be undone, so only when the person clearly asked for this video to be deleted. To take it out of view instead, set privacy_status private with update_youtube_video. Post Social keeps its own record of the post. ${YOUTUBE_NEEDS}`,
+    method: "DELETE",
+    path: "/v1/accounts/{account_id}/youtube/videos/{video_id}",
+    input: { properties: { account_id: youtubeChannel, video_id: youtubeVideoId }, required: ["account_id", "video_id"] },
+    destructive: true,
+    openWorld: true,
+    sensitive: true,
+    run: (deps, caller, input) => deleteYouTubeVideo(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
   },
 ];
 
@@ -1046,11 +1138,13 @@ export const operations: Operation[] = [
     },
   },
   ...automationOperations,
+  ...youtubeOperations,
 ];
 
 // The operations offered in an environment: stats tools only where stats are switched on,
-// automation tools only where automations are.
-export function availableOperations(deps: Pick<ApiDeps, "analyticsPlatforms"> & { inbox?: InboxSwitch }) {
+// automation tools only where automations are, and YouTube's channel tools only where its
+// channel permission is asked for.
+export function availableOperations(deps: Pick<ApiDeps, "analyticsPlatforms"> & { inbox?: InboxSwitch; youtubeFull?: boolean }) {
   const inboxHere = Boolean(deps.inbox && (deps.inbox.all || deps.inbox.workspaces.length));
-  return operations.filter((op) => (!op.analytics || deps.analyticsPlatforms.length > 0) && (!op.inbox || inboxHere));
+  return operations.filter((op) => (!op.analytics || deps.analyticsPlatforms.length > 0) && (!op.inbox || inboxHere) && (!op.youtube || deps.youtubeFull === true));
 }

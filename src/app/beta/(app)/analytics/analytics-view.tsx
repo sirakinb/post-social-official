@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { FORMAT_LABELS, PLATFORM_COLORS, POST_SORTS, TABS, count, localSlot, percent, resultsOf, signed, type Tab } from "@/lib/beta/analytics-view";
 import type { Dashboard } from "../../../../../backend/lib/analytics-dashboard";
 import type { Platform } from "../../../../../backend/lib/connections/platforms";
+import { YouTubeVideoButton } from "./youtube-video";
 
 export type AnalyticsData = Dashboard & { period: string; platforms: Array<{ platform: Platform; platform_name: string }> };
 export type { Tab };
@@ -30,8 +31,11 @@ export function AnalyticsView(props: {
   posts: Post[]; // the Posts tab's list, already sorted and trimmed
   topPosts: Post[];
   showSources: boolean;
+  // The workspace, when the person may change things: a YouTube post then offers "Edit on YouTube".
+  manageIn?: string | null;
 }) {
   const { data, tab, query, showSources } = props;
+  const manageIn = props.manageIn ?? null;
   const href = (next: Record<string, string | null>) => {
     const q = new URLSearchParams(query);
     for (const [key, value] of Object.entries(next)) {
@@ -67,8 +71,8 @@ export function AnalyticsView(props: {
       </div>
 
       <div className="mt-5 flex flex-col gap-4">
-        {tab === "overview" && <Overview data={data} topPosts={props.topPosts} showSources={showSources} />}
-        {tab === "posts" && <PostsTab total={props.postCount} posts={props.posts} sort={query.sort ?? "newest"} href={href} showSources={showSources} />}
+        {tab === "overview" && <Overview data={data} topPosts={props.topPosts} showSources={showSources} manageIn={manageIn} />}
+        {tab === "posts" && <PostsTab total={props.postCount} posts={props.posts} sort={query.sort ?? "newest"} href={href} showSources={showSources} manageIn={manageIn} />}
         {tab === "growth" && <Growth data={data} />}
         {tab === "best-times" && <BestTimes data={data} />}
       </div>
@@ -90,7 +94,7 @@ function Empty({ children }: { children: React.ReactNode }) {
 
 // ---------- Overview ----------
 
-function Overview({ data, topPosts, showSources }: { data: AnalyticsData; topPosts: Post[]; showSources: boolean }) {
+function Overview({ data, topPosts, showSources, manageIn }: { data: AnalyticsData; topPosts: Post[]; showSources: boolean; manageIn: string | null }) {
   const s = data.summary;
   const tiles: Array<{ label: string; value: string; note?: string }> = [];
   if (s.engagement_rate !== null) tiles.push({ label: "Engagement rate", value: percent(s.engagement_rate), note: "Engagements per follower, on average" });
@@ -149,7 +153,7 @@ function Overview({ data, topPosts, showSources }: { data: AnalyticsData; topPos
         <Card>
           <CardHeader title="Top posts" />
           <ul className="divide-y divide-ps-fg/[0.06]">
-            {topPosts.map((p) => <PostRow key={p.destination_id} post={p} showSources={showSources} />)}
+            {topPosts.map((p) => <PostRow key={p.destination_id} post={p} showSources={showSources} manageIn={manageIn} />)}
           </ul>
         </Card>
       )}
@@ -405,7 +409,7 @@ function AudienceCard({ account: a }: { account: Account }) {
 
 // ---------- Posts ----------
 
-function PostsTab({ total, posts, sort, href, showSources }: { total: number; posts: Post[]; sort: string; href: (next: Record<string, string | null>) => string; showSources: boolean }) {
+function PostsTab({ total, posts, sort, href, showSources, manageIn }: { total: number; posts: Post[]; sort: string; href: (next: Record<string, string | null>) => string; showSources: boolean; manageIn: string | null }) {
   return (
     <Card>
       <CardHeader
@@ -420,7 +424,7 @@ function PostsTab({ total, posts, sort, href, showSources }: { total: number; po
       />
       {posts.length ? (
         <ul className="divide-y divide-ps-fg/[0.06]">
-          {posts.map((p) => <PostRow key={p.destination_id} post={p} showSources={showSources} />)}
+          {posts.map((p) => <PostRow key={p.destination_id} post={p} showSources={showSources} manageIn={manageIn} />)}
         </ul>
       ) : (
         <Empty>No published posts in this period yet. Numbers appear a few minutes after a post goes live.</Empty>
@@ -430,7 +434,7 @@ function PostsTab({ total, posts, sort, href, showSources }: { total: number; po
   );
 }
 
-export function PostRow({ post, showSources }: { post: Post; showSources: boolean }) {
+export function PostRow({ post, showSources, manageIn }: { post: Post; showSources: boolean; manageIn?: string | null }) {
   const results = resultsOf(post.platform, post.stats);
   return (
     <li className="flex items-start gap-3 px-4 py-3">
@@ -441,6 +445,7 @@ export function PostRow({ post, showSources }: { post: Post; showSources: boolea
           {post.account} · {day(post.published_at)} · {FORMAT_LABELS[post.format]}
           {post.outside && <> · Posted outside Post Social</>}
           {post.live_url && <> · <a className="text-ps-plum-soft hover:underline" href={post.live_url} target="_blank" rel="noreferrer">View post</a></>}
+          {manageIn && post.youtube_video_id && <YouTubeVideoButton workspaceId={manageIn} accountId={post.account_id} videoId={post.youtube_video_id} />}
           {showSources ? <> · {SOURCE_LABELS[post.source]}</> : post.source && post.source !== "public" && <> · From {PLATFORM_SOURCES[post.platform]}</>}
         </p>
         <ul aria-label="Results" className="mt-2 flex flex-wrap gap-1.5">

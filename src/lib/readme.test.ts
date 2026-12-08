@@ -29,7 +29,9 @@ describe("README.md", () => {
 
   it("lists every tool once, and none that don't exist", () => {
     // Every operation, stats included: tools/list on the live server returned all 53 on 2026-12-07.
-    const tools = operations.map((op) => op.name).sort();
+    // YouTube's channel tools are left out until they are offered to everyone: the server lists
+    // them only where YOUTUBE_FULL_WORKSPACES is set, while Google reviews the permission.
+    const tools = operations.filter((op) => !op.youtube).map((op) => op.name).sort();
     const listed = [...section("What your agent can do").matchAll(/`([a-z_]+)`/g)].map((m) => m[1]).sort();
     expect(listed).toEqual(tools);
     expect(readme).toContain(`The server offers ${tools.length} tools.`);

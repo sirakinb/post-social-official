@@ -6,8 +6,9 @@ import { X_NEEDS_CARD_MESSAGE, xNeedsCard } from "../x-billing";
 import { reportError, trackEvent, tracking } from "../telemetry";
 import { publicHandle, withHandle } from "../connections/handles";
 import { DISPLAY_NAMES, type Platform } from "../connections/platforms";
+import { canManageYouTube } from "../connections/youtube-access";
 import { firstPublishedAt, publishedAtSql } from "./published";
-import { captionFor, destinationProblems, normalizeOptions, type DestinationOptions, type MediaFacts } from "./validate";
+import { captionFor, destinationProblems, normalizeOptions, type Capabilities, type DestinationOptions, type MediaFacts } from "./validate";
 
 export type PostsDeps = { sql: Sql };
 
@@ -40,13 +41,16 @@ function assertPerson(caller: Caller, action: string) {
   }
 }
 
-type AccountRow = { id: string; platform: Platform; display_name: string; handle: string; health: string; capabilities: Record<string, unknown>; policy: Policy; tiktok_delivery: "direct" | "inbox" };
+type AccountRow = { id: string; platform: Platform; display_name: string; handle: string; health: string; capabilities: Record<string, unknown>; scopes: string[] | null; policy: Policy; tiktok_delivery: "direct" | "inbox" };
+// What validation needs to know about the account: its saved capabilities, and for YouTube
+// whether the channel allowed managing it (a playlist needs that).
+const capabilitiesOf = (account: AccountRow): Capabilities => ({ ...account.capabilities, ...(account.platform === "youtube" ? { youtube_manage: canManageYouTube(account.scopes) } : {}) });
 type DestinationInput = { account_id: string; options: DestinationOptions };
 
 async function loadAccounts(deps: PostsDeps, workspaceId: string, ids: string[]) {
   if (!ids.length) return new Map<string, AccountRow>();
   const rows = await deps.sql<AccountRow>(
-    `SELECT a.id, a.platform, a.display_name, a.handle, a.health, a.capabilities,
+    `SELECT a.id, a.platform, a.display_name, a.handle, a.health, a.capabilities, a.scopes,
             coalesce(a.approval_policy_override, w.default_approval_policy) AS policy, a.tiktok_delivery
      FROM public.connected_accounts a JOIN public.workspaces w ON w.id = a.workspace_id
      WHERE a.workspace_id = $1 AND a.id = ANY($2::uuid[])`,
@@ -143,7 +147,7 @@ function check(caption: string, media: MediaFacts[], destinations: DestinationIn
       account: account.display_name,
       account_handle: publicHandle(account.platform, account.handle),
       platform: account.platform,
-      problems: destinationProblems({ options: d.options, caption, media, capabilities: account.capabilities as { video_max_seconds?: number; account_kind?: "profile" | "page" }, cover: d.options.cover_media_id ? covers.get(d.options.cover_media_id) : undefined }).map(
+      problems: destinationProblems({ options: d.options, caption, media, capabilities: capabilitiesOf(account), cover: d.options.cover_media_id ? covers.get(d.options.cover_media_id) : undefined }).map(
         (p) => `${DISPLAY_NAMES[account.platform]} (${account.display_name}): ${p}`,
       ),
     };

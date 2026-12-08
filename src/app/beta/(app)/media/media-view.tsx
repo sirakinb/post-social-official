@@ -47,7 +47,7 @@ export function fitsFor(m: Pick<LibraryItem, "type" | "width" | "height" | "dura
   const d = m.duration ?? 0;
   const places: string[] = [];
   if (vertical && d >= 3 && d <= 90) places.push("Instagram and Facebook Reels");
-  if (vertical && d <= 180) places.push("YouTube Shorts");
+  places.push(vertical && d <= 180 ? "YouTube Shorts" : "YouTube");
   if (d >= 3) places.push("TikTok");
   if (d <= 300) places.push("Threads");
   if (!vertical) places.push("Facebook video");

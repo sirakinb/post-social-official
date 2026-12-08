@@ -106,7 +106,8 @@ export async function composerPage(sql: Sql, caller: Caller, input: { workspace_
   const [row] = await sql<{ accounts: unknown[]; media: unknown[]; profiles: unknown[]; post: unknown; pending_media: unknown }>(
     `SELECT
        (SELECT coalesce(json_agg(a ORDER BY a.platform), '[]') FROM (
-          SELECT id, platform, handle, display_name, avatar_url, health, capabilities, profile_id
+          SELECT id, platform, handle, display_name, avatar_url, health, capabilities, profile_id,
+                 (platform = 'youtube' AND $4 = ANY(scopes)) AS youtube_manage
           FROM public.connected_accounts WHERE workspace_id = $1 AND health <> 'disconnected') a) AS accounts,
        (SELECT coalesce(json_agg(m ORDER BY m.created_at DESC), '[]') FROM (
           SELECT ${MEDIA_COLUMNS}, created_at FROM public.media_assets
@@ -122,7 +123,7 @@ export async function composerPage(sql: Sql, caller: Caller, input: { workspace_
         FROM public.posts o WHERE o.id = $2::uuid AND o.workspace_id = $1) AS post,
        (SELECT json_build_object('id', w.id, 'display_name', w.display_name, 'file_name', w.file_name)
         FROM public.media_assets w WHERE w.id = $3::uuid AND w.workspace_id = $1 AND w.status IN ('uploading', 'processing')) AS pending_media`,
-    [workspaceId, postId, mediaId],
+    [workspaceId, postId, mediaId, YOUTUBE_MANAGE_SCOPE],
   );
   return { accounts: row?.accounts ?? [], media: row?.media ?? [], profiles: row?.profiles ?? [], post: row?.post ?? null, pending_media: row?.pending_media ?? null };
 }

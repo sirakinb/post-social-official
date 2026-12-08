@@ -32,6 +32,7 @@ export function apiDeps(env: Env, base: BackendBase): ApiHandlerDeps {
     webAppUrl,
     analyticsPlatforms: statsPlatforms(setting),
     inbox: inboxSwitch(env),
+    youtubeFull: Boolean((env("YOUTUBE_FULL_WORKSPACES") ?? "").trim()),
     setting,
     publicApiUrl: `${webAppUrl}/api`,
     callerForKey,

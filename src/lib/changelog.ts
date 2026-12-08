@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-08T20:00:00-05:00",
+    kind: "New",
+    title: "Regular YouTube videos",
+    body: "YouTube posts are no longer Shorts only. A wide video, or one longer than 3 minutes, now posts as a regular YouTube video, and you can choose Short or Video yourself. You can also add tags, pick a category, mark a video as made for kids and choose whether subscribers are told. Your AI agent can do the same.",
+  },
+  {
     at: "2026-12-06T19:00:00-05:00",
     kind: "Fixed",
     title: "Connecting an AI agent before you've opened Post Social",

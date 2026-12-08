@@ -35,6 +35,14 @@ export async function getCreatorInfo(accountId: string): Promise<Result<CreatorI
   return data ? { ok: true, data } : { ok: false, error: "TikTok didn't return this account's settings. Try again in a moment." };
 }
 
+export type YouTubePlaylistOption = { id: string; title: string; privacy_status: string | null };
+
+// A YouTube channel's playlists, for the composer's "Add to playlist" (first 50).
+export async function getYouTubePlaylists(workspaceId: string, accountId: string): Promise<Result<YouTubePlaylistOption[]>> {
+  const data = await callServer<{ playlists: YouTubePlaylistOption[] }>("youtube_playlists", { workspace_id: workspaceId, account_id: accountId });
+  return data ? { ok: true, data: data.playlists } : { ok: false, error: "YouTube didn't return this channel's playlists. Try again in a moment." };
+}
+
 export type MediaLinks = { links: Record<string, string>; posters: Record<string, string> };
 
 // View links for media (and a still frame for each video), valid for an hour.

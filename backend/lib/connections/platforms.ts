@@ -123,6 +123,16 @@ export function statsPlatforms(setting: Settings): Platform[] {
 const officialHere = (platform: Platform, setting: Settings, workspaceId?: string | null) =>
   officialPlatformsFor(analyticsPlatforms(setting), statsPreview(setting), workspaceId).includes(platform);
 
+// An account's capabilities as they stand today. They are saved when the account connects, so
+// the part that describes Post Social rather than the account (the post types it can publish,
+// and for YouTube all of it, since nothing there is the account's own) comes from the current
+// list: an account connected before a post type existed can still use it.
+export function currentCapabilities(platform: Platform, saved: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  const now = CAPABILITIES[platform];
+  if (!now) return saved ?? {};
+  return platform === "youtube" ? { ...saved, ...now } : { ...saved, post_types: now.post_types };
+}
+
 // The inbox (backend/lib/inbox) needs each platform's comment and message permissions, asked
 // for only where it is switched on (INBOX_WORKSPACES). Facebook's also come from a Meta login
 // configuration (META_INBOX_LOGIN_CONFIG_ID, see facebookLoginConfig).
@@ -195,7 +205,12 @@ export const CAPABILITIES: Record<Platform, Capabilities> = {
     notes: "Reels are 3-90 seconds; longer videos post as Page videos.",
   },
   threads: { post_types: ["text", "image", "video", "carousel"], caption_max_chars: 500, video_max_seconds: 300, carousel_max_items: 20 },
-  youtube: { post_types: ["short"], caption_max_chars: 5000, video_max_seconds: 180, notes: "Titles are at most 100 characters." },
+  youtube: {
+    post_types: ["short", "video"],
+    caption_max_chars: 5000,
+    video_max_seconds: 43200,
+    notes: "Titles are at most 100 characters. A Short is vertical or square and up to 3 minutes; a regular video can be any shape. YouTube limits channels that haven't verified a phone number to 15 minutes.",
+  },
   tiktok: {
     post_types: ["video", "photo", "inbox_draft"],
     caption_max_chars: 2200,
