@@ -17,11 +17,13 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 type Call = { method: string; url: URL; body: Record<string, any> | undefined }; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Route = (call: Call) => Response | undefined;
 
-function setup(routes: Route[], account: Record<string, unknown> | null = {}) {
+function setup(routes: Route[], account: Record<string, unknown> | null = {}, usedUp = false) {
   const writes: Array<{ query: string; params: unknown[] }> = [];
   const calls: Call[] = [];
+  const counted: unknown[][] = [];
   const sql = (async (query: string, params: unknown[] = []) => {
     if (query.includes("FROM public.connected_accounts")) return account ? [{ id: ACCOUNT, platform: "youtube", health: "connected", display_name: "Aki Builds", scopes: [MANAGE], ...account }] : [];
+    if (query.includes("reserve_platform_call")) return (counted.push(params), [{ retry_at: usedUp ? "2026-12-09T00:00:00.000Z" : null }]);
     writes.push({ query, params });
     return [];
   }) as unknown as Sql;
@@ -35,7 +37,7 @@ function setup(routes: Route[], account: Record<string, unknown> | null = {}) {
     }
     return json({ error: { message: "unexpected" } }, 500);
   }) as typeof fetch;
-  return { deps: { sql, setting, http }, writes, calls };
+  return { deps: { sql, setting, http }, writes, calls, counted };
 }
 
 const mine: Route = (c) => (c.url.pathname.endsWith("/channels") ? json({ items: [{ id: "UCown" }] }) : undefined);
@@ -166,6 +168,18 @@ describe("a video that is already up", () => {
     const theirs = setup([mine, current({}, "UCsomeone")]);
     await expect(deleteYouTubeVideo(theirs.deps, agent(), { ...input, video_id: "a-b_c1" })).rejects.toThrow("couldn't find that video");
     expect(theirs.calls.some((c) => c.method === "DELETE")).toBe(false);
+  });
+
+  it("counts each change against the channel's day, and stops when the day's changes are used", async () => {
+    const ok = setup([mine, current(), (c) => (c.method === "PUT" ? json({ id: "a-b_c1", ...c.body }) : undefined)]);
+    await updateYouTubeVideo(ok.deps, agent(), { ...input, video_id: "a-b_c1", title: "New" });
+    expect(ok.counted).toEqual([[ACCOUNT, 30]]);
+    await getYouTubeVideo(ok.deps, agent(), { ...input, video_id: "a-b_c1" });
+    expect(ok.counted).toHaveLength(1); // looking costs nothing against the day
+    const full = setup([mine, current()], {}, true);
+    await expect(deleteYouTubeVideo(full.deps, agent(), { ...input, video_id: "a-b_c1" })).rejects.toMatchObject({ status: 429, message: expect.stringContaining("30 changes on YouTube") });
+    await expect(createYouTubePlaylist(full.deps, agent(), { ...input, title: "Tutorials" })).rejects.toMatchObject({ status: 429 });
+    expect(full.calls.some((c) => c.method !== "GET")).toBe(false);
   });
 
   it("says what to do when YouTube refuses", async () => {

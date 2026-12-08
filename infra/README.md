@@ -93,6 +93,11 @@ website), never in the repo.
   `YOUTUBE_FULL_WORKSPACES` (optional, API only: workspace ids whose YouTube connection also
   asks for the permissions Google's review has not approved yet, for comments in the Inbox,
   playlists and changing a video after posting; `all` once Google has approved them),
+  `YOUTUBE_CHANGES_PER_DAY` (optional, API: changes one channel may make to its videos and
+  playlists in a day, 30 unless set), `YOUTUBE_COMMENT_ACTIONS_PER_DAY` and
+  `YOUTUBE_AUTO_REPLIES_PER_DAY` (optional, worker: replies, hides and removals one channel
+  may make in a day, 60 unless set, and automatic replies all channels may send together,
+  100 unless set; all three protect the 10,000 daily units Google gives the whole project),
   `AUTOMATION_CHARGES_FROM` (optional, API and worker: the first day, `YYYY-MM-DD` UTC, that
   automated DMs are charged for on that environment; it overrides the date in
   `backend/lib/pricing.ts`, so dev can start before prod),

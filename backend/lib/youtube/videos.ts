@@ -4,7 +4,8 @@
 // allowed it is told to reconnect. Every change is audited.
 //
 // Each call spends Google's daily units, shared by everyone on Post Social: 1 for a read and
-// 50 for a change (a new playlist, an edit, adding to a playlist, a delete).
+// 50 for a change (a new playlist, an edit, adding to a playlist, a delete). So one channel
+// can't use them up, a channel gets so many changes a day (YOUTUBE_CHANGES_PER_DAY, 30 unless set).
 import { ApiError, isAgentCaller, membership, requireUuid, type Caller, type Membership, type Sql } from "../access";
 import type { Settings } from "../connections/platforms";
 import { canManageYouTube } from "../connections/youtube-access";
@@ -17,6 +18,7 @@ export type YouTubeDeps = { sql: Sql; setting?: Settings; http?: typeof fetch };
 const API = "https://www.googleapis.com/youtube/v3";
 const TIMEOUT_MS = 15_000;
 const VIDEO_ID = /^[A-Za-z0-9_-]{6,20}$/;
+const CHANGES_PER_DAY = 30;
 const PRIVACY = ["public", "unlisted", "private"] as const;
 type Privacy = (typeof PRIVACY)[number];
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -41,6 +43,19 @@ async function channelFor(deps: YouTubeDeps, caller: Caller, input: Record<strin
   if (!deps.setting) throw new ApiError(503, OUR_SIDE);
   const token = await accountToken({ sql: deps.sql, setting: deps.setting }, { id: account.id, platform: "youtube", displayName: account.display_name });
   return { id: account.id, workspace_id: workspaceId, display_name: account.display_name, token, member };
+}
+
+// Counts one change against the channel's day; refuses once the day's changes are used.
+async function countChange(deps: YouTubeDeps, channel: Channel) {
+  let raw = "";
+  try {
+    raw = deps.setting?.("YOUTUBE_CHANGES_PER_DAY") ?? "";
+  } catch {
+    // not set
+  }
+  const max = raw.trim() && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Math.floor(Number(raw)) : CHANGES_PER_DAY;
+  const [limit] = await deps.sql<{ retry_at: string | null }>(`SELECT public.reserve_platform_call($1, 'youtube_change', $2, 86400) AS retry_at`, [channel.id, max]);
+  if (limit?.retry_at) throw new ApiError(429, `This channel has made ${max} changes on YouTube through Post Social today, the most allowed in a day. Try again tomorrow, or make the change in YouTube Studio.`);
 }
 
 // One request to YouTube, with its refusals turned into something a person can act on.
@@ -145,6 +160,7 @@ export async function createYouTubePlaylist(deps: YouTubeDeps, caller: Caller, i
   const description = words(input.description, "the description", 5000, false) ?? "";
   const status = input.privacy_status === undefined || input.privacy_status === null ? "public" : privacy(input.privacy_status);
   const channel = await channelFor(deps, caller, input, true);
+  await countChange(deps, channel);
   const created = await youtube(deps, channel.token, "/playlists?part=snippet,status,contentDetails", { method: "POST", body: { snippet: { title, description }, status: { privacyStatus: status } }, what: "playlist" });
   const playlist = playlistOf(created);
   await audit(deps, caller, channel, "youtube.playlist_created", `Created the YouTube playlist ${title}`, { playlist_id: playlist.id, privacy_status: status });
@@ -211,6 +227,7 @@ export async function updateYouTubeVideo(deps: YouTubeDeps, caller: Caller, inpu
 
   const channel = await channelFor(deps, caller, input, true);
   const now = await loadVideo(deps, channel, id);
+  await countChange(deps, channel);
   let after = { snippet: now.snippet, status: now.status };
   if (snippetChanges || statusChanges) {
     const body: Json = { id };
@@ -251,6 +268,7 @@ export async function deleteYouTubeVideo(deps: YouTubeDeps, caller: Caller, inpu
   const id = videoId(input.video_id);
   const channel = await channelFor(deps, caller, input, true);
   const { snippet } = await loadVideo(deps, channel, id);
+  await countChange(deps, channel);
   await youtube(deps, channel.token, `/videos?id=${encodeURIComponent(id)}`, { method: "DELETE" });
   await deps.sql(`UPDATE public.inbox_comments SET deleted_at = now() WHERE connected_account_id = $1 AND platform_post_id = $2 AND deleted_at IS NULL`, [channel.id, id]);
   await audit(deps, caller, channel, "youtube.video_deleted", `Deleted the YouTube video ${String(snippet.title ?? id)}`, { video_id: id, title: snippet.title ?? null });

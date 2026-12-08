@@ -10,7 +10,7 @@ const ago = (hours: number) => new Date(NOW - hours * 3600_000).toISOString();
 
 type Route = (url: URL, init: RequestInit) => Response | undefined;
 
-type Rows = { comment?: Record<string, unknown>; accounts?: unknown[]; rules?: unknown[]; answeredBefore?: number; sentToday?: number; claimed?: boolean };
+type Rows = { comment?: Record<string, unknown>; accounts?: unknown[]; rules?: unknown[]; answeredBefore?: number; sentToday?: number; claimed?: boolean; actionsUsedUp?: boolean };
 
 function deps(routes: Route[], rows: Rows = {}, settings: Record<string, string> = {}) {
   const writes: Array<{ query: string; params: unknown[] }> = [];
@@ -18,6 +18,7 @@ function deps(routes: Route[], rows: Rows = {}, settings: Record<string, string>
   const sql = (async (query: string, params: unknown[] = []) => {
     if (query.includes("FROM public.connected_accounts a") && query.includes("a.platform = 'youtube'") && query.startsWith("SELECT")) return rows.accounts ?? [CHANNEL];
     if (query.includes("SELECT platform_comment_id, platform_post_id, parent_comment_id")) return rows.comment ? [rows.comment] : [];
+    if (query.includes("reserve_platform_call")) return [{ retry_at: rows.actionsUsedUp ? "2026-12-09T00:00:00.000Z" : null }];
     if (query.includes("FROM public.comment_automations")) return rows.rules ?? [];
     if (query.includes("commenter_id = $2 AND status = 'sent'")) return [{ n: rows.answeredBefore ?? 0 }];
     if (query.includes("a.platform = 'youtube' AND r.status = 'sent'")) return [{ n: rows.sentToday ?? 0 }];
@@ -202,6 +203,12 @@ describe("YouTube inbox actions", () => {
     const refused = deps([() => json({ error: { message: "Could not process", errors: [{ reason: "processingFailure" }] } }, 400)], { comment: stored });
     await expect(sendYouTube(refused.d, CHANNEL, { kind: "delete_comment", comment_id: "row-1", text: null })).rejects.toThrow("Could not process");
     expect(refused.writes).toHaveLength(0);
+  });
+
+  it("stops a channel that has used its day's replies, hides and removals", async () => {
+    const { d, calls } = deps([() => json({ id: "x" })], { comment: stored, actionsUsedUp: true });
+    await expect(sendYouTube(d, CHANNEL, { kind: "comment_reply", comment_id: "row-1", text: "hi" })).rejects.toThrow("today's limit for YouTube replies, hides and removals");
+    expect(calls).toHaveLength(0);
   });
 
   it("refuses DMs and tells an old connection to reconnect", async () => {

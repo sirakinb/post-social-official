@@ -19,7 +19,8 @@
 //   nothing in a week every three hours, so quiet channels don't use the units up. When the
 //   day's units run out, reading stops until midnight Pacific time. Automatic
 //   replies stop earlier (YOUTUBE_AUTO_REPLIES_PER_DAY, 100 unless set), so replies, hides and
-//   removals made by hand still go through.
+//   removals made by hand still go through; those are limited per channel
+//   (YOUTUBE_COMMENT_ACTIONS_PER_DAY, 60 unless set), so one channel can't use up everyone's.
 import type { Sql } from "../../../backend/lib/access";
 import { YOUTUBE_MANAGE_SCOPE } from "../../../backend/lib/connections/youtube-access";
 import { inboxSwitch } from "../../../backend/lib/inbox/automations";
@@ -33,6 +34,7 @@ const API = "https://www.googleapis.com/youtube/v3";
 const TEXT_MAX = 10_000;
 const ANSWER_WITHIN_MS = 2 * 86_400_000;
 const AUTO_REPLIES_PER_DAY = 100;
+const COMMENT_ACTIONS_PER_DAY = 60;
 
 export class YouTubeInboxError extends Error {
   constructor(message: string, public status?: number, public reason?: string) {
@@ -252,17 +254,19 @@ async function activeRules(deps: InboxDeps, accountId: string): Promise<Rule[]> 
   return rules.map((r) => ({ ...r, created_at: new Date(r.created_at).toISOString(), updated_at: new Date(r.updated_at).toISOString() }));
 }
 
-// How many automatic replies a day all channels may send together, from the units they share.
-function autoRepliesPerDay(deps: InboxDeps) {
+// A daily limit from the settings, or its usual value.
+function perDay(deps: InboxDeps, name: string, usual: number) {
   let raw = "";
   try {
-    raw = deps.setting("YOUTUBE_AUTO_REPLIES_PER_DAY") ?? "";
+    raw = deps.setting(name) ?? "";
   } catch {
     // not set
   }
   const n = Number(raw);
-  return raw.trim() && Number.isFinite(n) && n >= 0 ? Math.floor(n) : AUTO_REPLIES_PER_DAY;
+  return raw.trim() && Number.isFinite(n) && n >= 0 ? Math.floor(n) : usual;
 }
+// How many automatic replies a day all channels may send together, from the units they share.
+const autoRepliesPerDay = (deps: InboxDeps) => perDay(deps, "YOUTUBE_AUTO_REPLIES_PER_DAY", AUTO_REPLIES_PER_DAY);
 
 // The channel's reply under a comment, kept so it shows in the inbox. YouTube threads are one
 // level deep: a reply to a reply goes under the thread's top comment.
@@ -336,6 +340,12 @@ export async function sendYouTube(deps: InboxDeps, account: { id: string; displa
     [item.comment_id],
   );
   if (!comment) throw new YouTubeInboxError("That comment is gone.");
+  // Each of these costs 50 of the units every channel shares, so a channel gets so many a day.
+  const [limit] = await deps.sql<{ retry_at: string | null }>(`SELECT public.reserve_platform_call($1, 'youtube_comment_action', $2, 86400) AS retry_at`, [
+    account.id,
+    perDay(deps, "YOUTUBE_COMMENT_ACTIONS_PER_DAY", COMMENT_ACTIONS_PER_DAY),
+  ]);
+  if (limit?.retry_at) throw new YouTubeInboxError("This channel has reached today's limit for YouTube replies, hides and removals from Post Social. Try again tomorrow, or do it in YouTube Studio.");
   const token = await tokenOf(deps, account);
 
   if (item.kind === "comment_reply") {
