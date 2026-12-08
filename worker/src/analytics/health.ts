@@ -76,13 +76,15 @@ export async function runStatsHealthCheck(deps: HealthDeps): Promise<HealthResul
   }
 
   // 2. Every user's posts from the last 30 days, by platform.
-  // Paused workspaces are skipped by the stats sweep, so their posts aren't overdue.
+  // The stats sweep skips paused workspaces and disconnected accounts, so their posts aren't
+  // overdue: nothing will read them until the workspace resumes or the account comes back.
   const rows = await deps.sql<{ platform: Platform; tracked: number | string; failing: number | string; example: string | null; overdue: number | string }>(
     `SELECT m.platform, count(*) AS tracked,
        count(*) FILTER (WHERE m.last_error IS NOT NULL AND m.last_error !~* $1) AS failing,
        min(m.last_error) FILTER (WHERE m.last_error IS NOT NULL AND m.last_error !~* $1) AS example,
-       count(*) FILTER (WHERE m.next_fetch_at < now() - interval '6 hours' AND NOT w.publishing_paused) AS overdue
+       count(*) FILTER (WHERE m.next_fetch_at < now() - interval '6 hours' AND NOT w.publishing_paused AND a.health <> 'disconnected') AS overdue
      FROM public.post_metrics m JOIN public.workspaces w ON w.id = m.workspace_id
+     JOIN public.connected_accounts a ON a.id = m.connected_account_id
      WHERE m.published_at > now() - interval '30 days' GROUP BY m.platform`,
     [EXPECTED_STOPS.source],
   );
@@ -100,7 +102,9 @@ export async function runStatsHealthCheck(deps: HealthDeps): Promise<HealthResul
 
   // 4. Follower counts are saved once a day per account; none for today or yesterday means
   // the lookup keeps failing. LinkedIn has no public count, and accounts that can't be looked
-  // up yet (no handle learned) are skipped, as the follower sweep does.
+  // up yet (no handle learned) are skipped, as the follower sweep does. X's count is read with
+  // the account's own access, so an X account waiting to be reconnected has nothing to read,
+  // and its owner is already told to reconnect it.
   const followerPlatforms = checked.filter((p) => p !== "linkedin");
   if (followerPlatforms.length) {
     const missing = await deps.sql<{ platform: Platform; handle: string | null; external_account_id: string }>(
@@ -108,7 +112,7 @@ export async function runStatsHealthCheck(deps: HealthDeps): Promise<HealthResul
        FROM public.connected_accounts a JOIN public.workspaces w ON w.id = a.workspace_id
        WHERE a.platform = ANY($1::text[]) AND a.health <> 'disconnected' AND NOT w.publishing_paused
          AND a.created_at < now() - interval '36 hours'
-         AND (a.platform <> 'x' OR NOT $2::boolean OR ${PAYING_WORKSPACE})
+         AND (a.platform <> 'x' OR NOT $2::boolean OR (${PAYING_WORKSPACE} AND a.health <> 'needs_attention'))
          AND NOT EXISTS (SELECT 1 FROM public.account_follower_days f
            WHERE f.connected_account_id = a.id AND f.day >= (now() AT TIME ZONE 'UTC')::date - 1)`,
       [followerPlatforms, deps.platforms.includes("x")],
