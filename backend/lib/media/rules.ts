@@ -2,7 +2,19 @@
 // no Node, Deno or browser-only APIs.
 import { trimEndChars } from "../text";
 
-export const MAX_MEDIA_BYTES = 1024 * 1024 * 1024; // 1 GB
+const GB = 1024 * 1024 * 1024;
+// The largest file any plan allows (long YouTube videos). Each plan has its own limit, up to
+// this one, in plans.max_media_file_bytes (see ./file-limit).
+export const MAX_MEDIA_BYTES = 20 * GB;
+// 1 GB: the limit for a file sent in one request, for the MOV to MP4 rewrap, and for every
+// platform but YouTube.
+export const STANDARD_FILE_BYTES = GB;
+
+// "1 GB", "20 GB", "1.5 GB", "300 MB": a size as people say it.
+export function sizeLabel(bytes: number) {
+  if (bytes >= GB) return `${Number((bytes / GB).toFixed(1))} GB`;
+  return `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`;
+}
 
 export const ALLOWED_MEDIA_TYPES = {
   "video/mp4": "video",
@@ -37,6 +49,8 @@ export const UPLOAD_LINK_SECONDS = 60 * 60; // presigned part URLs live for an h
 
 // R2 multipart rules: parts are 5 MiB to 5 GiB (the last may be smaller), at most 10,000.
 const MIN_PART_BYTES = 8 * 1024 * 1024;
+// Parts stay small enough that sending one again after a dropped connection is cheap.
+const MAX_PART_BYTES = 64 * 1024 * 1024;
 const MAX_PARTS = 10_000;
 
 // singlePart: the whole file in one part (R2 allows up to 5 GiB), for callers that can only
@@ -44,8 +58,9 @@ const MAX_PARTS = 10_000;
 export function planParts(sizeBytes: number, singlePart = false) {
   if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 0) throw new Error("File size must be a positive whole number of bytes.");
   if (singlePart) return { partSize: sizeBytes, partCount: 1 };
-  // Aim for about 64 parts so progress is smooth and retries are cheap.
-  const partSize = Math.max(MIN_PART_BYTES, Math.ceil(sizeBytes / 64 / (1024 * 1024)) * 1024 * 1024);
+  // Aim for about 64 parts so progress is smooth and retries are cheap; a very large file
+  // gets more parts instead of larger ones.
+  const partSize = Math.min(MAX_PART_BYTES, Math.max(MIN_PART_BYTES, Math.ceil(sizeBytes / 64 / (1024 * 1024)) * 1024 * 1024));
   const partCount = Math.ceil(sizeBytes / partSize);
   if (partCount > MAX_PARTS) throw new Error("File is too large to upload in parts.");
   return { partSize, partCount };
@@ -81,8 +96,18 @@ export function storageKey(workspaceId: string, mediaId: string, fileName: strin
 
 export type UploadRequest = { fileName: string; mimeType: string; sizeBytes: number };
 
-// sizeBytes null: not known yet (a single-part upload; checked when it finishes).
-export function uploadProblem(request: Omit<UploadRequest, "sizeBytes"> & { sizeBytes: number | null }): string | null {
+// An unfinished upload that can no longer be carried on (said by renew_upload and friends).
+export const UPLOAD_OVER = "This upload is already finished or was cancelled.";
+export const UPLOAD_LOST = "This upload can't be continued. Start the file again.";
+
+export const fileTooLarge = (maxBytes: number) => `Files can be at most ${sizeLabel(maxBytes)}.`;
+// Only videos go past 1 GB: an image is read whole in places (covers, resizing).
+export const IMAGE_TOO_LARGE = `Images can be at most ${sizeLabel(STANDARD_FILE_BYTES)}.`;
+export const SINGLE_REQUEST_TOO_LARGE = `Files sent in one request can be at most ${sizeLabel(STANDARD_FILE_BYTES)}. Send a larger file in parts.`;
+
+// sizeBytes null: not known yet (a single-part upload; checked when it finishes). The plan's
+// own file limit is checked separately, once the workspace is known (./file-limit).
+export function uploadProblem(request: Omit<UploadRequest, "sizeBytes"> & { sizeBytes: number | null; singlePart?: boolean }): string | null {
   if (!request.fileName?.trim()) return "Choose a file to upload.";
   if (request.fileName.length > MAX_FILE_NAME_LENGTH) return `File names can be at most ${MAX_FILE_NAME_LENGTH} characters. Rename the file and try again.`;
   if (!mediaTypeFor(request.mimeType ?? "")) {
@@ -90,7 +115,9 @@ export function uploadProblem(request: Omit<UploadRequest, "sizeBytes"> & { size
   }
   if (request.sizeBytes === null) return null;
   if (!Number.isSafeInteger(request.sizeBytes) || request.sizeBytes <= 0) return "The file is empty.";
-  if (request.sizeBytes > MAX_MEDIA_BYTES) return "Files can be at most 1 GB.";
+  if (request.sizeBytes > MAX_MEDIA_BYTES) return fileTooLarge(MAX_MEDIA_BYTES);
+  if (request.singlePart && request.sizeBytes > STANDARD_FILE_BYTES) return SINGLE_REQUEST_TOO_LARGE;
+  if (mediaTypeFor(request.mimeType) === "image" && request.sizeBytes > STANDARD_FILE_BYTES) return IMAGE_TOO_LARGE;
   return null;
 }
 

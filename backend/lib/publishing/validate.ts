@@ -2,6 +2,7 @@
 // it is sent. Problems are plain sentences an AI or a person can act on. Pure functions.
 import type { Platform } from "../connections/platforms";
 import { xWeightedLength } from "../connections/x";
+import { STANDARD_FILE_BYTES, sizeLabel } from "../media/rules";
 
 // trial_reel: share a Reel with non-followers first. "manual": you share it with followers from
 // the Instagram app; "auto": Instagram shares it if it does well with non-followers.
@@ -383,6 +384,15 @@ export function destinationProblems(args: {
 
   for (const item of media) {
     if (item.status !== "ready") problems.push(`${item.name} is ${item.status === "processing" ? "still being checked" : item.status}; only ready media can be posted.`);
+  }
+  // Files over 1 GB are stored for long YouTube videos. The other platforms stay at 1 GB
+  // (LinkedIn, Bluesky and X have lower limits of their own, checked below).
+  const LARGE_FILE_NAMES: Partial<Record<DestinationOptions["kind"], string>> = { instagram: "Instagram", facebook: "Facebook", threads: "Threads", tiktok: "TikTok" };
+  const largeName = LARGE_FILE_NAMES[options.kind];
+  if (largeName) {
+    for (const item of media) {
+      if (item.size_bytes > STANDARD_FILE_BYTES) problems.push(`${largeName} posts take files up to ${sizeLabel(STANDARD_FILE_BYTES)} here; ${item.name} is ${sizeLabel(item.size_bytes)}. Only YouTube takes larger files.`);
+    }
   }
   const videoLength = (item: MediaFacts, min: number | null, max: number, label: string) => {
     if (item.duration_seconds === null) return;

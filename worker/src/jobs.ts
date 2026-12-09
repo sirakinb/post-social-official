@@ -2,7 +2,8 @@
 import type { R2 } from "../../backend/lib/media/r2";
 import type { Sql } from "../../backend/lib/media/service";
 import type { ProbeOutcome } from "../../backend/lib/media/probe-result";
-import { MAX_MEDIA_BYTES, mediaTypeFor, normalizeMimeType, type MediaType } from "../../backend/lib/media/rules";
+import { fileLimit, overFileLimit } from "../../backend/lib/media/file-limit";
+import { IMAGE_TOO_LARGE, STANDARD_FILE_BYTES, mediaTypeFor, normalizeMimeType, type MediaType } from "../../backend/lib/media/rules";
 import { ImportError, type Download } from "./safe-fetch";
 
 export type WorkerDeps = {
@@ -21,6 +22,9 @@ type Asset = { id: string; storage_key: string; size_bytes: string | number; med
 // Retries ran out on our side, not because of the file.
 const KEPT_FAILING = `Processing kept failing. Try uploading the file again, and if it fails again, contact support.`;
 const IMPORT_TIMEOUT_MS = 30 * 60 * 1000;
+// For plans that take files over 1 GB: long enough for 20 GB from a slow host. The job's
+// claim is renewed all the while.
+const LARGE_IMPORT_TIMEOUT_MS = 3 * 60 * 60 * 1000;
 const PART_BYTES = 16 * 1024 * 1024;
 
 // Claims and runs one job. Returns false when nothing was due. The claim is short and
@@ -127,8 +131,12 @@ async function runProbe(deps: WorkerDeps, job: Job, asset: Asset) {
   if (!stored) throw new PermanentError("The file is missing from storage. Upload it again.");
   const outcome = await deps.probe(asset.storage_key, size, job.kind === "import" ? null : asset.media_type);
   if (!outcome.ok) throw new PermanentError(outcome.reason);
-  // MOV (iPhones) becomes MP4, which every platform takes. The MOV stays if that fails.
-  const mp4 = outcome.mimeType === "video/quicktime" && deps.remux ? await deps.remux(asset.storage_key, asset.file_name, outcome.videoFormat) : null;
+  // What the file really is decides, whatever the upload or the link said it was.
+  if (outcome.mediaType === "image" && size > STANDARD_FILE_BYTES) throw new PermanentError(IMAGE_TOO_LARGE);
+  // MOV (iPhones) becomes MP4, which every platform takes. The MOV stays if that fails. A
+  // MOV over 1 GB is left alone: only YouTube takes a file that size, and it takes MOV.
+  const rewrap = outcome.mimeType === "video/quicktime" && size <= STANDARD_FILE_BYTES;
+  const mp4 = rewrap && deps.remux ? await deps.remux(asset.storage_key, asset.file_name, outcome.videoFormat) : null;
   const file = mp4 ?? { key: asset.storage_key, fileName: asset.file_name, sizeBytes: size };
   const updated = await deps.sql<{ id: string }>(
     `WITH ok AS (SELECT 1 WHERE ${owns(9, 10)}),
@@ -155,8 +163,9 @@ async function runProbe(deps: WorkerDeps, job: Job, asset: Asset) {
 
 async function runImport(deps: WorkerDeps, job: Job, asset: Asset) {
   if (!asset.source_url) throw new PermanentError("This import has no link.");
+  const limit = await fileLimit(deps.sql, job.workspace_id);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), IMPORT_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), limit.bytes > STANDARD_FILE_BYTES ? LARGE_IMPORT_TIMEOUT_MS : IMPORT_TIMEOUT_MS);
   let uploadId: string | null = null;
   let download: Download | null = null;
   try {
@@ -167,8 +176,12 @@ async function runImport(deps: WorkerDeps, job: Job, asset: Asset) {
     if (!mediaType) {
       throw new ImportError("The link is not a supported video or image. Use MP4, MOV or WebM video, or JPEG, PNG or WebP images.");
     }
+    const tooLarge = (bytes: number) => {
+      const problem = overFileLimit(limit, bytes);
+      if (problem) throw new ImportError(problem);
+    };
     const announced = Number(response.headers.get("content-length") ?? NaN);
-    if (Number.isFinite(announced) && announced > MAX_MEDIA_BYTES) throw new ImportError("Files can be at most 1 GB.");
+    if (Number.isFinite(announced)) tooLarge(announced);
     // Early answer when the size is known; the binding check happens below with the real size.
     if (Number.isFinite(announced)) await assertStorage(deps, job.workspace_id, announced);
     if (!response.body) throw new ImportError("The link returned no file.");
@@ -185,7 +198,7 @@ async function runImport(deps: WorkerDeps, job: Job, asset: Asset) {
     };
     for await (const chunk of response.body as AsyncIterable<Uint8Array>) {
       total += chunk.byteLength;
-      if (total > MAX_MEDIA_BYTES) throw new ImportError("Files can be at most 1 GB.");
+      tooLarge(total);
       let offset = 0;
       while (offset < chunk.byteLength) {
         const take = Math.min(PART_BYTES - filled, chunk.byteLength - offset);

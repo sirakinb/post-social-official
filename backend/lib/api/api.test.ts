@@ -64,7 +64,7 @@ describe("operations list", () => {
   // be taken back. Only purely additive writes may leave it off, so a new write tool has to
   // be added here on purpose.
   it("labels every write as destructive unless it only adds something", () => {
-    const additive = new Set(["create_automation", "create_profile", "import_media", "start_media_upload", "finish_media_upload", "refresh_analytics", "create_youtube_playlist"]);
+    const additive = new Set(["create_automation", "create_profile", "import_media", "start_media_upload", "renew_media_upload", "finish_media_upload", "refresh_analytics", "create_youtube_playlist"]);
     for (const op of operations) {
       if (op.readOnly) {
         expect(op.destructive, op.name).toBeFalsy();

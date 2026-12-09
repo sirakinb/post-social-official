@@ -5,14 +5,15 @@ import { runNextJob, type WorkerDeps } from "./jobs";
 type Call = { query: string; params: unknown[] };
 
 // A fake database: hands out one claimed job and records every statement.
-function fakeDeps(job: Record<string, unknown>, probe: WorkerDeps["probe"], options: { fileName?: string; lostJob?: boolean } = {}) {
+function fakeDeps(job: Record<string, unknown>, probe: WorkerDeps["probe"], options: { fileName?: string; lostJob?: boolean; sizeBytes?: number; sourceUrl?: string; planFileBytes?: number } = {}) {
   const calls: Call[] = [];
   const deleted: string[] = [];
-  const asset = { id: "a1", storage_key: `ws/media/a1/${options.fileName ?? "clip.mp4"}`, size_bytes: 10, media_type: "video", mime_type: "video/mp4", source_url: null, file_name: options.fileName ?? "clip.mp4" };
+  const asset = { id: "a1", storage_key: `ws/media/a1/${options.fileName ?? "clip.mp4"}`, size_bytes: options.sizeBytes ?? 10, media_type: "video", mime_type: "video/mp4", source_url: options.sourceUrl ?? null, file_name: options.fileName ?? "clip.mp4" };
   const sql = (async (query: string, params: unknown[] = []) => {
     calls.push({ query, params });
     if (query.includes("claim_media_job")) return [job];
     if (query.includes("FROM public.media_assets")) return [asset];
+    if (query.includes("max_media_file_bytes")) return [{ name: "Free", max_media_file_bytes: String(options.planFileBytes ?? 1024 ** 3) }];
     if (query.includes("AS owns")) return [{ owns: true }];
     if (query.includes("SET status = 'ready'")) return options.lostJob ? [] : [{ id: "a1" }];
     return [];
@@ -92,6 +93,19 @@ describe("runNextJob", () => {
       expect(deleted).toEqual(["ws/media/a1/IMG_0001.mp4"]);
     });
 
+    it("over 1 GB are left as MOV: only YouTube takes a file that size, and it takes MOV", async () => {
+      const size = 1024 ** 3 + 1;
+      const { deps, calls } = fakeDeps(job(1), async () => mov, { fileName: "episode.MOV", sizeBytes: size });
+      let asked = false;
+      deps.remux = async () => {
+        asked = true;
+        return null;
+      };
+      await runNextJob(deps);
+      expect(asked).toBe(false);
+      expect(ready(calls).params.slice(10)).toEqual(["ws/media/a1/episode.MOV", "episode.MOV", size]);
+    });
+
     it("MP4 uploads are not touched", async () => {
       const { deps } = fakeDeps(job(1), async () => ({ ...mov, mimeType: "video/mp4" }));
       let asked = false;
@@ -101,6 +115,36 @@ describe("runNextJob", () => {
       };
       await runNextJob(deps);
       expect(asked).toBe(false);
+    });
+  });
+
+  it("fails an image over 1 GB, whatever the upload said it was", async () => {
+    const picture = { ok: true as const, mimeType: "image/png", mediaType: "image" as const, width: 1, height: 1, durationSeconds: null };
+    const { deps, calls } = fakeDeps(job(1), async () => picture, { sizeBytes: 1024 ** 3 + 1 });
+    await runNextJob(deps);
+    expect(calls.find((c) => c.query.includes("SET status = 'failed'"))?.params[3]).toBe("Images can be at most 1 GB.");
+    expect(calls.some((c) => c.query.includes("SET status = 'ready'"))).toBe(false);
+  });
+
+  describe("importing from a link", () => {
+    const GB = 1024 ** 3;
+    const importJob = { ...job(1), kind: "import" };
+    const failure = (calls: Call[]) => calls.find((c) => c.query.includes("SET status = 'failed'"))?.params[3];
+    const announcing = (bytes: number): WorkerDeps["download"] => async () =>
+      ({ response: new Response("x", { headers: { "content-type": "video/mp4", "content-length": String(bytes) } }), close: async () => {} }) as unknown as Awaited<ReturnType<WorkerDeps["download"]>>;
+
+    it("refuses a file over the plan's limit before copying it, and says how to get more", async () => {
+      const { deps, calls } = fakeDeps(importJob, async () => ({ ok: false, reason: "not reached" }), { sourceUrl: "https://cdn.example.com/episode.mp4" });
+      deps.download = announcing(3 * GB);
+      await runNextJob(deps);
+      expect(failure(calls)).toBe("Files can be at most 1 GB on the Free plan. Add a card on the Billing page for files up to 20 GB.");
+    });
+
+    it("refuses more than 20 GB on any plan", async () => {
+      const { deps, calls } = fakeDeps(importJob, async () => ({ ok: false, reason: "not reached" }), { sourceUrl: "https://cdn.example.com/episode.mp4", planFileBytes: 20 * GB });
+      deps.download = announcing(21 * GB);
+      await runNextJob(deps);
+      expect(failure(calls)).toBe("Files can be at most 20 GB.");
     });
   });
 });

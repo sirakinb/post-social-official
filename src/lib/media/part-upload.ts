@@ -24,8 +24,12 @@ export async function uploadParts(options: {
   // later resume can skip it too.
   completed?: UploadedPart[];
   onPartDone?: (part: UploadedPart) => void;
+  // The link to send a part to, asked for right before each try. Links expire, and a large
+  // file takes longer than they last; left out, the part's own url is used.
+  urlFor?: (part: PresignedPart) => string | Promise<string>;
 }): Promise<UploadedPart[]> {
   const { file, partSize, parts, putPart, onProgress, onPartDone, concurrency = 4, retries = 2 } = options;
+  const urlFor = options.urlFor ?? ((part: PresignedPart) => part.url);
   const already = new Map((options.completed ?? []).map((p) => [p.part_number, p]));
   // Internal controller: cancelled by the caller, or by us when a part fails for good so the
   // other in-flight parts stop instead of racing the server-side cancel.
@@ -51,7 +55,7 @@ export async function uploadParts(options: {
     for (let attempt = 0; ; attempt++) {
       if (signal.aborted) throw new DOMException("Upload cancelled", "AbortError");
       try {
-        const etag = await putPart(part.url, body, (bytes) => {
+        const etag = await putPart(await urlFor(part), body, (bytes) => {
           loaded.set(part.part_number, bytes);
           report();
         }, signal);

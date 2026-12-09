@@ -772,7 +772,7 @@ export const operations: Operation[] = [
     name: "import_media",
     creates: true,
     title: "Import media from a link",
-    description: "Copies an image or video from a public https link into Post Social. It is checked in the background; poll get_media until status is ready (or failed, with a reason).",
+    description: "Copies an image or video from a public https link into Post Social. It is checked in the background; poll get_media until status is ready (or failed, with a reason). Files can be up to 1 GB on the Free plan and 20 GB with a card on file (only YouTube takes files over 1 GB).",
     method: "POST",
     path: "/v1/media/import",
     input: { properties: { url: { type: "string", format: "uri", description: "A public https link to the file." }, name: { type: "string", maxLength: 200, description: "A name for the file in the library. Left out, taken from the link." } }, required: ["url"] },
@@ -783,7 +783,7 @@ export const operations: Operation[] = [
     name: "start_media_upload",
     creates: true,
     title: "Start uploading a file",
-    description: "For tools that can send files (CLI, scripts). Returns upload links: PUT each part's bytes to its url, keep each response's ETag, then call finish_media_upload. Links last 1 hour. single_part: true returns one link for the whole file (for tools that send a file in one request, like Apple Shortcuts).",
+    description: "For tools that can send files (CLI, scripts). Returns upload links: PUT each part's bytes to its url, keep each response's ETag, then call finish_media_upload. Links last 1 hour; for a longer upload, renew_media_upload gives fresh ones. Files can be up to 1 GB on the Free plan and 20 GB with a card on file (only YouTube takes files over 1 GB). single_part: true returns one link for the whole file, up to 1 GB (for tools that send a file in one request, like Apple Shortcuts).",
     method: "POST",
     path: "/v1/media/uploads",
     input: {
@@ -796,6 +796,15 @@ export const operations: Operation[] = [
       required: ["file_name"],
     },
     run: (deps, caller, input) => mediaActions.create_upload(mediaDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
+  },
+  {
+    name: "renew_media_upload",
+    title: "Get fresh links for an unfinished upload",
+    description: "For an upload started with start_media_upload that is taking longer than its links last (1 hour), or that a tool has to pick up again. Returns new links for the parts not stored yet, and the parts already stored with their ETags, to pass to finish_media_upload with the rest. An upload left unfinished for a day is removed.",
+    method: "POST",
+    path: "/v1/media/{media_id}/renew",
+    input: { properties: { media_id: id("media") }, required: ["media_id"] },
+    run: (deps, caller, input) => mediaActions.renew_upload(mediaDeps(deps), caller, input),
   },
   {
     name: "finish_media_upload",

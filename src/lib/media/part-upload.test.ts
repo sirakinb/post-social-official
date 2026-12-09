@@ -85,6 +85,33 @@ describe("uploadParts", () => {
   });
 });
 
+describe("uploadParts with links that expire", () => {
+  it("asks for each part's link right before every try", async () => {
+    const file = new Blob(["aaaa", "bbbb"]);
+    const asked: number[] = [];
+    const sent: string[] = [];
+    let failedOnce = false;
+    const put: PutPart = async (url, body, onProgress) => {
+      if (url === "fresh-2-try-1" && !failedOnce) {
+        failedOnce = true;
+        throw new Error("Part upload failed (403)");
+      }
+      sent.push(url);
+      onProgress(body.size);
+      return `"e-${url}"`;
+    };
+    await uploadParts({
+      file, partSize: 4, parts: parts(2), putPart: put, concurrency: 1,
+      urlFor: (part) => {
+        asked.push(part.part_number);
+        return `fresh-${part.part_number}-try-${asked.filter((n) => n === part.part_number).length}`;
+      },
+    });
+    expect(asked).toEqual([1, 2, 2]);
+    expect(sent).toEqual(["fresh-1-try-1", "fresh-2-try-2"]);
+  });
+});
+
 describe("uploadParts when a part fails for good", () => {
   it("cancels the other parts that are still uploading", async () => {
     const cancelled: string[] = [];
