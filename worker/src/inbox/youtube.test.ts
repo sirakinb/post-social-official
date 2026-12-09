@@ -123,6 +123,17 @@ describe("YouTube comments", () => {
     await catchUpYouTubeComments(waiting.d, () => NOW);
     await catchUpYouTubeComments(waiting.d, () => NOW + 15 * 60_000);
     expect(reads(waiting.calls)).toBe(4);
+
+    // An automation turned on during a quiet channel's hour ends the wait at the next sweep.
+    resetYouTubeInbox();
+    const rule = { id: "rule-1", workspace_id: "w1", platform_post_id: null, keywords: ["guide"], match_mode: "word", exclude_keywords: [], created_at: ago(0), updated_at: ago(0), comment_reply: "Here", comment_reply_variations: [], repeat_mode: "once" };
+    const before = deps([mine, threads([])]);
+    await catchUpYouTubeComments(before.d, () => NOW);
+    await catchUpYouTubeComments(before.d, () => NOW + 15 * 60_000);
+    expect(reads(before.calls)).toBe(2);
+    const after = deps([mine, threads([])], { rules: [rule] });
+    await catchUpYouTubeComments(after.d, () => NOW + 30 * 60_000);
+    expect(reads(after.calls)).toBe(2);
   });
 
   it("reads on when a whole page of threads is newer than the last read (a busy video)", async () => {

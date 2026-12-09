@@ -53,6 +53,7 @@ export type ReadContext = {
   http: typeof fetch;
   now: number;
   withAudience: boolean; // audience changes slowly: read it about once a week
+  note?: (message: string, details?: Record<string, unknown>) => void; // goes to the worker's log
 };
 
 // The platforms read here, when their stats are switched on (ANALYTICS_PLATFORMS).
@@ -434,7 +435,17 @@ async function youtube(ctx: ReadContext): Promise<AccountRead> {
   // Shares are counted by YouTube Analytics only (one report for every video at once).
   const start = pacificDay(oldest);
   const end = pacificDay(ctx.now);
-  const report = (params: Parameters<typeof reportUrl>[0]) => get(reportUrl(params)).then(reportRows);
+  // A report Google refuses (the YouTube Analytics API switched off, or a permission short)
+  // leaves its numbers empty; the reason is logged once a read, or nobody would ever know.
+  let refused: string | null = null;
+  const report = (params: Parameters<typeof reportUrl>[0]) =>
+    getJson(ctx.http, reportUrl(params), { headers })
+      .then(reportRows)
+      .catch((error) => {
+        if (error?.expired) throw error;
+        refused ??= String(error?.message ?? error).slice(0, 300);
+        return [];
+      });
   const shares = new Map((ids.length ? await report({ startDate: start, endDate: end, metrics: "views,shares", dimensions: "video", sort: "-views", maxResults: 200 }) : []).map((r) => [String(r.video), num(r.shares)]));
 
   const posts: AccountPost[] = [];
@@ -498,6 +509,7 @@ async function youtube(ctx: ReadContext): Promise<AccountRead> {
     if (!Object.keys(audience).length) audience = null;
   }
 
+  if (refused) ctx.note?.("youtube stats report refused", { reason: refused });
   const handle = typeof channel.snippet?.customUrl === "string" ? channel.snippet.customUrl.trim().replace(/^@/, "") : "";
   const title = typeof channel.snippet?.title === "string" ? channel.snippet.title.trim().slice(0, 200) : "";
   return {
@@ -587,6 +599,7 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
     http: deps.http ?? fetch,
     now: now(),
     withAudience,
+    note: (message, details) => deps.log?.(message, { account: account.connected_account_id, ...details }),
     token: () => (deps.token ? deps.token(account.connected_account_id) : accountToken(deps, { id: account.connected_account_id, platform: account.platform, displayName: account.display_name }, now)),
   });
 
@@ -652,6 +665,7 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
       [account.connected_account_id, account.workspace_id, JSON.stringify(read.audience)],
     );
   }
+  const reached = read.posts.length > 0 || Boolean(read.insights) || Boolean(read.insightDays?.length) || Boolean(read.audience) || (read.followers !== null && read.followers !== undefined) || Boolean(read.profile);
   // The platform's own follower count replaces a public one for today.
   if (read.followers !== null && read.followers !== undefined && read.followers >= 0) {
     await deps.sql(
@@ -665,6 +679,8 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
     `UPDATE public.account_stats_syncs SET lease_until = NULL, last_error = NULL, last_synced_at = now(), next_sync_at = $2,
        audience_synced_at = CASE WHEN $3::boolean THEN now() ELSE audience_synced_at END
      WHERE connected_account_id = $1`,
-    [account.connected_account_id, new Date(now() + SYNC_EVERY).toISOString(), withAudience],
+    // A read that got nothing at all (a channel connected before it allowed its stats to be
+    // read) leaves the audience due, so the first read after a reconnect brings it.
+    [account.connected_account_id, new Date(now() + SYNC_EVERY).toISOString(), withAudience && reached],
   );
 }
