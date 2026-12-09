@@ -91,8 +91,9 @@ directly, or as inbox drafts).
 
 ## Media
 
-Browsers and tools upload straight to R2 in parts with signed links (up to 1 GB); links can
-also be imported. The worker checks every file (opening bytes first, then mediainfo for
+Browsers and tools upload straight to R2 in parts with signed links (up to 1 GB on the Free
+plan and 20 GB with a card on file, for long YouTube videos; the links last an hour and can
+be renewed); links can also be imported. The worker checks every file (opening bytes first, then mediainfo for
 type, size and length), makes a poster frame for videos, and removes files unused for 30
 days and files of deleted workspaces.
 

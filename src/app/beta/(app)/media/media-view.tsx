@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { ActorMark, type ActorKind } from "@/components/beta/marks";
 import { useUpload } from "@/components/beta/use-upload";
 import { KeepOpenNote, UploadCard } from "@/components/beta/upload-status";
@@ -54,7 +54,12 @@ export function fitsFor(m: Pick<LibraryItem, "type" | "width" | "height" | "dura
   return places.length ? places.join(", ") : "Too long for most platforms";
 }
 
-export function MediaView({ workspaceId, items, showHidden, loadError, canEdit }: { workspaceId: string; items: LibraryItem[]; showHidden: boolean; loadError: boolean; canEdit: boolean }) {
+const ACCEPTED = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime", "video/webm"];
+const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
+
+// forAgent: reached through the link an AI agent hands over when it can't send a file itself
+// (request_upload_link); the page opens asking for the file and says what to do after.
+export function MediaView({ workspaceId, items, showHidden, loadError, canEdit, forAgent = false }: { workspaceId: string; items: LibraryItem[]; showHidden: boolean; loadError: boolean; canEdit: boolean; forAgent?: boolean }) {
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(items[0]?.id ?? null);
@@ -62,7 +67,29 @@ export function MediaView({ workspaceId, items, showHidden, loadError, canEdit }
   const [importOpen, setImportOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const file = useRef<HTMLInputElement>(null);
-  const { uploads, upload, dismiss, resume, keepOpen } = useUpload(workspaceId, () => router.refresh());
+  const [dragging, setDragging] = useState(false);
+  const { uploads, upload, dismiss, resume, keepOpen } = useUpload(workspaceId, (media) => {
+    if (forAgent) setMessage({ kind: "notice", text: `${media.name} is ready. Go back to your AI agent and say it's uploaded.` });
+    router.refresh();
+  });
+  const canUpload = canEdit && !showHidden;
+
+  // Files can be dropped anywhere on the library. Anything that isn't a photo or video we
+  // take is named, so a dropped folder or document doesn't just disappear.
+  function onDrop(event: DragEvent) {
+    if (!canUpload || !hasFiles(event)) return;
+    event.preventDefault();
+    setDragging(false);
+    const files = Array.from(event.dataTransfer.files);
+    const refused = files.filter((f) => !ACCEPTED.includes(f.type));
+    setMessage(refused.length ? { kind: "error", text: `${refused.map((f) => f.name).join(", ")} can't be used. Use MP4, MOV or WebM video, or JPEG, PNG or WebP images.` } : null);
+    for (const f of files) if (ACCEPTED.includes(f.type)) void upload(f);
+  }
+  function onDragOver(event: DragEvent) {
+    if (!canUpload || !hasFiles(event)) return;
+    event.preventDefault();
+    setDragging(true);
+  }
 
   // While anything is being checked, refresh until it settles.
   const checking = items.some((i) => i.status === "processing");
@@ -101,7 +128,15 @@ export function MediaView({ workspaceId, items, showHidden, loadError, canEdit }
 
   return (
     <div className="flex min-h-screen flex-wrap">
-      <section aria-label="Library" className="flex min-w-0 flex-[1_1_560px] flex-col gap-4 px-4 sm:px-8 pb-12 pt-5">
+      <section
+        aria-label="Library"
+        onDragOver={onDragOver}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+        }}
+        onDrop={onDrop}
+        className={cn("flex min-w-0 flex-[1_1_560px] flex-col gap-4 px-4 sm:px-8 pb-12 pt-5", dragging && "outline-dashed outline-2 -outline-offset-8 outline-ps-plum/60")}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-baseline gap-3">
             <h1 className="m-0 text-lg font-medium">{showHidden ? "Hidden media" : "Media"}</h1>
@@ -112,13 +147,21 @@ export function MediaView({ workspaceId, items, showHidden, loadError, canEdit }
             {canEdit && !showHidden && (
               <>
                 <button type="button" data-attr="import-media-link" onClick={() => setImportOpen((v) => !v)} className="h-8 rounded-lg border border-ps-fg/[0.12] px-3 hover:border-ps-fg/25">From a link</button>
-                <input ref={file} type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm" multiple className="sr-only" onChange={(e) => { for (const f of Array.from(e.target.files ?? [])) void upload(f); e.target.value = ""; }} />
+                <input ref={file} type="file" accept={ACCEPTED.join(",")} multiple className="sr-only" onChange={(e) => { for (const f of Array.from(e.target.files ?? [])) void upload(f); e.target.value = ""; }} />
                 <button type="button" data-attr="upload-media" onClick={() => file.current?.click()} className="h-8 rounded-lg bg-ps-plum px-3.5 font-medium text-ps-ground hover:bg-ps-plum-hover">Upload</button>
               </>
             )}
           </div>
         </div>
 
+        {forAgent && canUpload && (
+          <div className={cn("flex flex-col items-center gap-2 rounded-xl border border-dashed px-4 py-10 text-center", dragging ? "border-ps-plum/70 bg-ps-plum/[0.08]" : "border-ps-line-strong bg-ps-surface")}>
+            <h2 className="m-0 text-sm font-medium text-ps-text">Drop your file here</h2>
+            <p className="m-0 max-w-[460px] text-ps-muted">Your AI agent asked for a file from your computer. Drop it anywhere on this page, or choose it. Keep the page open until it shows as ready, then go back to your agent and say it&apos;s uploaded.</p>
+            <button type="button" data-attr="upload-media-for-agent" onClick={() => file.current?.click()} className="mt-1 h-8 rounded-lg bg-ps-plum px-3.5 font-medium text-ps-ground hover:bg-ps-plum-hover">Choose a file</button>
+          </div>
+        )}
+        {forAgent && !canEdit && <p role="alert" className="m-0 rounded-lg border border-ps-failed/30 bg-ps-failed/[0.08] px-3 py-2 text-ps-failed-text">Reviewers can view media but not add it. Ask an owner or editor of this workspace to upload the file.</p>}
         {importOpen && (
           <form onSubmit={onImport} className="flex flex-wrap gap-2 rounded-xl border border-ps-line bg-ps-surface p-3">
             <label htmlFor="import-url" className="sr-only">Link to an image or video</label>

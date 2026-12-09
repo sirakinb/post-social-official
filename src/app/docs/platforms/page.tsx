@@ -64,7 +64,7 @@ const PLATFORMS: Platform[] = [
     posts: "Shorts and regular videos, one video per post.",
     limits: [
       "A Short is vertical or square and up to 3 minutes. Anything wider or longer posts as a regular video; you can also choose.",
-      "Regular videos can be up to 12 hours on YouTube, and files up to 1 GB here. YouTube limits channels that haven't verified a phone number to 15 minutes.",
+      "Regular videos can be up to 12 hours on YouTube. Files can be up to 20 GB here with a card on file, and 1 GB on the Free plan. YouTube limits channels that haven't verified a phone number to 15 minutes.",
       "A title is required, up to 100 characters. Descriptions up to 5,000 characters. Neither can contain < or >.",
       "You choose who can see it: public, unlisted or private.",
       "Optional: tags (500 characters in all), a category, made for kids, and whether subscribers are told.",

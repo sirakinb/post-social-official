@@ -64,7 +64,7 @@ describe("operations list", () => {
   // be taken back. Only purely additive writes may leave it off, so a new write tool has to
   // be added here on purpose.
   it("labels every write as destructive unless it only adds something", () => {
-    const additive = new Set(["create_automation", "create_profile", "import_media", "start_media_upload", "finish_media_upload", "refresh_analytics", "create_youtube_playlist"]);
+    const additive = new Set(["create_automation", "create_profile", "import_media", "start_media_upload", "renew_media_upload", "finish_media_upload", "refresh_analytics", "create_youtube_playlist"]);
     for (const op of operations) {
       if (op.readOnly) {
         expect(op.destructive, op.name).toBeFalsy();
@@ -631,6 +631,14 @@ describe("read-only connections", () => {
     const reply = (await handleMcp(deps(), readOnly(), { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "request_connect_link", arguments: { platform: "bluesky" } } })) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
     expect(reply.result.isError).toBe(false);
     expect(reply.result.structuredContent.url).toContain("/beta/accounts?connect=bluesky");
+  });
+
+  // A chat app can't pass on a file dropped into the chat; the person opens this link instead.
+  it("hands over a link to drop a file into the library, also to a read-only app", async () => {
+    const reply = (await handleMcp(deps(), readOnly(), { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "request_upload_link", arguments: {} } })) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(reply.result.isError).toBe(false);
+    expect(reply.result.structuredContent.url).toBe("https://www.postsocial.xyz/beta/media?upload=1");
+    expect(reply.result.structuredContent.message).toContain("say it's uploaded");
   });
 
   it("is refused by the workspace write check as well", async () => {

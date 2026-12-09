@@ -296,3 +296,28 @@ describe("video covers", () => {
     expect(withCover({ ...reel, cover_time_ms: 31_000 }, [media({ duration_seconds: 30 })])).toEqual(["The cover frame is at 31.0s, but the video is 30.0s long."]);
   });
 });
+
+describe("files over 1 GB", () => {
+  const GB = 1024 * 1024 * 1024;
+  const long = media({ name: "episode.mp4", size_bytes: 10 * GB, width: 1920, height: 1080, duration_seconds: 3600 });
+
+  it("go to YouTube as a regular video", () => {
+    const youtube = normalizeOptions("youtube", { title: "Episode 12", privacy_status: "private" }).options!;
+    expect(check(youtube, [long])).toEqual([]);
+  });
+
+  it("are refused by the platforms that stay at 1 GB, by name", () => {
+    const reel = normalizeOptions("instagram", { media_type: "reel" }).options!;
+    expect(check(reel, [media({ size_bytes: 1.5 * GB })])).toEqual(["Instagram posts take files up to 1 GB here; clip.mp4 is 1.5 GB. Only YouTube takes larger files."]);
+    expect(check(reel, [media({ size_bytes: GB })])).toEqual([]);
+    for (const [platform, raw, name] of [["facebook", { media_type: "video" }, "Facebook"], ["threads", { media_type: "video" }, "Threads"], ["tiktok", { privacy_level: "SELF_ONLY" }, "TikTok"]] as const) {
+      const options = normalizeOptions(platform, raw).options!;
+      expect(check(options, [media({ size_bytes: 2 * GB })]).filter((p) => p.includes("up to 1 GB")), platform).toEqual([`${name} posts take files up to 1 GB here; clip.mp4 is 2 GB. Only YouTube takes larger files.`]);
+    }
+  });
+
+  it("keep the lower limits LinkedIn, Bluesky and X already had, said once", () => {
+    const linkedin = normalizeOptions("linkedin", { media_type: "video" }).options;
+    if (linkedin) expect(check(linkedin, [media({ size_bytes: 2 * GB })]).filter((p) => /GB|MB/.test(p))).toHaveLength(1);
+  });
+});

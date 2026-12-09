@@ -1,5 +1,6 @@
 // `postsocial upload --file ./video.mp4`: sends a local file straight to storage in parts
-// (no size cap beyond your plan's storage), then waits until Post Social has checked it.
+// (up to your plan's file size and storage), then waits until Post Social has checked it.
+// Upload links last an hour; a file that takes longer gets fresh ones along the way.
 import { open, stat } from "node:fs/promises";
 import path from "node:path";
 import type { Credentials } from "./auth";
@@ -13,16 +14,19 @@ export function mimeFor(file: string) {
   return type;
 }
 
-type UploadStart = { media_id: string; part_size: number; parts: Array<{ part_number: number; url: string }> };
+type UploadStart = { media_id: string; part_size: number; parts: Array<{ part_number: number; url: string }>; expires_in_seconds?: number };
+// How much of a link's life is used before asking for new ones.
+const LINK_LIFE_USED = 0.8;
 type Media = { id: string; status: string; failure_reason?: string | null };
 
 export async function uploadFile(
   credentials: Credentials,
   ops: Operation[],
   file: string,
-  options: { name?: string; wait?: boolean; progress?: (sent: number, total: number) => void; http?: typeof fetch; sleep?: (ms: number) => Promise<void> } = {},
+  options: { name?: string; wait?: boolean; progress?: (sent: number, total: number) => void; http?: typeof fetch; sleep?: (ms: number) => Promise<void>; now?: () => number } = {},
 ) {
   const http = options.http ?? fetch;
+  const now = options.now ?? Date.now;
   const op = (id: string) => {
     const found = ops.find((o) => o.operationId === id);
     if (!found) throw new Error(`This Post Social server has no ${id} command.`);
@@ -34,14 +38,24 @@ export async function uploadFile(
   const handle = await open(file, "r");
   const parts: Array<{ part_number: number; etag: string }> = [];
   let sent = 0;
+  const urls = new Map(started.parts.map((p) => [p.part_number, p.url]));
+  let linksAt = now();
+  const linkLife = (started.expires_in_seconds ?? 3600) * 1000 * LINK_LIFE_USED;
+  const renew = ops.find((o) => o.operationId === "renew_media_upload");
   try {
     for (const part of started.parts) {
       const offset = (part.part_number - 1) * started.part_size;
       const length = Math.min(started.part_size, size - offset);
       const buffer = Buffer.alloc(length);
       await handle.read(buffer, 0, length, offset);
+      // A large file outlasts its links: swap them for new ones before they run out.
+      if (renew && now() - linksAt > linkLife) {
+        const renewed = (await callOperation(credentials, renew, { media_id: started.media_id }, { http })) as UploadStart;
+        for (const p of renewed.parts) urls.set(p.part_number, p.url);
+        linksAt = now();
+      }
       // The link is signed for this part's exact size; fetch sends it from the buffer.
-      const response = await http(part.url, { method: "PUT", body: buffer });
+      const response = await http(urls.get(part.part_number) ?? part.url, { method: "PUT", body: buffer });
       if (!response.ok) throw new Error(`Uploading part ${part.part_number} failed (${response.status}). Try again.`);
       parts.push({ part_number: part.part_number, etag: response.headers.get("etag") ?? "" });
       sent += length;

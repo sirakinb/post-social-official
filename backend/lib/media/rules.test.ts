@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_MEDIA_BYTES, importUrlProblem, isPrivateAddress, mediaTypeFor, mimeTypeFromName, planParts, safeFileName, storageKey, uploadProblem } from "./rules";
+import { MAX_MEDIA_BYTES, STANDARD_FILE_BYTES, sizeLabel, importUrlProblem, isPrivateAddress, mediaTypeFor, mimeTypeFromName, planParts, safeFileName, storageKey, uploadProblem } from "./rules";
 
 describe("isPrivateAddress", () => {
   it.each([
@@ -57,15 +57,37 @@ describe("uploads", () => {
     expect(uploadProblem({ fileName: "", mimeType: "video/mp4", sizeBytes: 10 })).toMatch(/Choose a file/);
     expect(uploadProblem({ fileName: "a.gif", mimeType: "image/gif", sizeBytes: 10 })).toMatch(/not supported/);
     expect(uploadProblem({ fileName: "a.mp4", mimeType: "video/mp4", sizeBytes: 0 })).toMatch(/empty/);
-    expect(uploadProblem({ fileName: "a.mp4", mimeType: "video/mp4", sizeBytes: MAX_MEDIA_BYTES + 1 })).toMatch(/1 GB/);
+    expect(uploadProblem({ fileName: "a.mp4", mimeType: "video/mp4", sizeBytes: MAX_MEDIA_BYTES + 1 })).toBe("Files can be at most 20 GB.");
+    expect(uploadProblem({ fileName: "a.mp4", mimeType: "video/mp4", sizeBytes: MAX_MEDIA_BYTES })).toBeNull();
+  });
+
+  it("keeps a file sent in one request to 1 GB", () => {
+    const big = { fileName: "a.mp4", mimeType: "video/mp4", sizeBytes: STANDARD_FILE_BYTES + 1 };
+    expect(uploadProblem(big)).toBeNull();
+    expect(uploadProblem({ ...big, singlePart: true })).toBe("Files sent in one request can be at most 1 GB. Send a larger file in parts.");
+    expect(uploadProblem({ ...big, sizeBytes: STANDARD_FILE_BYTES, singlePart: true })).toBeNull();
+  });
+
+  it("lets only videos go past 1 GB", () => {
+    expect(uploadProblem({ fileName: "a.png", mimeType: "image/png", sizeBytes: STANDARD_FILE_BYTES + 1 })).toBe("Images can be at most 1 GB.");
+    expect(uploadProblem({ fileName: "a.png", mimeType: "image/png", sizeBytes: STANDARD_FILE_BYTES })).toBeNull();
+  });
+
+  it("says sizes the way people do", () => {
+    expect(sizeLabel(MAX_MEDIA_BYTES)).toBe("20 GB");
+    expect(sizeLabel(STANDARD_FILE_BYTES)).toBe("1 GB");
+    expect(sizeLabel(1.5 * STANDARD_FILE_BYTES)).toBe("1.5 GB");
+    expect(sizeLabel(300 * 1024 * 1024)).toBe("300 MB");
   });
 
   it("splits files into parts R2 accepts", () => {
     expect(planParts(1000)).toEqual({ partSize: 8 * 1024 * 1024, partCount: 1 });
     expect(planParts(300 * 1024 * 1024, true)).toEqual({ partSize: 300 * 1024 * 1024, partCount: 1 });
-    const gig = planParts(MAX_MEDIA_BYTES);
-    expect(gig.partCount).toBeLessThanOrEqual(64);
-    expect(gig.partSize * gig.partCount).toBeGreaterThanOrEqual(MAX_MEDIA_BYTES);
+    const gig = planParts(STANDARD_FILE_BYTES);
+    expect(gig).toEqual({ partSize: 16 * 1024 * 1024, partCount: 64 });
+    // A very large file gets more parts, not larger ones: one that fails is cheap to send again.
+    expect(planParts(MAX_MEDIA_BYTES)).toEqual({ partSize: 64 * 1024 * 1024, partCount: 320 });
+    expect(planParts(10 * STANDARD_FILE_BYTES + 5)).toEqual({ partSize: 64 * 1024 * 1024, partCount: 161 });
     expect(() => planParts(0)).toThrow();
   });
 
