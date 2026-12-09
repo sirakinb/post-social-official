@@ -20,10 +20,11 @@ accounts in Post Social.
 ## Posting
 
 1. Media must be in Post Social and ready before it can be attached. Use `import_media`
-   with a public link, then `get_media` until its status is ready. For a file that is not
-   at a public link, follow the descriptions of `start_media_upload` and
-   `finish_media_upload`, or ask the person to upload it in Post Social. Text-only posts
-   work on Bluesky, X, Threads, LinkedIn and Facebook Pages.
+   with a public link, then `get_media` until its status is ready. For a file on the
+   person's computer, follow the descriptions of `start_media_upload` and
+   `finish_media_upload` if you can send files; if you can't, give them the link from
+   `request_upload_link` and find the file with `list_media` once they have dropped it in.
+   Text-only posts work on Bluesky, X, Threads, LinkedIn and Facebook Pages.
 2. Check the post with `validate_post` and fix everything it reports.
 3. Send it with `create_post`:
    - `scheduled_at` (ISO 8601 with a time zone) to publish at a time. Use one call per

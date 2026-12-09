@@ -780,6 +780,20 @@ export const operations: Operation[] = [
     run: (deps, caller, input) => mediaActions.import(mediaDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
   },
   {
+    name: "request_upload_link",
+    title: "Get a link for the person to upload a file",
+    description: "For a file on the person's computer when this app can't send files itself (a chat app: a file dropped into the chat does not reach Post Social). Returns a link the person opens to drop the file into their Post Social library. Files can be up to 20 GB with a card on file and 1 GB on the Free plan (only YouTube takes files over 1 GB). When they say it is uploaded, find it with list_media (newest first) and wait until its status is ready before attaching it.",
+    method: "POST",
+    path: "/v1/media/upload-link",
+    input: { properties: {} },
+    readOnly: true,
+    run: async (deps) => {
+      const url = new URL("/beta/media", deps.webAppUrl);
+      url.searchParams.set("upload", "1");
+      return { url: url.toString(), message: "Open this link and drop the file in. You will sign in to Post Social first. Keep the page open until the file shows as ready, then come back and say it's uploaded." };
+    },
+  },
+  {
     name: "start_media_upload",
     creates: true,
     title: "Start uploading a file",

@@ -55,6 +55,9 @@ describe("agent tools for app features", () => {
     expect(route("GET", "/v1/analytics/overview")).toBe("get_analytics_overview");
     expect(route("DELETE", `/v1/accounts/${ACCOUNT}`)).toBe("disconnect_account");
     expect(route("POST", "/v1/accounts/connect-link")).toBe("request_connect_link");
+    expect(route("POST", "/v1/media/upload-link")).toBe("request_upload_link");
+    expect(route("POST", "/v1/media/uploads")).toBe("start_media_upload");
+    expect(route("POST", `/v1/media/${ACCOUNT}/renew`)).toBe("renew_media_upload");
     expect(route("GET", `/v1/accounts/${ACCOUNT}/automation-posts`)).toBe("list_automation_posts");
     expect(op("disconnect_account").destructive).toBe(true);
   });

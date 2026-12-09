@@ -14,6 +14,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-09T20:05:00-05:00",
+    kind: "New",
+    title: "Hand your AI agent a file from your computer",
+    body: "A chat app like Claude or ChatGPT can't pass a file you drop into the chat on to Post Social. Now your AI agent can give you a link instead: open it, drop the photo or video into your library, and tell your agent it's uploaded. You can also drag files straight onto the Media page.",
+  },
+  {
+    at: "2026-12-09T20:00:00-05:00",
+    kind: "New",
+    title: "Long YouTube videos, up to 20 GB",
+    body: "A video can now be up to 20 GB once a card is on file, up from 1 GB, so full-length YouTube videos fit. Large uploads carry on where they left off if your connection drops, however long they take. The Free plan stays at 1 GB a file, and the other platforms still take files up to 1 GB.",
+  },
+  {
     at: "2026-12-08T20:05:00-05:00",
     kind: "New",
     title: "Your whole YouTube channel in Analytics",

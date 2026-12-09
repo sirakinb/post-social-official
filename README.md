@@ -68,13 +68,13 @@ Build, Cursor and Gemini CLI.
 
 ## What your agent can do
 
-The server offers 54 tools. Each one is marked read, write or sensitive write, so your app
+The server offers 55 tools. Each one is marked read, write or sensitive write, so your app
 knows when to ask you first.
 
 | Area | Tools |
 |---|---|
 | Posts | `validate_post`, `create_post`, `list_posts`, `get_post`, `update_post`, `publish_post`, `reschedule_post`, `cancel_post`, `retry_post`, `mark_post_published`, `delete_post`, `list_post_results` |
-| Media | `list_media`, `get_media`, `import_media`, `start_media_upload`, `renew_media_upload`, `finish_media_upload`, `delete_media` |
+| Media | `list_media`, `get_media`, `import_media`, `request_upload_link`, `start_media_upload`, `renew_media_upload`, `finish_media_upload`, `delete_media` |
 | Accounts and profiles | `get_workspace`, `list_social_accounts`, `request_connect_link`, `disconnect_account`, `set_tiktok_delivery`, `list_profiles`, `create_profile`, `update_profile`, `delete_profile`, `move_account_to_profile` |
 | Stats | `list_analytics`, `get_analytics_overview`, `get_post_analytics`, `refresh_analytics` |
 | Comments and messages | `list_comments`, `reply_to_comment`, `dm_commenter`, `hide_comment`, `delete_comment`, `list_conversations`, `get_conversation`, `send_message`, `update_conversation`, `list_contacts`, `update_contact` |

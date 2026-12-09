@@ -22,10 +22,13 @@ type Row = {
   actors: { kind: string; display_name: string } | null;
 };
 
-export default async function MediaPage({ searchParams }: { searchParams: Promise<{ hidden?: string }> }) {
-  const { hidden } = await searchParams;
+export default async function MediaPage({ searchParams }: { searchParams: Promise<{ hidden?: string; upload?: string }> }) {
+  const { hidden, upload } = await searchParams;
   const showHidden = hidden === "1";
-  const { workspace, client } = await loadViewer("/beta/media");
+  // ?upload=1: the link an AI agent hands over when it can't send a file itself
+  // (request_upload_link). The page opens ready for the file, also after signing in.
+  const forAgent = upload === "1" && !showHidden;
+  const { workspace, client } = await loadViewer(forAgent ? "/beta/media?upload=1" : "/beta/media");
   if (!workspace) return <p className="p-8 text-ps-muted">You are not a member of any workspace yet.</p>;
 
   // From our API in one read, or (until every environment has moved) straight from the
@@ -78,5 +81,5 @@ export default async function MediaPage({ searchParams }: { searchParams: Promis
     poster: linkSet.posters[r.id] ?? null,
   }));
 
-  return <MediaView workspaceId={workspace.id} items={items} showHidden={showHidden} loadError={error} canEdit={workspace.role !== "reviewer"} />;
+  return <MediaView workspaceId={workspace.id} items={items} showHidden={showHidden} loadError={error} canEdit={workspace.role !== "reviewer"} forAgent={forAgent} />;
 }
