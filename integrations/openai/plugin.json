@@ -30,7 +30,7 @@
       "interface": {
         "displayName": "Post Social",
         "shortDescription": "Schedule and publish posts",
-        "longDescription": "Post Social lets you plan, publish and track posts on the social accounts you connect: Instagram, Facebook Pages, Threads, YouTube Shorts, TikTok, LinkedIn, Bluesky and X.\n\nAsk in plain words and it will:\n- Write a post with you and schedule it for a time, or publish it right away when you say so\n- Save drafts to finish later, and reschedule, edit or cancel posts that haven't gone out\n- Show what is scheduled, what went out and the live link for each post\n- Bring in images and videos from a link and check them against each platform's rules before anything is sent\n- Summarize how your posts and accounts are doing: views, likes, comments and your best posts for a period\n\nYou stay in control: Post Social only posts to accounts you connected yourself, only when you ask, and with the audience you choose. Accounts you set to need your approval wait for you in Post Social. You connect accounts and manage your workspace at postsocial.xyz, and you can disconnect at any time.",
+        "longDescription": "Post Social lets you plan, publish and track posts on the social accounts you connect: Instagram, Facebook Pages, Threads, YouTube Shorts, TikTok, LinkedIn, Bluesky and X.\n\nAsk in plain words and it will:\n- Write a post with you and schedule it for a time, or publish it right away when you say so\n- Save drafts to finish later, and reschedule, edit or cancel posts that haven't gone out\n- Show what is scheduled, what went out and the live link for each post\n- Bring in images and videos from a link and check them against each platform's rules before anything is sent\n- Summarize how your posts and accounts are doing: views, likes, comments and your best posts for a period\n- Read and reply to comments and messages on your Instagram, Facebook and Threads accounts, and set up comment-to-DM automations\n\nYou stay in control: Post Social only posts to accounts you connected yourself, only when you ask, and with the audience you choose. Accounts you set to need your approval wait for you in Post Social. Replies and DMs are sent only when you ask, or by automations you set up yourself. You connect accounts and manage your workspace at postsocial.xyz, and you can disconnect at any time.",
         "developerName": "Pentridge Media",
         "category": "Communication",
         "capabilities": [
@@ -100,6 +100,7 @@
             }
           ]
         },
+        "demo_recording_url": "https://youtu.be/p4O9-UVoXmY",
         "commerce": false,
         "prompts": [
           "Which social accounts do I have connected, and what can each one post?",
