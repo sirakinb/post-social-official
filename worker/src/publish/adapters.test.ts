@@ -417,6 +417,59 @@ describe("YouTube", () => {
     expect(h.calls).toEqual(["PUT https://up.example/s1"]);
   });
 
+  describe("with the media relay on Cloudflare", () => {
+    const options = { kind: "youtube" as const, title: "Episode 12", privacy_status: "private" as const };
+    const resumed = { media: [{ ...video, size_bytes: 5000, width: 1920, height: 1080 }], checkpoint: { upload_url: "https://up.example/s1", publish_started_at: "x" } };
+    const status = (at: number | null) => (u: URL, i: RequestInit) =>
+      u.host === "up.example" && (i.headers as Record<string, string>)["Content-Range"] === "bytes */5000" ? new Response(null, { status: 308, headers: at ? { range: `bytes=0-${at - 1}` } : {} }) : undefined;
+
+    it("lets the relay send the bytes, leg by leg, and never reads the file itself", async () => {
+      const h = harness("youtube", options, [status(null)], resumed);
+      const asked: Array<Record<string, unknown>> = [];
+      h.ctx.relay = async (input) => {
+        asked.push(input);
+        return input.offset === 0 ? { status: "copied", offset: 3000 } : { status: "done", offset: 5000, response: { id: "yt-9", snippet: { channelTitle: "Aki Builds" } } };
+      };
+      expect(await publishYouTube(h.ctx)).toMatchObject({ kind: "published", platformId: "yt-9", liveUrl: "https://www.youtube.com/watch?v=yt-9", profile: { displayName: "Aki Builds" } });
+      expect(asked).toEqual([
+        { sourceUrl: "https://r2.example/f0?sig=1", uploadUrl: "https://up.example/s1", size: 5000, offset: 0, authorization: "Bearer tok" },
+        { sourceUrl: "https://r2.example/f0?sig=1", uploadUrl: "https://up.example/s1", size: 5000, offset: 3000, authorization: "Bearer tok" },
+      ]);
+      expect(h.calls.some((c) => c.includes("r2.example"))).toBe(false);
+      expect(h.checkpoint).toMatchObject({ uploaded_bytes: 3000, relayed_bytes: 3000 });
+    });
+
+    it("sends the rest itself when the relay can't be reached, from where YouTube has it", async () => {
+      let statusAsked = 0;
+      const sent: string[] = [];
+      const h = harness("youtube", options, [
+        (u, i) => {
+          if (u.host !== "up.example" || (i.headers as Record<string, string>)["Content-Range"] !== "bytes */5000") return undefined;
+          return new Response(null, { status: 308, headers: statusAsked++ ? { range: "bytes=0-2999" } : {} });
+        },
+        (u, i) => (u.host === "r2.example" ? (sent.push((i.headers as Record<string, string>).Range), new Response(new Uint8Array(2000), { status: 206 })) : undefined),
+        (u, i) => (u.host === "up.example" && method(i) === "PUT" ? json({ id: "yt-10" }, 200) : undefined),
+      ], resumed);
+      let calls = 0;
+      h.ctx.relay = async () => {
+        if (calls++) throw new Error("The media relay answered 502.");
+        return { status: "copied", offset: 3000 };
+      };
+      expect(await publishYouTube(h.ctx)).toMatchObject({ kind: "published", platformId: "yt-10" });
+      expect(sent).toEqual(["bytes=3000-4999"]);
+    });
+
+    it("leaves a refusal to the usual path, so the person gets YouTube's own reason", async () => {
+      const h = harness("youtube", options, [
+        status(null),
+        (u) => (u.host === "r2.example" ? new Response(new Uint8Array(5000), { status: 206 }) : undefined),
+        (u, i) => (u.host === "up.example" && method(i) === "PUT" ? json({ error: { message: "The user has exceeded the number of videos they may upload.", errors: [{ reason: "uploadLimitExceeded" }] } }, 400) : undefined),
+      ], resumed);
+      h.ctx.relay = async () => ({ status: "failed", offset: 0, at: "destination", http: 400, message: "uploadLimitExceeded" });
+      await expect(publishYouTube(h.ctx)).rejects.toMatchObject({ code: "youtube_quota" });
+    });
+  });
+
   describe("thumbnails", () => {
     const done = (u: URL) => (u.host === "up.example" ? json({ id: "yt-3" }, 200) : undefined);
     const resumed = { media: [video], checkpoint: { upload_url: "https://up.example/s1", publish_started_at: "x" } };

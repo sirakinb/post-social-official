@@ -1,0 +1,23 @@
+// Post Social's media relay: copies stored videos from Cloudflare R2 into YouTube uploads,
+// so the bytes never pass through AWS (see src/relay.ts). One Worker per environment.
+//
+//   npx wrangler deploy --env dev        (or --env prod)
+//   npx wrangler secret put RELAY_SECRET --env dev
+//
+// The same secret goes in the worker's settings on AWS as MEDIA_RELAY_SECRET, next to
+// MEDIA_RELAY_URL (this Worker's address).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "postsocial-media-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  // Copying is nearly all waiting on the network, which doesn't count as CPU time.
+  "limits": { "cpu_ms": 60000 },
+  "env": {
+    "dev": { "name": "postsocial-media-relay-dev" },
+    "prod": { "name": "postsocial-media-relay-prod" }
+  }
+}

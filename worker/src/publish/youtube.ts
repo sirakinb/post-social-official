@@ -40,9 +40,12 @@ function withShortsTag(title: string) {
 
 const isShort = (ctx: StepContext) => youtubeMediaType(ctx.bundle.options as YouTubeOptions, ctx.bundle.media) === "short";
 
+type Uploaded = { id: string; snippet?: { channelTitle?: string } };
+
 // The finished video names its channel, which is how the account learns its real name.
-async function finished(ctx: StepContext, response: Response) {
-  const video = (await response.json()) as { id: string; snippet?: { channelTitle?: string } };
+const finished = async (ctx: StepContext, response: Response) => published(ctx, (await response.json()) as Uploaded);
+
+function published(ctx: StepContext, video: Uploaded) {
   const channel = video.snippet?.channelTitle?.trim();
   return {
     kind: "published" as const,
@@ -123,6 +126,36 @@ async function addToPlaylist(ctx: StepContext, result: StepResult): Promise<Step
   return result;
 }
 
+// Sends the bytes from Cloudflare, where the file is stored, instead of from here: it
+// charges nothing for data going out, and this side does. Each call copies for a while and
+// says how far YouTube has it. Whatever the relay can't do (it is down, a chunk is refused)
+// is left to the loop in upload(), from the position YouTube itself confirms, so a real
+// refusal is still reported the usual way.
+async function viaRelay(ctx: StepContext, uploadUrl: string, sourceUrl: string, size: number, from: number): Promise<{ done: StepResult } | { offset: number }> {
+  let offset = from;
+  try {
+    while (offset < size) {
+      const leg = await ctx.relay!({ sourceUrl, uploadUrl, size, offset, authorization: `Bearer ${await ctx.token()}` });
+      if (leg.status === "done" && (leg.response as Uploaded | null)?.id) return { done: published(ctx, leg.response as Uploaded) };
+      if (leg.status !== "copied" || leg.offset <= offset) break;
+      offset = leg.offset;
+      await ctx.save({ uploaded_bytes: offset, relayed_bytes: offset });
+      await ctx.renewLease();
+    }
+  } catch (error) {
+    if (error instanceof PublishError) throw error; // lost the job, or access expired
+  }
+  if (offset >= size) return { offset };
+  // The relay stopped part-way: ask YouTube where the upload really stands.
+  const status = await uploadStatus(ctx, uploadUrl, size);
+  if ("done" in status && status.done) return { done: status.done };
+  if ("expired" in status) {
+    await ctx.save({ upload_url: null, publish_started_at: null });
+    throw new PublishError("youtube_session_expired", "The YouTube upload session expired; starting again.", true);
+  }
+  return { offset: status.offset ?? 0 };
+}
+
 export const publishYouTube: Adapter = async (ctx) => addToPlaylist(ctx, await setThumbnail(ctx, await upload(ctx)));
 
 const upload: Adapter = async (ctx) => {
@@ -169,6 +202,11 @@ const upload: Adapter = async (ctx) => {
   }
 
   let offset = status.offset ?? 0;
+  if (ctx.relay && offset < size) {
+    const relayed = await viaRelay(ctx, uploadUrl, video.url, size, offset);
+    if ("done" in relayed) return relayed.done;
+    offset = relayed.offset;
+  }
   while (offset < size) {
     const end = Math.min(offset + CHUNK, size) - 1;
     const source = await ctx.http(video.url, { headers: { Range: `bytes=${offset}-${end}` } });
