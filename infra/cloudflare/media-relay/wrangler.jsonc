@@ -1,5 +1,6 @@
-// Post Social's media relay: copies stored videos from Cloudflare R2 into YouTube uploads,
-// so the bytes never pass through AWS (see src/relay.ts). One Worker per environment.
+// Post Social's media relay: copies stored videos from Cloudflare R2 into YouTube uploads
+// (src/relay.ts) and brings files in from links (src/import.ts), so the bytes never pass
+// through AWS. One Worker per environment.
 //
 //   npx wrangler deploy --env dev        (or --env prod)
 //   npx wrangler secret put RELAY_SECRET --env dev

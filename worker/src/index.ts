@@ -25,6 +25,7 @@ import { resendSender, runNudgeSweep } from "../../backend/lib/nudges";
 import { runUpdateSweep } from "../../backend/lib/update-emails";
 import { PLATFORMS, statsPreview, type Platform } from "../../backend/lib/connections/platforms";
 import { createTelemetry } from "../../backend/lib/telemetry";
+import { importRelay } from "./publish/relay";
 import { runInboxSweep, subscribeAccounts } from "./inbox/runner";
 import { catchUpThreadsReplies, fillContactProfiles, runOutbox } from "./inbox/inbox";
 import { catchUpLinkedInComments, purgeLinkedInComments } from "./inbox/linkedin";
@@ -72,6 +73,7 @@ const deps: WorkerDeps = {
   r2,
   probe: (key, size, expected) => probeStoredFile(r2, key, size, expected),
   download: (url, signal) => safeFetch(url, { signal }),
+  relayImport: importRelay((name) => setting(name)),
   remux: (key, fileName, videoFormat) => remuxToMp4({ r2, log }, key, fileName, videoFormat),
   log,
 };

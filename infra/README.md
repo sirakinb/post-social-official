@@ -19,7 +19,7 @@ The AWS setup itself, as code: `infra/aws/` (its README lists every stack and wh
 | Row-level security | Postgres policies using `auth.uid()` | In migrations; the API sets the person per request | `migrations/` |
 | Settings and keys | AWS Secrets Manager (`postsocial/<env>/api`, `/worker` and the logins made inside AWS); Vercel for the website | One JSON object per service | names only, below |
 | Media storage | Cloudflare R2 (S3 API), private bucket | Signed uploads up to 20 GB | `backend/lib/media/r2.ts` |
-| Media relay | Cloudflare Worker `postsocial-media-relay-<env>` | Copies a stored video into a YouTube upload from Cloudflare, so the bytes never leave through AWS (which charges per GB going out). Called only by the worker, with a shared secret; off unless `MEDIA_RELAY_URL` and `MEDIA_RELAY_SECRET` are set | `infra/cloudflare/media-relay/` |
+| Media relay | Cloudflare Worker `postsocial-media-relay-<env>` | Copies a stored video into a YouTube upload, and brings a file in from a link, on Cloudflare, so the bytes never pass through AWS (which charges per GB going out). Called only by the worker, with a shared secret; off unless `MEDIA_RELAY_URL` and `MEDIA_RELAY_SECRET` are set | `infra/cloudflare/media-relay/` |
 | Email | Resend | Transactional and alerts | `backend/lib/` |
 | Payments | Stripe | Checkout, subscriptions, webhooks | `backend/lib/billing.ts` |
 | Analytics and errors | PostHog | Events, errors, alerts | `backend/lib/telemetry.ts` |

@@ -2,7 +2,9 @@
 import type { R2 } from "../../backend/lib/media/r2";
 import type { Sql } from "../../backend/lib/media/service";
 import type { ProbeOutcome } from "../../backend/lib/media/probe-result";
-import { IMAGE_TOO_LARGE, IMPORT_TOO_LARGE, STANDARD_FILE_BYTES, mediaTypeFor, normalizeMimeType, type MediaType } from "../../backend/lib/media/rules";
+import { fileLimit, overFileLimit } from "../../backend/lib/media/file-limit";
+import { IMAGE_TOO_LARGE, IMPORT_TOO_LARGE, STANDARD_FILE_BYTES, UPLOAD_LINK_SECONDS, mediaTypeFor, normalizeMimeType, partLength, planParts, type MediaType } from "../../backend/lib/media/rules";
+import type { RelayImport } from "./publish/relay";
 import { ImportError, type Download } from "./safe-fetch";
 
 export type WorkerDeps = {
@@ -10,6 +12,9 @@ export type WorkerDeps = {
   r2: R2;
   probe: (key: string, sizeBytes: number, expected: MediaType | null) => Promise<ProbeOutcome>;
   download: (url: string, signal: AbortSignal) => Promise<Download>;
+  // Brings a link's file in from Cloudflare instead of through here (publish/relay.ts).
+  // Absent when the relay isn't set up.
+  relayImport?: RelayImport;
   // Rewraps a checked MOV as MP4 next to it (remux.ts); null when that didn't work.
   remux?: (key: string, fileName: string, videoFormat: string | undefined) => Promise<{ key: string; fileName: string; sizeBytes: number } | null>;
   log: (message: string, details?: Record<string, unknown>) => void;
@@ -21,6 +26,12 @@ type Asset = { id: string; storage_key: string; size_bytes: string | number; med
 // Retries ran out on our side, not because of the file.
 const KEPT_FAILING = `Processing kept failing. Try uploading the file again, and if it fails again, contact support.`;
 const IMPORT_TIMEOUT_MS = 30 * 60 * 1000;
+// Through the relay a file can be 20 GB: long enough for that from a slow website. The
+// job's claim is renewed all the while.
+const RELAY_IMPORT_TIMEOUT_MS = 3 * 60 * 60 * 1000;
+// Parts asked of the relay in one call (about 1 GB of a large file).
+const RELAY_PARTS_PER_CALL = 16;
+const UNSUPPORTED_LINK = "The link is not a supported video or image. Use MP4, MOV or WebM video, or JPEG, PNG or WebP images.";
 const PART_BYTES = 16 * 1024 * 1024;
 
 // Claims and runs one job. Returns false when nothing was due. The claim is short and
@@ -157,8 +168,74 @@ async function runProbe(deps: WorkerDeps, job: Job, asset: Asset) {
   }
 }
 
+// Brings the link's file in through the relay on Cloudflare, so the bytes don't pass through
+// here (AWS charges for every GB sent on to storage). Returns false when the relay can't do
+// this one (it is down, or the website doesn't send files in parts), leaving it to the
+// download below, which is limited to 1 GB.
+async function importViaRelay(deps: WorkerDeps, job: Job, asset: Asset): Promise<boolean> {
+  const relay = deps.relayImport!;
+  const found = await relay.inspect(asset.source_url!).catch(() => null);
+  if (!found || found.status !== "ok" || !found.ranges || !found.size) return false;
+  const size = found.size;
+  const mimeType = normalizeMimeType(found.content_type);
+  const mediaType = mediaTypeFor(mimeType);
+  if (!mediaType) throw new ImportError(UNSUPPORTED_LINK);
+  const tooLarge = overFileLimit(await fileLimit(deps.sql, job.workspace_id), size);
+  if (tooLarge) throw new ImportError(tooLarge);
+  if (mediaType === "image" && size > STANDARD_FILE_BYTES) throw new ImportError(IMAGE_TOO_LARGE);
+  await assertStorage(deps, job.workspace_id, size);
+
+  const { partSize, partCount } = planParts(size);
+  const uploadId = await deps.r2.createMultipartUpload(asset.storage_key, mimeType);
+  const stored = new Map<number, string>();
+  const deadline = Date.now() + RELAY_IMPORT_TIMEOUT_MS;
+  try {
+    while (stored.size < partCount) {
+      if (Date.now() > deadline) throw new ImportError("The download took too long.", false);
+      const next = Array.from({ length: partCount }, (_, index) => index + 1).filter((n) => !stored.has(n)).slice(0, RELAY_PARTS_PER_CALL);
+      const parts = await Promise.all(next.map(async (n) => ({ part_number: n, url: await deps.r2.presignPart(asset.storage_key, uploadId, n, UPLOAD_LINK_SECONDS, partLength(size, partSize, n)) })));
+      const leg = await relay.parts({ sourceUrl: found.url, size, partSize, parts }).catch(() => null);
+      const before = stored.size;
+      for (const part of leg?.parts ?? []) if (next.includes(part.part_number) && part.etag) stored.set(part.part_number, part.etag);
+      if (leg?.status === "copied" && stored.size > before) continue;
+      // Nothing stored yet and small enough for the download below: let it try.
+      if (!stored.size && size <= STANDARD_FILE_BYTES) {
+        await deps.r2.abortMultipartUpload(asset.storage_key, uploadId).catch(() => undefined);
+        return false;
+      }
+      throw new ImportError(leg?.status === "failed" && leg.at === "link" ? leg.message : "The link could not be downloaded.", false);
+    }
+    await deps.r2.completeMultipartUpload(asset.storage_key, uploadId, [...stored].sort((a, b) => a[0] - b[0]).map(([partNumber, etag]) => ({ partNumber, etag })));
+  } catch (error) {
+    await deps.r2.abortMultipartUpload(asset.storage_key, uploadId).catch(() => undefined);
+    throw error;
+  }
+  await recordImported(deps, job, asset, mimeType, mediaType, size);
+  return true;
+}
+
+// Checks the limit and records the real size in one statement. assert_within_limit locks
+// the workspace's storage counter until this commits, so two imports finishing together
+// are counted one after the other and cannot both slip under the limit.
+async function recordImported(deps: WorkerDeps, job: Job, asset: Asset, mimeType: string, mediaType: MediaType, total: number) {
+  try {
+    const recorded = await deps.sql<{ id: string }>(
+      `WITH lim AS (SELECT public.assert_within_limit($5, 'media_storage_bytes', $4))
+       UPDATE public.media_assets SET mime_type = $2, media_type = $3, size_bytes = $4, last_used_at = now()
+       FROM lim WHERE media_assets.id = $1 AND ${owns(6, 7)}
+       RETURNING media_assets.id`,
+      [asset.id, mimeType, mediaType, total, job.workspace_id, job.id, job.attempt_count],
+    );
+    if (!recorded.length) throw new Error("Lost this job to another worker.");
+  } catch (error) {
+    await deps.r2.delete(asset.storage_key).catch(() => undefined);
+    throw planLimitError(error) ?? error;
+  }
+}
+
 async function runImport(deps: WorkerDeps, job: Job, asset: Asset) {
   if (!asset.source_url) throw new PermanentError("This import has no link.");
+  if (deps.relayImport && (await importViaRelay(deps, job, asset))) return;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), IMPORT_TIMEOUT_MS);
   let uploadId: string | null = null;
@@ -169,9 +246,9 @@ async function runImport(deps: WorkerDeps, job: Job, asset: Asset) {
     const mimeType = normalizeMimeType(response.headers.get("content-type") ?? "");
     const mediaType = mediaTypeFor(mimeType);
     if (!mediaType) {
-      throw new ImportError("The link is not a supported video or image. Use MP4, MOV or WebM video, or JPEG, PNG or WebP images.");
+      throw new ImportError(UNSUPPORTED_LINK);
     }
-    // 1 GB on every plan, whatever the plan allows for uploads (see IMPORT_TOO_LARGE).
+    // 1 GB on every plan when the file comes through here (see IMPORT_TOO_LARGE).
     const tooLarge = (bytes: number) => {
       if (bytes > STANDARD_FILE_BYTES) throw new ImportError(IMPORT_TOO_LARGE);
     };
@@ -211,22 +288,7 @@ async function runImport(deps: WorkerDeps, job: Job, asset: Asset) {
     await deps.r2.completeMultipartUpload(asset.storage_key, uploadId, parts);
     uploadId = null;
 
-    // Check the limit and record the real size in one statement. assert_within_limit
-    // locks the workspace's storage counter until this commits, so two imports finishing
-    // together are counted one after the other and cannot both slip under the limit.
-    try {
-      const recorded = await deps.sql<{ id: string }>(
-        `WITH lim AS (SELECT public.assert_within_limit($5, 'media_storage_bytes', $4))
-         UPDATE public.media_assets SET mime_type = $2, media_type = $3, size_bytes = $4, last_used_at = now()
-         FROM lim WHERE media_assets.id = $1 AND ${owns(6, 7)}
-         RETURNING media_assets.id`,
-        [asset.id, mimeType, mediaType, total, job.workspace_id, job.id, job.attempt_count],
-      );
-      if (!recorded.length) throw new Error("Lost this job to another worker.");
-    } catch (error) {
-      await deps.r2.delete(asset.storage_key).catch(() => undefined);
-      throw planLimitError(error) ?? error;
-    }
+    await recordImported(deps, job, asset, mimeType, mediaType, total);
   } catch (error) {
     if (uploadId) await deps.r2.abortMultipartUpload(asset.storage_key, uploadId).catch(() => undefined);
     controller.abort();

@@ -772,7 +772,7 @@ export const operations: Operation[] = [
     name: "import_media",
     creates: true,
     title: "Import media from a link",
-    description: "Copies an image or video from a public https link into Post Social. It is checked in the background; poll get_media until status is ready (or failed, with a reason). Files up to 1 GB; a larger file (for a long YouTube video) has to be uploaded with start_media_upload, the CLI or the web app.",
+    description: "Copies an image or video from a public https link into Post Social. It is checked in the background; poll get_media until status is ready (or failed, with a reason). Files can be up to 1 GB on the Free plan and 20 GB with a card on file (only YouTube takes files over 1 GB). A file over 1 GB needs a website that can send it in parts, as most do; if it can't, upload the file with start_media_upload, the CLI or the web app.",
     method: "POST",
     path: "/v1/media/import",
     input: { properties: { url: { type: "string", format: "uri", description: "A public https link to the file." }, name: { type: "string", maxLength: 200, description: "A name for the file in the library. Left out, taken from the link." } }, required: ["url"] },
