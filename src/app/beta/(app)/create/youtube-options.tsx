@@ -5,13 +5,15 @@ import { defaultTitle, splitTags, type ComposerAccount, type PlatformChoice } fr
 import { cn } from "@/lib/utils";
 import { YOUTUBE_CATEGORIES, youtubeTagsLength } from "../../../../../backend/lib/publishing/validate";
 import type { YouTubePlaylistOption } from "./actions";
-import { getYouTubePlaylists } from "./safe-actions";
+import { YouTubePlaylistSelect } from "@/components/beta/youtube-playlist-select";
+import { createYouTubePlaylist, getYouTubePlaylists } from "./safe-actions";
 
 const field = "h-9 rounded-lg border border-ps-line-strong bg-ps-ground px-2.5 text-[13px]";
 
 // A YouTube post's own settings: title and who can see it, then the ones most posts leave
 // alone (tags, category, playlist, made for kids, telling subscribers). The playlist list is
-// read from YouTube, and only for channels that allowed managing them.
+// read from YouTube, and only for channels that allowed managing them; a new playlist can be
+// made from the same list.
 export function YouTubeOptions({ workspaceId, account, choice, caption, onChange }: { workspaceId: string; account: ComposerAccount; choice: PlatformChoice; caption: string; onChange: (c: Partial<PlatformChoice>) => void }) {
   const [playlists, setPlaylists] = useState<YouTubePlaylistOption[] | null>(null);
   const [playlistError, setPlaylistError] = useState<string | null>(null);
@@ -66,16 +68,18 @@ export function YouTubeOptions({ workspaceId, account, choice, caption, onChange
             </select>
           </label>
           {account.youtubeManage && (
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs text-ps-muted">Add to playlist</span>
-              <select value={choice.playlistId ?? ""} onChange={(e) => onChange({ playlistId: e.target.value || undefined })} disabled={!playlists} className={field}>
-                <option value="">{playlists ? "No playlist" : playlistError ? "Playlists couldn't be read" : "Reading playlists…"}</option>
-                {/* A playlist chosen earlier stays chosen while the list is read. */}
-                {choice.playlistId && !playlists?.some((p) => p.id === choice.playlistId) && <option value={choice.playlistId}>The playlist chosen earlier</option>}
-                {(playlists ?? []).map((p) => <option key={p.id} value={p.id}>{p.title}{p.privacy_status && p.privacy_status !== "public" ? ` (${p.privacy_status})` : ""}</option>)}
-              </select>
+            <div className="flex flex-col gap-1.5">
+              <YouTubePlaylistSelect
+                playlists={playlists}
+                value={choice.playlistId ?? ""}
+                none={playlists ? "No playlist" : playlistError ? "Playlists couldn't be read" : "Reading playlists…"}
+                fieldClass={field}
+                onChange={(id) => onChange({ playlistId: id || undefined })}
+                create={(title, privacy) => createYouTubePlaylist(workspaceId, account.id, title, privacy)}
+                onCreated={(playlist) => setPlaylists((list) => [...(list ?? []), { id: playlist.id, title: playlist.title, privacy_status: playlist.privacy_status ?? null }])}
+              />
               {playlistError && <span className="text-xs text-ps-subtle">{playlistError}</span>}
-            </label>
+            </div>
           )}
           <label className="flex items-center gap-2 text-[13px]">
             <input type="checkbox" className="h-4 w-4 accent-[#9B6CFF]" checked={choice.madeForKids === true} onChange={(e) => onChange({ madeForKids: e.target.checked || undefined })} />

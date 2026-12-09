@@ -5,7 +5,8 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { YOUTUBE_CATEGORIES } from "../../../../../backend/lib/publishing/validate";
-import { deleteYouTubeVideo, getYouTubePlaylists, getYouTubeVideo, updateYouTubeVideo, type YouTubeVideo, type YouTubeVideoChanges } from "./actions";
+import { YouTubePlaylistSelect, type PlaylistOption } from "@/components/beta/youtube-playlist-select";
+import { createYouTubePlaylist, deleteYouTubeVideo, getYouTubePlaylists, getYouTubeVideo, updateYouTubeVideo, type YouTubeVideo, type YouTubeVideoChanges } from "./actions";
 
 const field = "h-9 w-full rounded-lg border border-ps-line-strong bg-ps-ground px-2.5 text-[13px] text-ps-text";
 const splitTags = (text: string) => [...new Set(text.split(",").map((t) => t.trim().replace(/^#/, "")).filter(Boolean))];
@@ -29,7 +30,8 @@ export function YouTubeVideoButton(props: { workspaceId: string; accountId: stri
 function YouTubeVideoDialog(props: { workspaceId: string; accountId: string; videoId: string; onClose: () => void }) {
   const router = useRouter();
   const [video, setVideo] = useState<YouTubeVideo | null>(null);
-  const [playlists, setPlaylists] = useState<Array<{ id: string; title: string }>>([]);
+  const [playlists, setPlaylists] = useState<PlaylistOption[] | null>(null);
+  const [playlistsError, setPlaylistsError] = useState(false);
   const [form, setForm] = useState({ title: "", description: "", tags: "", category: "people", privacy: "public", kids: false, playlist: "" });
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -47,7 +49,9 @@ function YouTubeVideoDialog(props: { workspaceId: string; accountId: string; vid
       setForm({ title: v.title, description: v.description, tags: v.tags.join(", "), category: v.category ?? "people", privacy: v.privacy_status ?? "public", kids: v.made_for_kids, playlist: "" });
     });
     void getYouTubePlaylists(workspaceId, accountId).then((r) => {
-      if (live && r.ok) setPlaylists(r.data.playlists);
+      if (!live) return;
+      if (r.ok) setPlaylists(r.data.playlists);
+      else setPlaylistsError(true);
     });
     return () => {
       live = false;
@@ -146,15 +150,18 @@ function YouTubeVideoDialog(props: { workspaceId: string; accountId: string; vid
                 <input value={form.tags} onChange={(e) => set({ tags: e.target.value })} placeholder="how to, social media" className={field} />
                 <span className="text-xs text-ps-subtle">Separate with commas.</span>
               </label>
-              {playlists.length > 0 && (
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-xs text-ps-muted">Add to playlist</span>
-                  <select value={form.playlist} onChange={(e) => set({ playlist: e.target.value })} className={field}>
-                    <option value="">Don&apos;t add</option>
-                    {playlists.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
-                  </select>
-                </label>
-              )}
+              <YouTubePlaylistSelect
+                playlists={playlists}
+                value={form.playlist}
+                none={playlists ? "Don't add" : playlistsError ? "Playlists couldn't be read" : "Reading playlists…"}
+                fieldClass={field}
+                onChange={(id) => set({ playlist: id })}
+                create={async (title, privacy) => {
+                  const made = await createYouTubePlaylist(workspaceId, accountId, title, privacy);
+                  return made.ok ? { ok: true, data: made.data.playlist } : made;
+                }}
+                onCreated={(playlist) => setPlaylists((list) => [...(list ?? []), playlist])}
+              />
               <label className="flex items-center gap-2">
                 <input type="checkbox" className="h-4 w-4 accent-[#9B6CFF]" checked={form.kids} onChange={(e) => set({ kids: e.target.checked })} />
                 Made for kids

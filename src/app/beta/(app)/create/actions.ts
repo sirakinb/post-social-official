@@ -2,7 +2,7 @@
 
 import { functionsBaseUrl } from "@/lib/sign-in/rules";
 import { sessionToken } from "@/lib/sign-in/session";
-import { callServer } from "@/lib/beta/workspace";
+import { callServer, callServerResult } from "@/lib/beta/workspace";
 import type { CreatorInfo } from "../../../../../backend/lib/connections/tiktok-creator";
 import { UNREACHABLE, requestError } from "../../../../../backend/lib/support";
 
@@ -41,6 +41,12 @@ export type YouTubePlaylistOption = { id: string; title: string; privacy_status:
 export async function getYouTubePlaylists(workspaceId: string, accountId: string): Promise<Result<YouTubePlaylistOption[]>> {
   const data = await callServer<{ playlists: YouTubePlaylistOption[] }>("youtube_playlists", { workspace_id: workspaceId, account_id: accountId });
   return data ? { ok: true, data: data.playlists } : { ok: false, error: "YouTube didn't return this channel's playlists. Try again in a moment." };
+}
+
+// A new playlist on the channel, made on YouTube right away (the composer's "New playlist…").
+export async function createYouTubePlaylist(workspaceId: string, accountId: string, title: string, privacy: string): Promise<Result<YouTubePlaylistOption>> {
+  const { data, error } = await callServerResult<{ playlist: YouTubePlaylistOption }>("create_youtube_playlist", { workspace_id: workspaceId, account_id: accountId, title, privacy_status: privacy });
+  return data ? { ok: true, data: data.playlist } : { ok: false, error: error ?? "YouTube didn't make the playlist. Try again in a moment." };
 }
 
 export type MediaLinks = { links: Record<string, string>; posters: Record<string, string> };

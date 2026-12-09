@@ -53,6 +53,9 @@ export async function getYouTubeVideo(t: Target) {
 export async function getYouTubePlaylists(workspaceId: string, accountId: string) {
   return youtube<{ playlists: Array<{ id: string; title: string }> }>({ action: "youtube_playlists", workspace_id: workspaceId, account_id: accountId }, false);
 }
+export async function createYouTubePlaylist(workspaceId: string, accountId: string, title: string, privacy: string) {
+  return youtube<{ playlist: { id: string; title: string; privacy_status: string | null } }>({ action: "create_youtube_playlist", workspace_id: workspaceId, account_id: accountId, title, privacy_status: privacy }, false);
+}
 export async function updateYouTubeVideo(t: Target, changes: YouTubeVideoChanges) {
   return youtube<{ video: YouTubeVideo; playlist_error?: string }>({ action: "update_youtube_video", ...target(t), ...changes }, true);
 }
