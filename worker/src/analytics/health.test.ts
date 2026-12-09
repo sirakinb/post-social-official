@@ -92,6 +92,15 @@ describe("daily stats health check", () => {
     const result = await runStatsHealthCheck(deps);
     expect(result.problems).toEqual(["Instagram: stats for 2 recent posts haven't updated in over 6 hours."]);
     expect(queries[0].query).toMatch(/NOT w\.publishing_paused/); // paused workspaces aren't swept
+    expect(queries[0].query).toMatch(/a\.health <> 'disconnected'\) AS overdue/); // nor are disconnected accounts
+  });
+
+  it("leaves out X accounts waiting to be reconnected: their count is read with their own access", async () => {
+    const { deps, queries } = setup({ platforms: ["x"], publicPlatforms: [] });
+    await runStatsHealthCheck(deps);
+    const followerQuery = queries.find((q) => q.query.includes("account_follower_days"))!;
+    expect(followerQuery.params).toEqual([["x"], true]);
+    expect(followerQuery.query).toMatch(/a\.platform <> 'x' OR NOT \$2::boolean OR \(EXISTS[\s\S]+AND a\.health <> 'needs_attention'\)\)/);
   });
 
   it("alerts on accounts with no follower count for two days, skipping LinkedIn and accounts that can't be looked up yet", async () => {
