@@ -196,6 +196,77 @@ describe("Instagram", () => {
     ], { checkpoint: { container_id: "c1" } });
     await expect(publishInstagram(h.ctx)).rejects.toThrow("Instagram could not process the media: Image aspect ratio unsupported.");
   });
+
+  describe("media not ready for publishing (9007)", () => {
+    // What Instagram sent on Dec 9, 2026 for a Reel whose container already said FINISHED.
+    const notReady = (message = "The media is not ready for publishing, please wait for a moment.") =>
+      json({ error: { message, type: "OAuthException", code: 9007, error_subcode: 2207027, is_transient: false, error_user_title: "Media ID is not available", error_user_msg: message } }, 400);
+
+    function reel(replies: Array<() => Response>, status: () => string = () => "FINISHED") {
+      const published: string[] = [];
+      const h = harness("instagram", { kind: "instagram", media_type: "reel" }, [
+        (u) => (u.pathname.endsWith("/c1") ? json({ status_code: status() }) : undefined),
+        (u, i) => {
+          if (method(i) !== "POST" || !u.pathname.endsWith("/media_publish")) return undefined;
+          published.push(String(new URLSearchParams(String(i.body)).get("creation_id")));
+          return (replies.shift() ?? (() => json({ id: "ig-r" })))();
+        },
+        (u) => (u.pathname.endsWith("/ig-r") ? json({ permalink: "https://instagram.com/reel/r" }) : undefined),
+      ], { checkpoint: { container_id: "c1" }, media: [{ media_type: "video", mime_type: "video/mp4", duration_seconds: 20 }] });
+      return { h, published };
+    }
+
+    it("waits, longer each time, and publishes the same container once it is ready", async () => {
+      const { h, published } = reel([notReady, notReady]);
+      expect(await publishInstagram(h.ctx)).toEqual({ kind: "wait", afterMs: 15_000, message: "Instagram is getting the media ready to publish." });
+      expect(await publishInstagram(h.ctx)).toMatchObject({ kind: "wait", afterMs: 30_000 });
+      expect(await publishInstagram(h.ctx)).toEqual({ kind: "published", platformId: "ig-r", liveUrl: "https://instagram.com/reel/r" });
+      // The same container every time; no new upload.
+      expect(published).toEqual(["c1", "c1", "c1"]);
+      expect(h.calls.filter((c) => c.endsWith("/acct-1/media") && c.startsWith("POST"))).toHaveLength(0);
+      expect(h.checkpoint).toMatchObject({ container_id: "c1", published_id: "ig-r", not_ready_tries: 2 });
+    });
+
+    it("finds the post instead of publishing again when the container published after all", async () => {
+      let status = "FINISHED";
+      const { h, published } = reel([() => { status = "PUBLISHED"; return notReady(); }], () => status);
+      h.ctx.http = ((orig) => (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/acct-1/media") && (init?.method ?? "GET") === "GET") return json({ data: [{ id: "ig-late", permalink: "https://instagram.com/reel/late", timestamp: "2026-10-05T12:00:20+0000" }] });
+        return orig(input, init);
+      }) as typeof fetch)(h.ctx.http);
+      expect(await publishInstagram(h.ctx)).toMatchObject({ kind: "wait" });
+      expect(await publishInstagram(h.ctx)).toMatchObject({ kind: "published", platformId: "ig-late" });
+      expect(published).toEqual(["c1"]);
+    });
+
+    it("recognises the code whatever language the wording comes in", async () => {
+      const { h } = reel([() => notReady("Медиафайл ещё не готов к публикации.")]);
+      expect(await publishInstagram(h.ctx)).toMatchObject({ kind: "wait", afterMs: 15_000 });
+    });
+
+    it("fails, without retrying the job, after the last wait", async () => {
+      const { h, published } = reel(Array.from({ length: 6 }, () => notReady));
+      const waits: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const step = await publishInstagram(h.ctx);
+        expect(step.kind).toBe("wait");
+        if (step.kind === "wait") waits.push(step.afterMs);
+      }
+      expect(waits).toEqual([15_000, 30_000, 60_000, 120_000, 240_000]);
+      const error = await publishInstagram(h.ctx).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(PublishError);
+      expect(error).toMatchObject({ code: "meta_9007", retryable: false });
+      expect((error as PublishError).message).toBe("Instagram still said the media wasn't ready to publish after waiting about 8 minutes, so nothing was posted.");
+      expect(published).toHaveLength(6);
+    });
+
+    it("leaves other publish errors as they were", async () => {
+      const { h } = reel([() => json({ error: { message: "Invalid parameter", code: 100 } }, 400)]);
+      await expect(publishInstagram(h.ctx)).rejects.toMatchObject({ code: "meta_100" });
+      expect(h.checkpoint).not.toHaveProperty("not_ready_tries");
+    });
+  });
 });
 
 describe("Threads", () => {
