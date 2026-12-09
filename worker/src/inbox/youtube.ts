@@ -192,11 +192,13 @@ export async function catchUpYouTubeComments(deps: InboxDeps, now = Date.now) {
   if (now() < state.pausedUntil) return 0;
   let found = 0;
   for (const account of await channels(deps)) {
-    if (now() < (state.readAfter.get(account.id) ?? 0)) continue;
+    let rules: Promise<Rule[]> | null = null;
     try {
+      // A quiet channel waits out its hour, unless an automation was turned on since: its
+      // answer is promised within 15 minutes.
+      if (now() < (state.readAfter.get(account.id) ?? 0) && !(await (rules = activeRules(deps, account.id))).length) continue;
       const token = await tokenOf(deps, account);
       const channelId = await channelOf(deps, account, token, now);
-      let rules: Promise<Rule[]> | null = null;
       let newest = 0;
       // Held first: a comment in the published list is shown, whatever a held thread said of it.
       const since = state.lastRead.get(account.id);

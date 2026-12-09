@@ -214,6 +214,22 @@ describe("reading a whole YouTube channel", () => {
     expect(calls.some((c) => c.includes("ageGroup"))).toBe(false);
   });
 
+  it("says once, with Google's reason, when the stats reports are refused", async () => {
+    const off = { error: { code: 403, message: "YouTube Analytics API has not been used in project 1 before or it is disabled." } };
+    const { http } = fakeHttp([[/\/channels\?/, channel], [/\/playlistItems\?/, { items: uploads.items.slice(0, 1) }], [/\/videos\?/, { items: videos.items.slice(0, 1) }], [/youtubeanalytics/, off, 403]]);
+    const notes: Array<[string, unknown]> = [];
+    const read = await ACCOUNT_READERS.youtube!({ ...ctx(http, "workspace:w1", true), note: (message, details) => notes.push([message, details]) });
+    expect(read.posts).toHaveLength(1);
+    expect(read.followers).toBe(1520);
+    expect(notes).toEqual([["youtube stats report refused", { reason: off.error.message }]]);
+
+    // Reports that answer, even with no rows, are not a refusal.
+    const quiet = fakeHttp([[/\/channels\?/, channel], [/\/playlistItems\?/, { items: [] }], [/youtubeanalytics/, table(["day", "views"], [])]]);
+    notes.length = 0;
+    await ACCOUNT_READERS.youtube!({ ...ctx(quiet.http), note: (message, details) => notes.push([message, details]) });
+    expect(notes).toEqual([]);
+  });
+
   it("brings nothing (no error) for a channel connected with the upload permission only", async () => {
     const { http, calls } = fakeHttp([]);
     expect(await ACCOUNT_READERS.youtube!(ctx(http))).toEqual({ posts: [] });
@@ -269,6 +285,24 @@ describe("the whole-account sweep", () => {
     const done = db.writes.at(-1)!;
     expect(done.query).toContain("last_synced_at = now()");
     expect(done.params[1]).toBe(new Date(NOW + 12 * 3600_000).toISOString());
+    expect(done.params[2]).toBe(true); // the audience was read: not due again for a week
+  });
+
+  it("leaves the audience due when the read got nothing, so a reconnect brings it on the next read", async () => {
+    const db = fakeDb([{ ...ACCOUNT, platform: "youtube", external_account_id: "workspace:w1", display_name: "YouTube channel" }]);
+    const logged: Array<[string, unknown]> = [];
+    await runAccountSweep({
+      sql: db.sql,
+      setting: () => "",
+      platforms: ["youtube"],
+      readers: { youtube: async (c) => (c.note?.("youtube stats report refused", { reason: "off" }), { posts: [] }) },
+      token: async () => "tok",
+      now: () => NOW,
+      log: (message, details) => logged.push([message, details]),
+    });
+    expect(db.writes.at(-1)!.params[2]).toBe(false);
+    // A reader's note reaches the worker's log with the account it is about.
+    expect(logged).toEqual([["youtube stats report refused", { account: "a1", reason: "off" }]]);
   });
 
   it("saves a YouTube channel's days in one go and its real name and handle, once known", async () => {
