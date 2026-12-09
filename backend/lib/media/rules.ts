@@ -103,6 +103,10 @@ export const UPLOAD_LOST = "This upload can't be continued. Start the file again
 export const fileTooLarge = (maxBytes: number) => `Files can be at most ${sizeLabel(maxBytes)}.`;
 // Only videos go past 1 GB: an image is read whole in places (covers, resizing).
 export const IMAGE_TOO_LARGE = `Images can be at most ${sizeLabel(STANDARD_FILE_BYTES)}.`;
+// A link is copied in by the worker on AWS, which pays for every GB it then sends on to
+// storage. Until that copy runs on Cloudflare too, larger files come in as uploads, which
+// go straight to storage.
+export const IMPORT_TOO_LARGE = `Files imported from a link can be at most ${sizeLabel(STANDARD_FILE_BYTES)}. Upload a larger file from the web app or the CLI instead.`;
 export const SINGLE_REQUEST_TOO_LARGE = `Files sent in one request can be at most ${sizeLabel(STANDARD_FILE_BYTES)}. Send a larger file in parts.`;
 
 // sizeBytes null: not known yet (a single-part upload; checked when it finishes). The plan's

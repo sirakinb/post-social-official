@@ -2,8 +2,7 @@
 import type { R2 } from "../../backend/lib/media/r2";
 import type { Sql } from "../../backend/lib/media/service";
 import type { ProbeOutcome } from "../../backend/lib/media/probe-result";
-import { fileLimit, overFileLimit } from "../../backend/lib/media/file-limit";
-import { IMAGE_TOO_LARGE, STANDARD_FILE_BYTES, mediaTypeFor, normalizeMimeType, type MediaType } from "../../backend/lib/media/rules";
+import { IMAGE_TOO_LARGE, IMPORT_TOO_LARGE, STANDARD_FILE_BYTES, mediaTypeFor, normalizeMimeType, type MediaType } from "../../backend/lib/media/rules";
 import { ImportError, type Download } from "./safe-fetch";
 
 export type WorkerDeps = {
@@ -22,9 +21,6 @@ type Asset = { id: string; storage_key: string; size_bytes: string | number; med
 // Retries ran out on our side, not because of the file.
 const KEPT_FAILING = `Processing kept failing. Try uploading the file again, and if it fails again, contact support.`;
 const IMPORT_TIMEOUT_MS = 30 * 60 * 1000;
-// For plans that take files over 1 GB: long enough for 20 GB from a slow host. The job's
-// claim is renewed all the while.
-const LARGE_IMPORT_TIMEOUT_MS = 3 * 60 * 60 * 1000;
 const PART_BYTES = 16 * 1024 * 1024;
 
 // Claims and runs one job. Returns false when nothing was due. The claim is short and
@@ -163,9 +159,8 @@ async function runProbe(deps: WorkerDeps, job: Job, asset: Asset) {
 
 async function runImport(deps: WorkerDeps, job: Job, asset: Asset) {
   if (!asset.source_url) throw new PermanentError("This import has no link.");
-  const limit = await fileLimit(deps.sql, job.workspace_id);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), limit.bytes > STANDARD_FILE_BYTES ? LARGE_IMPORT_TIMEOUT_MS : IMPORT_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), IMPORT_TIMEOUT_MS);
   let uploadId: string | null = null;
   let download: Download | null = null;
   try {
@@ -176,9 +171,9 @@ async function runImport(deps: WorkerDeps, job: Job, asset: Asset) {
     if (!mediaType) {
       throw new ImportError("The link is not a supported video or image. Use MP4, MOV or WebM video, or JPEG, PNG or WebP images.");
     }
+    // 1 GB on every plan, whatever the plan allows for uploads (see IMPORT_TOO_LARGE).
     const tooLarge = (bytes: number) => {
-      const problem = overFileLimit(limit, bytes);
-      if (problem) throw new ImportError(problem);
+      if (bytes > STANDARD_FILE_BYTES) throw new ImportError(IMPORT_TOO_LARGE);
     };
     const announced = Number(response.headers.get("content-length") ?? NaN);
     if (Number.isFinite(announced)) tooLarge(announced);

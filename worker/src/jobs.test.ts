@@ -5,7 +5,7 @@ import { runNextJob, type WorkerDeps } from "./jobs";
 type Call = { query: string; params: unknown[] };
 
 // A fake database: hands out one claimed job and records every statement.
-function fakeDeps(job: Record<string, unknown>, probe: WorkerDeps["probe"], options: { fileName?: string; lostJob?: boolean; sizeBytes?: number; sourceUrl?: string; planFileBytes?: number } = {}) {
+function fakeDeps(job: Record<string, unknown>, probe: WorkerDeps["probe"], options: { fileName?: string; lostJob?: boolean; sizeBytes?: number; sourceUrl?: string } = {}) {
   const calls: Call[] = [];
   const deleted: string[] = [];
   const asset = { id: "a1", storage_key: `ws/media/a1/${options.fileName ?? "clip.mp4"}`, size_bytes: options.sizeBytes ?? 10, media_type: "video", mime_type: "video/mp4", source_url: options.sourceUrl ?? null, file_name: options.fileName ?? "clip.mp4" };
@@ -13,7 +13,6 @@ function fakeDeps(job: Record<string, unknown>, probe: WorkerDeps["probe"], opti
     calls.push({ query, params });
     if (query.includes("claim_media_job")) return [job];
     if (query.includes("FROM public.media_assets")) return [asset];
-    if (query.includes("max_media_file_bytes")) return [{ name: "Free", max_media_file_bytes: String(options.planFileBytes ?? 1024 ** 3) }];
     if (query.includes("AS owns")) return [{ owns: true }];
     if (query.includes("SET status = 'ready'")) return options.lostJob ? [] : [{ id: "a1" }];
     return [];
@@ -133,18 +132,14 @@ describe("runNextJob", () => {
     const announcing = (bytes: number): WorkerDeps["download"] => async () =>
       ({ response: new Response("x", { headers: { "content-type": "video/mp4", "content-length": String(bytes) } }), close: async () => {} }) as unknown as Awaited<ReturnType<WorkerDeps["download"]>>;
 
-    it("refuses a file over the plan's limit before copying it, and says how to get more", async () => {
+    // A link comes in through AWS, which charges for sending it on to storage; an upload doesn't.
+    it("refuses a file over 1 GB before copying it, on every plan, and says to upload it instead", async () => {
       const { deps, calls } = fakeDeps(importJob, async () => ({ ok: false, reason: "not reached" }), { sourceUrl: "https://cdn.example.com/episode.mp4" });
-      deps.download = announcing(3 * GB);
+      deps.download = announcing(GB + 1);
       await runNextJob(deps);
-      expect(failure(calls)).toBe("Files can be at most 1 GB on the Free plan. Add a card on the Billing page for files up to 20 GB.");
-    });
-
-    it("refuses more than 20 GB on any plan", async () => {
-      const { deps, calls } = fakeDeps(importJob, async () => ({ ok: false, reason: "not reached" }), { sourceUrl: "https://cdn.example.com/episode.mp4", planFileBytes: 20 * GB });
-      deps.download = announcing(21 * GB);
-      await runNextJob(deps);
-      expect(failure(calls)).toBe("Files can be at most 20 GB.");
+      expect(failure(calls)).toBe("Files imported from a link can be at most 1 GB. Upload a larger file from the web app or the CLI instead.");
+      // The plan isn't even looked up: the limit for a link is the same on all of them.
+      expect(calls.some((c) => c.query.includes("max_media_file_bytes"))).toBe(false);
     });
   });
 });
