@@ -18,7 +18,7 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
   if (workspace.role === "reviewer") return <p className="p-8 text-ps-muted">Reviewers can see posts but not create them.</p>;
 
   const UUID = /^[0-9a-f-]{36}$/i;
-  type AccountRow = { id: string; platform: string; handle: string; display_name: string; avatar_url: string | null; capabilities: { caption_max_chars?: number; video_max_seconds?: number } | null; profile_id?: string | null };
+  type AccountRow = { id: string; platform: string; handle: string; display_name: string; avatar_url: string | null; capabilities: { caption_max_chars?: number; video_max_seconds?: number } | null; profile_id?: string | null; youtube_manage?: boolean | null };
   type PostRow = { id: string; status: string; caption: string; scheduled_at: string | null; destinations: Array<{ connected_account_id: string; platform: Platform; options: Record<string, unknown> }>; post_media: Array<{ position: number; media_asset_id: string }> };
   type PendingRow = { id: string; display_name: string | null; file_name: string };
   // Everything the composer starts from, through our API in one read. Null while the pages
@@ -65,6 +65,7 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
       captionMax: a.capabilities?.caption_max_chars ?? null,
       videoMaxSeconds: a.capabilities?.video_max_seconds ?? null,
       profileId: a.profile_id ?? null,
+      youtubeManage: a.youtube_manage === true,
     }));
 
   // Editing an existing post (from Calendar or Home).
@@ -139,7 +140,17 @@ function choiceFromOptions(platform: Platform, o: Record<string, unknown>): Plat
     case "x":
       return { caption: str("text") };
     case "youtube":
-      return { title: str("title"), caption: str("description"), privacy: (str("privacy_status") as PlatformChoice["privacy"]) ?? "public" };
+      return {
+        mediaType: str("media_type"),
+        title: str("title"),
+        caption: str("description"),
+        privacy: (str("privacy_status") as PlatformChoice["privacy"]) ?? "public",
+        tags: Array.isArray(o.tags) ? o.tags.filter((t) => typeof t === "string").join(", ") : undefined,
+        category: str("category"),
+        madeForKids: o.made_for_kids === true ? true : undefined,
+        notifySubscribers: o.notify_subscribers === false ? false : undefined,
+        playlistId: str("playlist_id"),
+      };
     case "tiktok":
       return {
         tiktok: {

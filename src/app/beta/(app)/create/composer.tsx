@@ -34,6 +34,7 @@ import type { CreatorInfo } from "../../../../../backend/lib/connections/tiktok-
 import { callPosts, getCreatorInfo, getMediaLinks } from "./safe-actions";
 import { Preview } from "./preview";
 import { TikTokConsent, TikTokOptions } from "./tiktok-options";
+import { YouTubeOptions } from "./youtube-options";
 import { CoverPicker } from "./cover-picker";
 
 export type EditingPost = { id: string; status: string; caption: string; scheduledAt: string | null; mediaIds: string[]; accounts: Array<{ accountId: string; choice: PlatformChoice }>; cover?: Cover };
@@ -408,6 +409,7 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
             {chosen.map((a) => (
               <PlatformOptions
                 key={a.id}
+                workspaceId={workspaceId}
                 account={a}
                 choice={choiceFor(a.id)}
                 media={media}
@@ -542,7 +544,7 @@ const swap = (ids: string[], a: number, b: number) => {
   return next;
 };
 
-function PlatformOptions({ account, choice, media, caption, onChange, creator, creatorError }: { account: ComposerAccount; choice: PlatformChoice; media: ComposerMedia[]; caption: string; onChange: (c: Partial<PlatformChoice>) => void; creator: CreatorInfo | null; creatorError: string | null }) {
+function PlatformOptions({ workspaceId, account, choice, media, caption, onChange, creator, creatorError }: { workspaceId: string; account: ComposerAccount; choice: PlatformChoice; media: ComposerMedia[]; caption: string; onChange: (c: Partial<PlatformChoice>) => void; creator: CreatorInfo | null; creatorError: string | null }) {
   const types = MEDIA_TYPES[account.platform];
   const mediaType = choice.mediaType ?? defaultMediaType(account.platform, media);
   return (
@@ -590,24 +592,7 @@ function PlatformOptions({ account, choice, media, caption, onChange, creator, c
           <input type="url" value={choice.link ?? ""} placeholder="https://…" onChange={(e) => onChange({ link: e.target.value })} className="h-9 rounded-lg border border-ps-line-strong bg-ps-ground px-2.5 text-[13px]" />
         </label>
       )}
-      {account.platform === "youtube" && (
-        <>
-          <label className="flex flex-col gap-1.5">
-            <span className="flex justify-between text-xs text-ps-muted">Title <span className="font-mono">{(choice.title ?? defaultTitle(caption)).length} / 100</span></span>
-            <input value={choice.title ?? defaultTitle(caption)} maxLength={100} onChange={(e) => onChange({ title: e.target.value })} className="h-9 rounded-lg border border-ps-line-strong bg-ps-ground px-2.5 text-[13px]" />
-          </label>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-ps-muted">Visibility</span>
-            <span className="inline-flex rounded-[9px] border border-ps-fg/[0.08] bg-ps-ground p-[3px]" role="radiogroup" aria-label="YouTube visibility">
-              {(["public", "unlisted", "private"] as const).map((p) => (
-                <button key={p} type="button" role="radio" aria-checked={(choice.privacy ?? "public") === p} onClick={() => onChange({ privacy: p })} className={cn("h-7 rounded-md px-2.5 text-xs capitalize", (choice.privacy ?? "public") === p ? "bg-ps-segment text-ps-text" : "text-ps-muted hover:text-ps-text")}>
-                  {p}
-                </button>
-              ))}
-            </span>
-          </div>
-        </>
-      )}
+      {account.platform === "youtube" && <YouTubeOptions workspaceId={workspaceId} account={account} choice={choice} caption={caption} onChange={onChange} />}
       {account.platform === "linkedin" && (
         <p className="m-0 text-xs text-ps-muted">
           Posts to your LinkedIn profile as {media.some((m) => m.type === "video") ? "a video" : media.length > 1 ? "an image gallery" : media.length ? "an image post" : "a text post"}.

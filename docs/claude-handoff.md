@@ -323,8 +323,20 @@ More gotchas:
   Instagram with a blurred backdrop.
 - **YouTube**: Google verified `youtube.upload` and `youtube.readonly`
   (official stats), on in prod since 2026-11-28; older accounts reconnect once.
-  Replying to comments would need `youtube.force-ssl`, a separate Google review
-  that waits until YouTube comments exist in the Inbox.
+  Posts are Shorts or regular videos. `youtube.readonly` also covers the whole
+  channel in Analytics (every video, subscribers, and YouTube Analytics reports:
+  watch time, audience, traffic sources), which needs the "YouTube Analytics API"
+  switched on in the Google Cloud project.
+- **YouTube's channel tools** (comments in the Inbox, keyword auto-replies,
+  playlists, "Edit on YouTube") need `youtube.force-ssl`, which Google has not
+  reviewed yet (PEN-62). Until it has, the permission is asked for only in the
+  workspaces named in the API setting `YOUTUBE_FULL_WORKSPACES`; those people
+  click past Google's "unverified" screen. After approval: set it to `all`, add
+  "Inbox" to the YouTube reconnect card (`backend/lib/connections/upgrades.ts`),
+  and list the five YouTube tools in the README (`src/lib/readme.test.ts` says how).
+  Everything but uploads shares Google's 10,000 daily units, so each channel has
+  daily limits (`infra/README.md`); about 50 active channels will need Google to
+  raise the allowance.
 
 ### Analytics
 
@@ -591,7 +603,9 @@ The full project memory from the old account is in `docs/claude-memory/`
   (`infra/README.md`).
 - Platform approvals: Meta, TikTok `video.list` and Google `youtube.readonly`
   are approved and on in prod (2026-11-28). Still out: LinkedIn's Standard tier
-  (submitted 2026-11-16). Not asked for yet: YouTube comments.
+  (submitted 2026-11-16). Not asked for yet: YouTube's channel permission
+  (`youtube.force-ssl`, PEN-62; the reason to paste and the demo shot list are in
+  that Linear issue).
 - Next build: Instagram comment → auto-DM ("our ManyChat"), in dev.
 - Coming next per Aki: customer service setup. Later: staging branch, a
   "copy the setup prompt" agent onboarding, an 80% X-cap email warning, more

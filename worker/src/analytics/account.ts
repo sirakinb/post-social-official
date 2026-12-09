@@ -6,9 +6,13 @@
 // out, never reported as zero; posts still come in with what the account can read.
 import type { Sql } from "../../../backend/lib/access";
 import type { Platform, Settings } from "../../../backend/lib/connections/platforms";
+import { purgeYouTubeStats } from "../../../backend/lib/youtube/stored";
 import { accountToken } from "../credentials";
 import { parseJson } from "../json";
 import { BLUESKY_APPVIEW } from "./platforms";
+import { TRAFFIC_SOURCES, pacificDay, reportRows, reportUrl } from "./youtube-analytics";
+
+export { purgeYouTubeStats };
 
 export type Format = "video" | "carousel" | "photo" | "text";
 export type AccountPost = {
@@ -26,10 +30,22 @@ export type AccountPost = {
   quotes?: number;
   reach?: number;
 };
-export type InsightDay = { day: string; views?: number; reach?: number; profileViews?: number; interactions?: number; engaged?: number };
+// watchMinutes, subscribersGained and subscribersLost are YouTube's.
+export type InsightDay = { day: string; views?: number; reach?: number; profileViews?: number; interactions?: number; engaged?: number; watchMinutes?: number; subscribersGained?: number; subscribersLost?: number };
 export type Breakdown = Array<{ label: string; value: number }>;
-export type Audience = Partial<Record<"age" | "gender" | "country" | "city", Breakdown>>;
-export type AccountRead = { posts: AccountPost[]; insights?: InsightDay | null; audience?: Audience | null; followers?: number | null };
+// traffic: where views came from (YouTube).
+export type Audience = Partial<Record<"age" | "gender" | "country" | "city" | "traffic", Breakdown>>;
+// insightDays: several days at once, for a platform that reports late and revises (YouTube).
+// profile: the account's real name and handle, when a read reveals them (a YouTube channel
+// is connected without either).
+export type AccountRead = {
+  posts: AccountPost[];
+  insights?: InsightDay | null;
+  insightDays?: InsightDay[];
+  audience?: Audience | null;
+  followers?: number | null;
+  profile?: { handle?: string | null; displayName?: string | null };
+};
 
 export type ReadContext = {
   externalId: string; // the account's platform id
@@ -40,7 +56,7 @@ export type ReadContext = {
 };
 
 // The platforms read here, when their stats are switched on (ANALYTICS_PLATFORMS).
-export const WHOLE_ACCOUNT_PLATFORMS: Platform[] = ["instagram", "facebook", "threads", "tiktok", "bluesky"];
+export const WHOLE_ACCOUNT_PLATFORMS: Platform[] = ["instagram", "facebook", "threads", "tiktok", "bluesky", "youtube"];
 
 const DAY = 24 * 3600_000;
 const HOUR = 3600_000;
@@ -378,7 +394,123 @@ async function bluesky(ctx: ReadContext): Promise<AccountRead> {
   return { posts, insights: null, audience: null, followers: null };
 }
 
-export const ACCOUNT_READERS: Partial<Record<Platform, (ctx: ReadContext) => Promise<AccountRead>>> = { instagram, facebook, threads, tiktok, bluesky };
+// ---------- YouTube (youtube.readonly: the Data API and YouTube Analytics) ----------
+const YT = "https://www.googleapis.com/youtube/v3";
+const AGE_GROUPS: Record<string, string> = { "age13-17": "13-17", "age18-24": "18-24", "age25-34": "25-34", "age35-44": "35-44", "age45-54": "45-54", "age55-64": "55-64", "age65-": "65+" };
+const YT_GENDERS: Record<string, string> = { female: "F", male: "M", user_specified: "U" };
+
+// The channel's videos from the last 90 days with their numbers, its subscribers, each day's
+// views, watch time and subscribers gained and lost, and who watches and how they found it.
+// Costs about 5 of Google's daily units a read (the reports are counted apart from those).
+async function youtube(ctx: ReadContext): Promise<AccountRead> {
+  const token = await ctx.token();
+  const headers = { Authorization: `Bearer ${token}` };
+  const get = (url: string) => tryOr(() => getJson(ctx.http, url, { headers }));
+  // Needs youtube.readonly; a channel connected with the upload permission alone reads nothing.
+  const channel = (await get(`${YT}/channels?part=snippet,statistics,contentDetails&mine=true`))?.items?.[0] as Json | undefined;
+  const uploads = channel?.contentDetails?.relatedPlaylists?.uploads;
+  if (!channel || typeof uploads !== "string") return { posts: [] };
+
+  // Its uploads, newest first, as far back as the lookback window.
+  const oldest = ctx.now - LOOKBACK_DAYS * DAY;
+  const ids: string[] = [];
+  let pageToken: string | undefined;
+  for (let page = 0; page < 2 && ids.length < MAX_POSTS; page++) {
+    const body = await get(`${YT}/playlistItems?part=contentDetails&playlistId=${encodeURIComponent(uploads)}&maxResults=50${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`);
+    const items = (body?.items ?? []) as Json[];
+    let reachedOldest = false;
+    for (const item of items) {
+      const at = Date.parse(String(item.contentDetails?.videoPublishedAt ?? ""));
+      if (Number.isFinite(at) && at < oldest) {
+        reachedOldest = true;
+        break;
+      }
+      if (typeof item.contentDetails?.videoId === "string" && Number.isFinite(at)) ids.push(item.contentDetails.videoId);
+    }
+    pageToken = typeof body?.nextPageToken === "string" ? body.nextPageToken : undefined;
+    if (reachedOldest || !pageToken) break;
+  }
+
+  // Shares are counted by YouTube Analytics only (one report for every video at once).
+  const start = pacificDay(oldest);
+  const end = pacificDay(ctx.now);
+  const report = (params: Parameters<typeof reportUrl>[0]) => get(reportUrl(params)).then(reportRows);
+  const shares = new Map((ids.length ? await report({ startDate: start, endDate: end, metrics: "views,shares", dimensions: "video", sort: "-views", maxResults: 200 }) : []).map((r) => [String(r.video), num(r.shares)]));
+
+  const posts: AccountPost[] = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    const body = await get(`${YT}/videos?part=snippet,statistics&id=${ids.slice(i, i + 50).map(encodeURIComponent).join(",")}`);
+    for (const v of (body?.items ?? []) as Json[]) {
+      const at = Date.parse(String(v.snippet?.publishedAt ?? ""));
+      if (typeof v.id !== "string" || !Number.isFinite(at)) continue;
+      posts.push({
+        platformPostId: v.id,
+        publishedAt: new Date(at).toISOString(),
+        caption: clip(v.snippet?.title),
+        permalink: `https://www.youtube.com/watch?v=${v.id}`,
+        format: "video",
+        views: num(v.statistics?.viewCount),
+        likes: num(v.statistics?.likeCount),
+        comments: num(v.statistics?.commentCount),
+        shares: shares.get(v.id),
+      });
+    }
+  }
+
+  // Each day of the window: the report leaves out the newest days until they are counted, and
+  // corrects older ones, so every read saves the whole window again.
+  const insightDays = (await report({ startDate: start, endDate: end, metrics: "views,estimatedMinutesWatched,likes,comments,shares,subscribersGained,subscribersLost", dimensions: "day", sort: "day" }))
+    .filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(String(r.day)))
+    .map((r) => {
+      const interactions = [r.likes, r.comments, r.shares].map(num).filter((n): n is number => n !== undefined);
+      return {
+        day: String(r.day),
+        views: num(r.views),
+        interactions: interactions.length ? interactions.reduce((a, b) => a + b, 0) : undefined,
+        watchMinutes: num(r.estimatedMinutesWatched),
+        subscribersGained: num(r.subscribersGained),
+        subscribersLost: num(r.subscribersLost),
+      };
+    });
+
+  let audience: Audience | null = null;
+  if (ctx.withAudience) {
+    const top = (rows: Array<Record<string, string | number>>, key: string, value: string, label: (raw: string) => string | undefined) =>
+      rows
+        .map((r) => ({ label: label(String(r[key] ?? "")) ?? "", value: num(r[value]) ?? 0 }))
+        .filter((r) => r.label && r.value > 0)
+        .sort((a, b) => b.value - a.value)
+        .slice(0, 10);
+    const [age, gender, country, traffic] = await Promise.all([
+      report({ startDate: start, endDate: end, metrics: "viewerPercentage", dimensions: "ageGroup" }),
+      report({ startDate: start, endDate: end, metrics: "viewerPercentage", dimensions: "gender" }),
+      report({ startDate: start, endDate: end, metrics: "views", dimensions: "country", sort: "-views", maxResults: 10 }),
+      report({ startDate: start, endDate: end, metrics: "views", dimensions: "insightTrafficSourceType", sort: "-views" }),
+    ]);
+    const parts: Audience = {
+      age: top(age, "ageGroup", "viewerPercentage", (raw) => AGE_GROUPS[raw]),
+      gender: top(gender, "gender", "viewerPercentage", (raw) => YT_GENDERS[raw]),
+      // "ZZ" is YouTube's code for a country it couldn't tell.
+      country: top(country, "country", "views", (raw) => (/^[A-Z]{2}$/.test(raw) && raw !== "ZZ" ? raw : undefined)),
+      traffic: top(traffic, "insightTrafficSourceType", "views", (raw) => TRAFFIC_SOURCES[raw] ?? (raw ? raw.toLowerCase().replace(/_/g, " ") : undefined)),
+    };
+    audience = Object.fromEntries(Object.entries(parts).filter(([, list]) => list?.length)) as Audience;
+    if (!Object.keys(audience).length) audience = null;
+  }
+
+  const handle = typeof channel.snippet?.customUrl === "string" ? channel.snippet.customUrl.trim().replace(/^@/, "") : "";
+  const title = typeof channel.snippet?.title === "string" ? channel.snippet.title.trim().slice(0, 200) : "";
+  return {
+    posts,
+    insightDays,
+    audience,
+    // A channel may hide its subscriber count; then there is none to save.
+    followers: channel.statistics?.hiddenSubscriberCount === true ? null : (num(channel.statistics?.subscriberCount) ?? null),
+    profile: { handle: handle || null, displayName: title || null },
+  };
+}
+
+export const ACCOUNT_READERS: Partial<Record<Platform, (ctx: ReadContext) => Promise<AccountRead>>> = { instagram, facebook, threads, tiktok, bluesky, youtube };
 
 // ---------- The sweep ----------
 export type AccountDeps = {
@@ -487,6 +619,30 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
        ON CONFLICT (connected_account_id, day) DO UPDATE SET views = EXCLUDED.views, reach = EXCLUDED.reach, profile_views = EXCLUDED.profile_views,
          interactions = EXCLUDED.interactions, engaged = EXCLUDED.engaged, fetched_at = now()`,
       [account.connected_account_id, account.workspace_id, i.day, i.views ?? null, i.reach ?? null, i.profileViews ?? null, i.interactions ?? null, i.engaged ?? null],
+    );
+  }
+  // Several days at once (YouTube): each is saved over what was there, as the platform corrects them.
+  if (read.insightDays?.length) {
+    await deps.sql(
+      `INSERT INTO public.account_insight_days (connected_account_id, workspace_id, day, views, interactions, watch_minutes, subscribers_gained, subscribers_lost)
+       SELECT $1, $2, (d->>'day')::date, (d->>'views')::bigint, (d->>'interactions')::bigint, (d->>'watchMinutes')::bigint,
+         (d->>'subscribersGained')::integer, (d->>'subscribersLost')::integer
+       FROM jsonb_array_elements($3::jsonb) d
+       ON CONFLICT (connected_account_id, day) DO UPDATE SET views = EXCLUDED.views, interactions = EXCLUDED.interactions, watch_minutes = EXCLUDED.watch_minutes,
+         subscribers_gained = EXCLUDED.subscribers_gained, subscribers_lost = EXCLUDED.subscribers_lost, fetched_at = now()`,
+      [account.connected_account_id, account.workspace_id, JSON.stringify(read.insightDays)],
+    );
+  }
+  // A YouTube channel is connected as "YouTube channel" with the placeholder handle "youtube"
+  // (the upload permission can't read it): its real name and handle are saved once known.
+  if (account.platform === "youtube" && (read.profile?.handle || read.profile?.displayName)) {
+    await deps.sql(
+      `UPDATE public.connected_accounts SET
+         handle = CASE WHEN $2::text IS NOT NULL AND coalesce(handle, '') IN ('', 'youtube') THEN $2 ELSE handle END,
+         display_name = CASE WHEN $3::text IS NOT NULL AND display_name IN ('', 'YouTube channel') THEN $3 ELSE display_name END
+       WHERE id = $1 AND platform = 'youtube'
+         AND (($2::text IS NOT NULL AND coalesce(handle, '') IN ('', 'youtube')) OR ($3::text IS NOT NULL AND display_name IN ('', 'YouTube channel')))`,
+      [account.connected_account_id, read.profile.handle ?? null, read.profile.displayName ?? null],
     );
   }
   if (read.audience) {

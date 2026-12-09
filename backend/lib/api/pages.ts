@@ -6,6 +6,7 @@
 // One action per page (or per piece several pages share), each answered with as few
 // statements as it can: on InsForge every statement is a round trip.
 import { ApiError, isAgentCaller, membership, requireUuid, type Caller, type Sql } from "../access";
+import { YOUTUBE_MANAGE_SCOPE } from "../connections/youtube-access";
 
 // Sent, scheduled or on its way: everything except drafts, cancelled and failed posts.
 const SENT = ["awaiting_approval", "approved", "scheduled", "processing", "published", "partially_published"];
@@ -105,7 +106,8 @@ export async function composerPage(sql: Sql, caller: Caller, input: { workspace_
   const [row] = await sql<{ accounts: unknown[]; media: unknown[]; profiles: unknown[]; post: unknown; pending_media: unknown }>(
     `SELECT
        (SELECT coalesce(json_agg(a ORDER BY a.platform), '[]') FROM (
-          SELECT id, platform, handle, display_name, avatar_url, health, capabilities, profile_id
+          SELECT id, platform, handle, display_name, avatar_url, health, capabilities, profile_id,
+                 (platform = 'youtube' AND $4 = ANY(scopes)) AS youtube_manage
           FROM public.connected_accounts WHERE workspace_id = $1 AND health <> 'disconnected') a) AS accounts,
        (SELECT coalesce(json_agg(m ORDER BY m.created_at DESC), '[]') FROM (
           SELECT ${MEDIA_COLUMNS}, created_at FROM public.media_assets
@@ -121,7 +123,7 @@ export async function composerPage(sql: Sql, caller: Caller, input: { workspace_
         FROM public.posts o WHERE o.id = $2::uuid AND o.workspace_id = $1) AS post,
        (SELECT json_build_object('id', w.id, 'display_name', w.display_name, 'file_name', w.file_name)
         FROM public.media_assets w WHERE w.id = $3::uuid AND w.workspace_id = $1 AND w.status IN ('uploading', 'processing')) AS pending_media`,
-    [workspaceId, postId, mediaId],
+    [workspaceId, postId, mediaId, YOUTUBE_MANAGE_SCOPE],
   );
   return { accounts: row?.accounts ?? [], media: row?.media ?? [], profiles: row?.profiles ?? [], post: row?.post ?? null, pending_media: row?.pending_media ?? null };
 }
@@ -138,14 +140,17 @@ export async function mediaByIds(sql: Sql, caller: Caller, input: { workspace_id
 }
 
 // The accounts the Inbox works with: Instagram, Facebook Pages, Threads and LinkedIn that
-// are still connected. (The page keeps LinkedIn Company Pages only.)
+// are still connected (the page keeps LinkedIn Company Pages only), and YouTube channels
+// that allowed managing comments.
 export async function inboxAccountsList(sql: Sql, caller: Caller, input: { workspace_id?: unknown }) {
   const workspaceId = await memberOf(sql, caller, input);
   const accounts = await sql(
     `SELECT id, platform, handle, display_name, external_account_id FROM public.connected_accounts
-     WHERE workspace_id = $1 AND platform IN ('instagram', 'facebook', 'threads', 'linkedin') AND health <> 'disconnected'
+     WHERE workspace_id = $1 AND health <> 'disconnected'
+       AND (platform IN ('instagram', 'facebook', 'threads', 'linkedin')
+            OR (platform = 'youtube' AND $2 = ANY(scopes)))
      ORDER BY display_name`,
-    [workspaceId],
+    [workspaceId, YOUTUBE_MANAGE_SCOPE],
   );
   return { accounts };
 }

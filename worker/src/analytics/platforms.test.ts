@@ -102,6 +102,37 @@ describe("Threads, YouTube and TikTok stats", () => {
     expect(await FETCHERS.youtube(no)).toEqual({ extra: {}, unavailable: ["views", "likes", "comments"] });
   });
 
+  it("YouTube says a video is gone when the channel can no longer see it", async () => {
+    const gone = ctx("yt1", [(u) => (u.pathname === "/youtube/v3/videos" ? json({ items: [] }) : undefined)]);
+    await expect(FETCHERS.youtube(gone)).rejects.toThrow(/not found/);
+  });
+
+  it("YouTube adds shares, watch time and subscribers from YouTube Analytics when it answers", async () => {
+    let asked: URL | null = null;
+    const c = ctx("yt-1_a", [
+      (u) => (u.pathname === "/youtube/v3/videos" ? json({ items: [{ statistics: { viewCount: "321", likeCount: "9", commentCount: "2" } }] }) : undefined),
+      (u) =>
+        u.host === "youtubeanalytics.googleapis.com"
+          ? ((asked = u),
+            json({
+              columnHeaders: ["estimatedMinutesWatched", "averageViewDuration", "averageViewPercentage", "shares", "subscribersGained"].map((name) => ({ name })),
+              rows: [[410, 42, 63.5, 7, 3]],
+            }))
+          : undefined,
+    ]);
+    expect(await FETCHERS.youtube(c)).toEqual({ views: 321, likes: 9, comments: 2, shares: 7, extra: { watch_minutes: 410, avg_view_seconds: 42, avg_view_percent: 63.5, subscribers_gained: 3 }, unavailable: [] });
+    // The video's whole life, for the signed-in channel.
+    expect(asked!.searchParams.get("ids")).toBe("channel==MINE");
+    expect(asked!.searchParams.get("filters")).toBe("video==yt-1_a");
+    expect(asked!.searchParams.get("startDate")).toBe("2005-02-14");
+    // A report with no rows yet (a new video) changes nothing.
+    const fresh = ctx("yt1", [
+      (u) => (u.pathname === "/youtube/v3/videos" ? json({ items: [{ statistics: { viewCount: "1" } }] }) : undefined),
+      (u) => (u.host === "youtubeanalytics.googleapis.com" ? json({ columnHeaders: [{ name: "shares" }] }) : undefined),
+    ]);
+    expect(await FETCHERS.youtube(fresh)).toEqual({ views: 1, likes: undefined, comments: undefined, extra: {}, unavailable: [] });
+  });
+
   it("TikTok waits for an inbox post to be posted, then reads its stats by the real video id", async () => {
     const waiting = ctx("v_inbox_file~1", [(u) => (u.pathname === "/v2/post/publish/status/fetch/" ? json({ data: { status: "SEND_TO_USER_INBOX" }, error: { code: "ok" } }) : undefined)]);
     expect(await FETCHERS.tiktok(waiting)).toEqual({ extra: {}, unavailable: [], notYetPosted: true });

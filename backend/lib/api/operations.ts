@@ -18,6 +18,8 @@ import { PERIODS, usageReport } from "../usage";
 import { automationNote, xPriceText } from "../pricing";
 import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../inbox/inbox";
 import { LIMITS, MATCH_MODES, automationPosts, createAutomation, deleteAutomation, getAutomation, listAutomations, updateAutomation, type InboxSwitch } from "../inbox/automations";
+import { YOUTUBE_CATEGORIES } from "../publishing/validate";
+import { createYouTubePlaylist, deleteYouTubeVideo, getYouTubeVideo, listYouTubePlaylists, updateYouTubeVideo } from "../youtube/videos";
 
 export type ApiDeps = {
   sql: Sql;
@@ -26,6 +28,7 @@ export type ApiDeps = {
   webAppUrl: string;
   analyticsPlatforms: Platform[]; // platforms whose stats are switched on here (none: no stats tools)
   inbox?: InboxSwitch; // where comment-to-DM automations are switched on (none: no automation tools)
+  youtubeFull?: boolean; // YouTube's channel tools are switched on for some workspace here (YOUTUBE_FULL_WORKSPACES)
   pause?: (ms: number) => Promise<void>; // how status checks wait between reads (tests skip the wait)
   setting?: Settings; // secrets: a connected account's saved access (disconnecting revokes it at the platform)
   stripe?: Stripe | null; // billing: off (null) where Stripe isn't set up
@@ -56,6 +59,7 @@ export type Operation = {
   strict?: boolean; // unknown input fields are refused (400) instead of ignored
   analytics?: boolean; // only offered where stats are switched on
   inbox?: boolean; // only offered where automations are switched on
+  youtube?: boolean; // only offered where YouTube's channel permission is asked for (YOUTUBE_FULL_WORKSPACES)
   run: (deps: ApiDeps, caller: AgentCaller, input: Record<string, unknown>) => Promise<unknown>;
 };
 
@@ -79,7 +83,7 @@ const OPTIONS_HELP = [
   "instagram: media_type image | reel | carousel; caption (overrides the shared caption); trial_reel manual | auto (Reels only: shown to non-followers first; manual means the person shares it with followers in the Instagram app, auto means Instagram shares it if it does well; left out, a normal Reel).",
   "facebook: media_type text | link | image | reel | video; message (overrides caption); link (for link posts); title (videos).",
   "threads: media_type text | image | video | carousel; text (overrides caption).",
-  "youtube (Shorts, one vertical video up to 3 min): title (required, up to 100 characters); description; privacy_status public | unlisted | private (required).",
+  `youtube (one video): media_type short (vertical or square, up to 3 min) | video (a regular video, any shape, up to 12 hours; YouTube limits channels that haven't verified a phone number to 15 min), left out it follows the video; title (required, up to 100 characters); description (up to 5,000; neither may contain < or >); privacy_status public | unlisted | private (required); tags (a list, 500 characters in all); category ${Object.keys(YOUTUBE_CATEGORIES).join(" | ")} (default people); made_for_kids (default false); notify_subscribers (default true); playlist_id (adds the video to one of the channel's playlists once it is up; only for channels that allowed managing the channel).`,
   VIDEO_COVERS_HELP,
   "tiktok: delivery_mode direct (posts straight away; needs privacy_level PUBLIC_TO_EVERYONE | MUTUAL_FOLLOW_FRIENDS | FOLLOWER_OF_CREATOR | SELF_ONLY, the audience the person asked for, never assumed) or inbox (a draft in the creator's TikTok inbox, where they finish it and tap Post); left out, it follows the account's tiktok_delivery from list_accounts (direct unless the person chose inbox; set_tiktok_delivery changes it); media_type video (one video) | photo (1 to 35 images as a swipeable carousel; JPEG, PNG or WebP, resized for TikTok automatically), left out it follows the media; title (photo posts only, up to 90 characters); comments_enabled, duet_enabled, stitch_enabled (default off; Duet and Stitch are video only); disclose_your_brand, disclose_branded_content; ai_generated.",
   "linkedin (the member's own profile): media_type text | image | video, left out it follows the media; text (overrides caption, up to 3,000 characters); title (videos); visibility PUBLIC (default) | CONNECTIONS. Images: 1 to 20 JPEG, PNG or GIF (2 or more show as a gallery). Videos: one MP4, 3 seconds to 30 minutes, up to 500 MB.",
@@ -155,7 +159,7 @@ const automationFields = {
     },
     description: "Up to 3 link buttons on the DM. Clicks are counted.",
   },
-  comment_reply: { type: "string", maxLength: LIMITS.reply, description: "An optional public reply to the comment, posted after the DM." },
+  comment_reply: { type: "string", maxLength: LIMITS.reply, description: "A public reply to the comment. Optional on Instagram and Facebook, where it is posted after the DM; required on Threads and YouTube, where it is the automation's whole answer. {username} becomes the person's @handle." },
   comment_reply_variations: { type: "array", maxItems: LIMITS.variations, items: { type: "string", maxLength: LIMITS.reply }, description: "Other versions of the public reply, picked at random." },
   repeat_mode: {
     type: "string",
@@ -173,10 +177,10 @@ const automationOperations: Operation[] = [
     name: "list_automations",
     inbox: true,
     title: "Comment-to-DM automations",
-    description: `Lists the workspace's comment-to-DM automations: when someone comments a keyword on an Instagram or Facebook Page post, they get a DM. ${AUTOMATION_STATS} paused is set when automations have stopped messaging new people this month (the free people are used up without a card, or the monthly limit for automated DMs is reached), with what to do about it.`,
+    description: `Lists the workspace's comment-to-DM automations: when someone comments a keyword on an Instagram or Facebook Page post, they get a DM; on Threads and YouTube, which have no DMs for apps, a public reply. ${AUTOMATION_STATS} paused is set when automations have stopped messaging new people this month (the free people are used up without a card, or the monthly limit for automated DMs is reached), with what to do about it.`,
     method: "GET",
     path: "/v1/automations",
-    input: { properties: { account_id: id("connected Instagram account or Facebook Page") } },
+    input: { properties: { account_id: id("connected Instagram account, Facebook Page, Threads account or YouTube channel") } },
     readOnly: true,
     run: (deps, caller, input) => listAutomations({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF, setting: deps.setting }, caller, { ...input, workspace_id: caller.workspaceId }),
   },
@@ -196,10 +200,10 @@ const automationOperations: Operation[] = [
     inbox: true,
     title: "Set up comment-to-DM",
     description:
-      "Creates an automation on an Instagram account or Facebook Page: when someone comments one of the keywords (on one post, or every post), Post Social DMs them, with optional link buttons and an optional public reply. Only use it when the person asked for it; it messages real people.",
+      "Creates an automation on an Instagram account or Facebook Page: when someone comments one of the keywords (on one post, or every post), Post Social DMs them, with optional link buttons and an optional public reply. dm_message is required there. Threads and YouTube have no DMs for apps: on a Threads account or a YouTube channel the automation answers with comment_reply only (required; the DM fields are ignored). YouTube comments are read every 15 minutes, so a reply follows within that time, each channel gets up to 30 automatic replies a day, and the channel must have allowed managing comments (reconnect YouTube if create_automation says so). Only use it when the person asked for it; it messages real people.",
     method: "POST",
     path: "/v1/automations",
-    input: { properties: { account_id: id("connected Instagram account or Facebook Page"), ...automationFields }, required: ["account_id", "name", "dm_message"] },
+    input: { properties: { account_id: id("connected Instagram account, Facebook Page, Threads account or YouTube channel"), ...automationFields }, required: ["account_id", "name"] },
     creates: true,
     strict: true,
     openWorld: true,
@@ -236,12 +240,12 @@ const automationOperations: Operation[] = [
     inbox: true,
     title: "Posts an automation can answer",
     description:
-      "Lists an Instagram account's, Facebook Page's or Threads account's posts, newest first, to pick one for an automation: its platform_post_id goes in create_automation or update_automation. Read from the platform itself, so it covers every post on the account, including ones made outside Post Social (outside: true, no post_id) and ones posted a moment ago. 24 at a time: pass next_cursor back as cursor for older posts. source is \"saved\" when the platform couldn't be read just now and the list is the posts on file.",
+      "Lists an Instagram account's, Facebook Page's, Threads account's or YouTube channel's posts, newest first, to pick one for an automation: its platform_post_id goes in create_automation or update_automation. Read from the platform itself, so it covers every post on the account, including ones made outside Post Social (outside: true, no post_id) and ones posted a moment ago. 24 at a time: pass next_cursor back as cursor for older posts. source is \"saved\" when the platform couldn't be read just now and the list is the posts on file.",
     method: "GET",
     path: "/v1/accounts/{account_id}/automation-posts",
     input: {
       properties: {
-        account_id: id("connected Instagram, Facebook Page or Threads account"),
+        account_id: id("connected Instagram, Facebook Page, Threads or YouTube account"),
         cursor: { type: "string", maxLength: 4000, description: "next_cursor from the previous page, for older posts." },
       },
       required: ["account_id"],
@@ -305,14 +309,14 @@ const automationOperations: Operation[] = [
     inbox: true,
     title: "Comments on your posts",
     description:
-      "Lists comments on the workspace's Instagram and Facebook Page posts, newest first, with the post, whether it was replied to, DMed (can_dm: Meta allows one DM per comment, within 7 days) or hidden. filter unreplied shows the ones still waiting.",
+      "Lists comments on the workspace's Instagram, Facebook Page, Threads and LinkedIn Page posts and YouTube videos, newest first, with the post, whether it was replied to, DMed (can_dm: Meta allows one DM per comment, within 7 days) or hidden. filter unreplied shows the ones still waiting. YouTube: every video on the channel counts, the last 30 days of comments are kept, new ones arrive within 15 minutes (within an hour on a channel with no comments in the last week and no automation), and comments YouTube is holding for review are listed as hidden (hide_comment with hidden: false approves one).",
     method: "GET",
     path: "/v1/comments",
     input: {
       properties: {
         filter: { type: "string", enum: ["all", "unreplied", "hidden"], default: "all", description: "unreplied: not replied to, DMed or hidden yet. hidden: only hidden ones." },
-        account_id: id("connected Instagram account or Facebook Page"),
-        platform_post_id: { type: "string", description: "Only this post's comments." },
+        account_id: id("connected account (Instagram, Facebook Page, Threads, LinkedIn Page or YouTube channel)"),
+        platform_post_id: { type: "string", description: "Only this post's comments (for YouTube, the video id)." },
         ...paging,
       },
     },
@@ -338,7 +342,7 @@ const automationOperations: Operation[] = [
     name: "dm_commenter",
     inbox: true,
     title: "DM a commenter",
-    description: "Sends the commenter a DM about their comment. Meta allows one per comment, within 7 days of it (check can_dm). Only send what the person asked for.",
+    description: "Sends the commenter a DM about their comment (Instagram and Facebook Pages only: Threads, LinkedIn and YouTube have no DMs for apps). Meta allows one per comment, within 7 days of it (check can_dm). Only send what the person asked for.",
     method: "POST",
     path: "/v1/comments/{comment_id}/dm",
     input: { properties: { comment_id: id("comment"), text: { type: "string", maxLength: 1000, description: "The message to send." } }, required: ["comment_id", "text"] },
@@ -353,7 +357,7 @@ const automationOperations: Operation[] = [
     name: "hide_comment",
     inbox: true,
     title: "Hide or unhide a comment",
-    description: "Hides a comment from everyone except its writer (hidden: true), or shows it again (hidden: false). Nothing is deleted.",
+    description: "Hides a comment from everyone except its writer (hidden: true), or shows it again (hidden: false). Nothing is deleted. On YouTube, hiding holds the comment for review and showing it approves it. LinkedIn doesn't allow hiding (check can_hide).",
     method: "POST",
     path: "/v1/comments/{comment_id}/hide",
     input: { properties: { comment_id: id("comment"), hidden: { type: "boolean", default: true, description: "true hides the comment; false shows it again." } }, required: ["comment_id"] },
@@ -368,7 +372,7 @@ const automationOperations: Operation[] = [
     inbox: true,
     title: "Delete a comment",
     description:
-      "Deletes a comment on an Instagram or Facebook Page post for good: someone's comment, or one of the account's own replies (listed under each comment as replies). It can't be undone. Threads doesn't allow this; hide the reply instead.",
+      "Deletes a comment on an Instagram, Facebook Page or LinkedIn Page post or a YouTube video for good: someone's comment, or one of the account's own replies (listed under each comment as replies). It can't be undone. On YouTube, removing someone's comment also hides the replies under it. Threads doesn't allow this; hide the reply instead.",
     method: "DELETE",
     path: "/v1/comments/{comment_id}",
     input: { properties: { comment_id: id("comment") }, required: ["comment_id"] },
@@ -408,6 +412,94 @@ const automationOperations: Operation[] = [
     strict: true,
     destructive: true,
     run: (deps, caller, input) => updateContact({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, input),
+  },
+];
+
+// A YouTube channel after posting: its playlists, and changing or deleting a video that is up.
+const youtubeChannel = id("connected YouTube channel");
+const youtubeVideoId: JsonSchema = { type: "string", maxLength: 20, description: "The YouTube video's id: the part after watch?v= or /shorts/ in its link, or a post's platform id from get_post." };
+const youtubeVideoFields: Record<string, JsonSchema> = {
+  title: { type: "string", maxLength: 100, description: "The new title (up to 100 characters, no < or >)." },
+  description: { type: "string", maxLength: 5000, description: "The new description (up to 5,000 characters, no < or >)." },
+  tags: { type: "array", maxItems: 100, items: { type: "string", maxLength: 100 }, description: "The full list of tags; it replaces the current one (500 characters in all). An empty list clears them." },
+  category: { type: "string", enum: Object.keys(YOUTUBE_CATEGORIES), description: "The video's category." },
+  privacy_status: { type: "string", enum: ["public", "unlisted", "private"], description: "Who can see the video." },
+  made_for_kids: { type: "boolean", description: "Whether the video is made for kids (YouTube turns off comments and some features on those)." },
+  playlist_id: { type: "string", maxLength: 64, description: "Adds the video to this playlist (an id from list_youtube_playlists)." },
+};
+const YOUTUBE_NEEDS = "The channel must have allowed managing it: if the answer says to reconnect YouTube, the person does that on the Accounts page.";
+const youtubeDeps = (deps: ApiDeps) => ({ sql: deps.sql, setting: deps.setting });
+const youtubeOperations: Operation[] = [
+  {
+    name: "list_youtube_playlists",
+    youtube: true,
+    title: "A YouTube channel's playlists",
+    description: `Lists a YouTube channel's playlists (id, title, how many videos, who can see it), 50 at a time: pass next_cursor back as cursor for more. A playlist's id goes in create_post's youtube options (playlist_id) or update_youtube_video. ${YOUTUBE_NEEDS}`,
+    method: "GET",
+    path: "/v1/accounts/{account_id}/youtube/playlists",
+    input: { properties: { account_id: youtubeChannel, cursor: { type: "string", maxLength: 200, description: "next_cursor from the previous page." } }, required: ["account_id"] },
+    readOnly: true,
+    run: (deps, caller, input) => listYouTubePlaylists(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
+  },
+  {
+    name: "create_youtube_playlist",
+    youtube: true,
+    title: "Create a YouTube playlist",
+    description: `Creates a playlist on a YouTube channel. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
+    method: "POST",
+    path: "/v1/accounts/{account_id}/youtube/playlists",
+    input: {
+      properties: {
+        account_id: youtubeChannel,
+        title: { type: "string", maxLength: 150, description: "The playlist's name." },
+        description: { type: "string", maxLength: 5000, description: "What the playlist is about." },
+        privacy_status: { type: "string", enum: ["public", "unlisted", "private"], default: "public", description: "Who can see the playlist." },
+      },
+      required: ["account_id", "title"],
+    },
+    creates: true,
+    strict: true,
+    openWorld: true,
+    sensitive: true,
+    run: (deps, caller, input) => createYouTubePlaylist(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
+  },
+  {
+    name: "get_youtube_video",
+    youtube: true,
+    title: "A YouTube video's details",
+    description: `Shows a video on the channel as YouTube has it now: title, description, tags, category, who can see it, and its views, likes and comment count. Works for any video on the channel, posted through Post Social or not. ${YOUTUBE_NEEDS}`,
+    method: "GET",
+    path: "/v1/accounts/{account_id}/youtube/videos/{video_id}",
+    input: { properties: { account_id: youtubeChannel, video_id: youtubeVideoId }, required: ["account_id", "video_id"] },
+    readOnly: true,
+    run: (deps, caller, input) => getYouTubeVideo(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
+  },
+  {
+    name: "update_youtube_video",
+    youtube: true,
+    title: "Change a YouTube video",
+    description: `Changes a video that is already on YouTube: its title, description, tags, category, who can see it, or whether it is made for kids, and can add it to a playlist. Send only what should change; everything else stays as it is. If the answer carries playlist_error, the other changes were saved but the video wasn't added to the playlist. Only make the changes the person asked for: they show publicly. ${YOUTUBE_NEEDS}`,
+    method: "PATCH",
+    path: "/v1/accounts/{account_id}/youtube/videos/{video_id}",
+    input: { properties: { account_id: youtubeChannel, video_id: youtubeVideoId, ...youtubeVideoFields }, required: ["account_id", "video_id"] },
+    strict: true,
+    destructive: true,
+    openWorld: true,
+    sensitive: true,
+    run: (deps, caller, input) => updateYouTubeVideo(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
+  },
+  {
+    name: "delete_youtube_video",
+    youtube: true,
+    title: "Delete a YouTube video",
+    description: `Deletes a video from YouTube for good, with its views, likes and comments. It can't be undone, so only when the person clearly asked for this video to be deleted. To take it out of view instead, set privacy_status private with update_youtube_video. Post Social keeps its own record of the post. ${YOUTUBE_NEEDS}`,
+    method: "DELETE",
+    path: "/v1/accounts/{account_id}/youtube/videos/{video_id}",
+    input: { properties: { account_id: youtubeChannel, video_id: youtubeVideoId }, required: ["account_id", "video_id"] },
+    destructive: true,
+    openWorld: true,
+    sensitive: true,
+    run: (deps, caller, input) => deleteYouTubeVideo(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
   },
 ];
 
@@ -974,7 +1066,7 @@ export const operations: Operation[] = [
     analytics: true,
     title: "Post stats",
     description:
-      "Lists published posts with their stats (views, likes, comments, shares, and saves, reposts or quotes where the platform reports them), plus totals per platform. Includes the same accounts' posts made outside Post Social (outside: true, no post_id), where the platform shares them. Sort by any stat to find what performed best. For each account's followers, reach, audience and best times, use get_analytics_overview.",
+      "Lists published posts with their stats (views, likes, comments, shares, and saves, reposts or quotes where the platform reports them), plus totals per platform. Includes the same accounts' posts made outside Post Social (outside: true, no post_id), where the platform shares them. Sort by any stat to find what performed best. A YouTube video posted through Post Social also carries more: watch_minutes, avg_view_seconds, avg_view_percent and subscribers_gained over its life (YouTube counts these two to three days late). For each account's followers, reach, audience and best times, use get_analytics_overview.",
     method: "GET",
     path: "/v1/analytics",
     input: {
@@ -994,7 +1086,7 @@ export const operations: Operation[] = [
     analytics: true,
     title: "Account stats overview",
     description:
-      "The Analytics page's overview for a period: totals (posts, views, likes, comments, shares, saves, engagement rate, followers and follower change), a week-by-week series, and each account's followers, growth, engagement, and the platform's own account numbers (insights: views, reach per day, profile views, interactions) and audience (age, gender, country, city) where the platform shares them. Also the best hours to post (hour_of_week_utc: 0 is Monday 00:00 UTC), which formats and posting cadence do best, and how engagement builds up after posting. Counts posts made outside Post Social too. For the posts themselves, use list_analytics.",
+      "The Analytics page's overview for a period: totals (posts, views, likes, comments, shares, saves, engagement rate, followers and follower change), a week-by-week series, and each account's followers, growth, engagement, and the platform's own account numbers (insights: views, reach per day, profile views, interactions; for a YouTube channel also watch_minutes, subscribers_gained and subscribers_lost) and audience (age, gender, country, city; for a YouTube channel its viewers, and traffic: where views came from) where the platform shares them. Also the best hours to post (hour_of_week_utc: 0 is Monday 00:00 UTC), which formats and posting cadence do best, and how engagement builds up after posting. Counts posts made outside Post Social too. For the posts themselves, use list_analytics.",
     method: "GET",
     path: "/v1/analytics/overview",
     input: {
@@ -1046,11 +1138,13 @@ export const operations: Operation[] = [
     },
   },
   ...automationOperations,
+  ...youtubeOperations,
 ];
 
 // The operations offered in an environment: stats tools only where stats are switched on,
-// automation tools only where automations are.
-export function availableOperations(deps: Pick<ApiDeps, "analyticsPlatforms"> & { inbox?: InboxSwitch }) {
+// automation tools only where automations are, and YouTube's channel tools only where its
+// channel permission is asked for.
+export function availableOperations(deps: Pick<ApiDeps, "analyticsPlatforms"> & { inbox?: InboxSwitch; youtubeFull?: boolean }) {
   const inboxHere = Boolean(deps.inbox && (deps.inbox.all || deps.inbox.workspaces.length));
-  return operations.filter((op) => (!op.analytics || deps.analyticsPlatforms.length > 0) && (!op.inbox || inboxHere));
+  return operations.filter((op) => (!op.analytics || deps.analyticsPlatforms.length > 0) && (!op.inbox || inboxHere) && (!op.youtube || deps.youtubeFull === true));
 }

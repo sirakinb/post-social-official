@@ -44,6 +44,7 @@ import { listAnalytics, postAnalytics, refreshAnalytics } from "../../lib/analyt
 import { analyticsDashboard } from "../../lib/analytics-dashboard";
 import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../../lib/inbox/inbox";
 import { automationPosts, createAutomation, deleteAutomation, getAutomation, inboxOn, listAutomations, updateAutomation, type InboxDeps } from "../../lib/inbox/automations";
+import { createYouTubePlaylist, deleteYouTubeVideo, getYouTubeVideo, listYouTubePlaylists, updateYouTubeVideo } from "../../lib/youtube/videos";
 import { originAllowed } from "../media/handler";
 import { joinWaitlist } from "../../lib/waitlist";
 import { reportError } from "../../lib/telemetry";
@@ -479,7 +480,16 @@ async function personRoute(deps: ApiHandlerDeps, request: Request) {
       contacts: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listContacts(inbox, caller, input),
       update_contact: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => updateContact(inbox, caller, input),
     };
-    const actions = { ...allActions, ...pageActions, ...statsActions, ...mediaActions, ...billing, ...inboxActions } as Record<string, (sql: Sql, caller: Caller, input: Record<string, unknown>) => Promise<unknown>>;
+    // A YouTube channel's playlists and its videos after posting (channels that allowed managing them).
+    const youtube = { sql: deps.sql, setting: deps.setting };
+    const youtubeActions = {
+      youtube_playlists: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listYouTubePlaylists(youtube, caller, input),
+      create_youtube_playlist: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => createYouTubePlaylist(youtube, caller, input),
+      youtube_video: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => getYouTubeVideo(youtube, caller, input),
+      update_youtube_video: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => updateYouTubeVideo(youtube, caller, input),
+      delete_youtube_video: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => deleteYouTubeVideo(youtube, caller, input),
+    };
+    const actions = { ...allActions, ...pageActions, ...statsActions, ...mediaActions, ...billing, ...inboxActions, ...youtubeActions } as Record<string, (sql: Sql, caller: Caller, input: Record<string, unknown>) => Promise<unknown>>;
     if (!Object.hasOwn(actions, name)) throw new ApiError(400, `Unknown action. Use one of: ${Object.keys(actions).join(", ")}.`);
     const caller: Caller = { userId: user.id, displayName: user.name, entryPoint: "ui" };
     return json(200, await actions[name](deps.sql, caller, body), cors);

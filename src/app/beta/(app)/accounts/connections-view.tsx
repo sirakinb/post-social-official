@@ -22,7 +22,7 @@ const PLATFORMS = [
   { id: "instagram", name: "Instagram", note: "Business or Creator" },
   { id: "facebook", name: "Facebook Page", note: "Pages you manage" },
   { id: "threads", name: "Threads", note: "Your profile" },
-  { id: "youtube", name: "YouTube", note: "Shorts" },
+  { id: "youtube", name: "YouTube", note: "Shorts and videos" },
   { id: "tiktok", name: "TikTok", note: "Your account" },
   { id: "linkedin", name: "LinkedIn", note: "Your profile" },
   { id: "bluesky", name: "Bluesky", note: "Your account" },

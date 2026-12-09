@@ -17,7 +17,7 @@ import { makePosters } from "./posters";
 import { syncAvatars } from "./avatars";
 import { runNextPublishJob } from "./publish/runner";
 import { runFollowerSweep } from "./analytics/followers";
-import { runAccountSweep } from "./analytics/account";
+import { purgeYouTubeStats, runAccountSweep } from "./analytics/account";
 import { runMetricsSweep } from "./analytics/runner";
 import { runStatsHealthCheck } from "./analytics/health";
 import { createAdminAlert } from "./alerts";
@@ -28,6 +28,7 @@ import { createTelemetry } from "../../backend/lib/telemetry";
 import { runInboxSweep, subscribeAccounts } from "./inbox/runner";
 import { catchUpThreadsReplies, fillContactProfiles, runOutbox } from "./inbox/inbox";
 import { catchUpLinkedInComments, purgeLinkedInComments } from "./inbox/linkedin";
+import { catchUpYouTubeComments, purgeYouTubeComments } from "./inbox/youtube";
 
 function setting(name: string, fallback?: string) {
   const value = process.env[name] ?? fallback;
@@ -164,6 +165,10 @@ if (analyticsPlatforms.length || preview.platforms.length || (publicApiKey && pu
   // Whole-account numbers (each account's own posts, account insights, audience), about twice
   // a day per account, for the platforms read through their own API.
   void every(5 * 60 * 1000, "account stats sweep", () => runAccountSweep({ sql, setting: (name) => setting(name), platforms: analyticsPlatforms, log }));
+  // What is stored from YouTube is kept only while it is being refreshed, and goes when the
+  // channel is disconnected (purgeYouTubeStats, purgeYouTubeComments). This runs whatever is
+  // switched on, so turning a feature off never leaves its data behind.
+  void every(6 * 60 * 60 * 1000, "youtube clean-up", async () => (await purgeYouTubeStats(sql)) + (await purgeYouTubeComments(sql)));
 }
 // Daily stats health check for every switched-on platform, alerting only the admin
 // (ALERT_EMAIL, plus PostHog). First run 10 minutes after start, so a deploy is checked.
@@ -211,4 +216,7 @@ if (inboxOnHere && linkBase) {
   // LinkedIn Pages send no webhooks: their comments are read every 5 minutes, and leave the
   // inbox after 48 hours (LinkedIn's storage rule).
   void every(5 * 60 * 1000, "linkedin comments", async () => (await catchUpLinkedInComments(inboxDeps)) + (await purgeLinkedInComments(inboxDeps.sql)));
+  // YouTube sends no comment webhooks either: each channel's comments are read every 15 minutes
+  // (two of the Google project's daily units a time), and leave the inbox after 30 days.
+  void every(15 * 60 * 1000, "youtube comments", async () => (await catchUpYouTubeComments(inboxDeps)) + (await purgeYouTubeComments(inboxDeps.sql)));
 }

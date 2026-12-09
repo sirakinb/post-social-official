@@ -1,10 +1,12 @@
 // Comment-to-DM automations: someone comments a keyword on an Instagram or Facebook Page post and gets a DM
-// (with up to 3 link buttons), plus an optional public reply. Open to anyone who can connect
-// accounts (not reviewers); every change is audited. The worker does the sending
-// (worker/src/inbox/runner.ts).
+// (with up to 3 link buttons), plus an optional public reply. Threads and YouTube have no DMs
+// for apps, so there the automation answers with the public reply only. Open to anyone who can
+// connect accounts (not reviewers); every change is audited. The worker does the sending
+// (worker/src/inbox/runner.ts, and worker/src/inbox/youtube.ts for YouTube).
 import { ApiError, membership, requireUuid, type Caller, type Sql } from "../access";
 import { automationPause, chargesFromSetting } from "../automation-billing";
 import type { Settings } from "../connections/platforms";
+import { canManageYouTube } from "../connections/youtube-access";
 import { liveAccountPosts, postOnAccount, type LiveAccount, type LivePost } from "./account-posts";
 import type { MatchMode } from "./match";
 
@@ -136,16 +138,18 @@ function repeatMode(value: unknown): Automation["repeat_mode"] {
   return value;
 }
 
+// Meta's ids are digits and underscores; a YouTube video id can also hold a hyphen.
 function postId(value: unknown) {
   const id = text(value, "the post id", 64, false);
-  if (id && !/^[0-9A-Za-z_]+$/.test(id)) throw new ApiError(400, "The post id isn't valid.");
+  if (id && !/^[0-9A-Za-z_-]+$/.test(id)) throw new ApiError(400, "The post id isn't valid.");
   return id;
 }
 
 type Values = Omit<Automation, "id" | "workspace_id" | "connected_account_id" | "is_active" | "created_at" | "updated_at" | "post_id">;
-// Threads has no DMs: there an automation answers with the public reply only.
+// Platforms with no DMs for apps: there an automation answers with the public reply only.
+export const REPLY_ONLY: Record<string, string> = { threads: "Threads has no DMs", youtube: "YouTube has no DMs for apps" };
 function cleanValues(input: Record<string, unknown>, platform: string, before?: Automation): Values {
-  const publicOnly = platform === "threads";
+  const publicOnly = platform in REPLY_ONLY;
   const pick = <K extends keyof Values>(key: K, clean: (v: unknown) => Values[K]) => (input[key] === undefined && before ? before[key] : clean(input[key]));
   const values: Values = {
     name: pick("name", (v) => text(v, "a name", LIMITS.name, true)!),
@@ -161,7 +165,7 @@ function cleanValues(input: Record<string, unknown>, platform: string, before?: 
     repeat_mode: pick("repeat_mode", repeatMode),
   };
   if (values.comment_reply_variations.length && !values.comment_reply) throw new ApiError(400, "Add the public reply before its variations.");
-  if (publicOnly && !values.comment_reply) throw new ApiError(400, "Threads has no DMs, so a Threads automation needs the public reply.");
+  if (publicOnly && !values.comment_reply) throw new ApiError(400, `${REPLY_ONLY[platform]}, so a ${platform === "youtube" ? "YouTube" : "Threads"} automation needs the public reply.`);
   return values;
 }
 
@@ -181,16 +185,19 @@ async function automationFor(deps: InboxDeps, caller: Caller, automationId: unkn
   return { automation, member };
 }
 
-// The account must be an Instagram account, Facebook Page or Threads account in this workspace that is still connected.
+// The account must be an Instagram account, Facebook Page, Threads account or YouTube channel
+// in this workspace that is still connected. A YouTube channel must have allowed managing its
+// comments, or nothing could be read or answered.
 async function inboxAccount(sql: Sql, workspaceId: string, accountId: unknown) {
   const id = requireUuid(accountId, "Account");
-  const [account] = await sql<{ id: string; platform: string; health: string; display_name: string; external_account_id: string }>(
-    `SELECT id, platform, health, display_name, external_account_id FROM public.connected_accounts WHERE id = $1 AND workspace_id = $2`,
+  const [account] = await sql<{ id: string; platform: string; health: string; display_name: string; external_account_id: string; scopes: string[] | null }>(
+    `SELECT id, platform, health, display_name, external_account_id, scopes FROM public.connected_accounts WHERE id = $1 AND workspace_id = $2`,
     [id, workspaceId],
   );
   if (!account) throw new ApiError(404, "That account was not found in this workspace.");
-  if (!["instagram", "facebook", "threads"].includes(account.platform)) throw new ApiError(400, "Automations work on Instagram, Facebook Pages and Threads.");
+  if (!["instagram", "facebook", "threads", "youtube"].includes(account.platform)) throw new ApiError(400, "Automations work on Instagram, Facebook Pages, Threads and YouTube.");
   if (account.health === "disconnected") throw new ApiError(409, "That account is disconnected. Reconnect it first.");
+  if (account.platform === "youtube" && !canManageYouTube(account.scopes)) throw new ApiError(409, "This YouTube connection can't manage comments yet. Reconnect YouTube and allow it.");
   return account;
 }
 

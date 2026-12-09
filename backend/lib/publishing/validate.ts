@@ -8,7 +8,57 @@ import { xWeightedLength } from "../connections/x";
 export type InstagramOptions = { kind: "instagram"; media_type: "image" | "reel" | "carousel"; caption?: string; trial_reel?: "manual" | "auto" };
 export type FacebookOptions = { kind: "facebook"; media_type: "text" | "link" | "image" | "reel" | "video"; message?: string; link?: string; title?: string };
 export type ThreadsOptions = { kind: "threads"; media_type: "text" | "image" | "video" | "carousel"; text?: string };
-export type YouTubeOptions = { kind: "youtube"; title: string; description?: string; privacy_status: "public" | "unlisted" | "private" };
+// YouTube: a Short or a regular video. media_type left out follows the video: vertical or
+// square and up to 3 minutes is a Short, anything else a regular video. category is one of
+// YOUTUBE_CATEGORIES (left out: People & Blogs). playlist_id adds the video to one of the
+// channel's playlists once it is up, which needs the channel to have allowed managing it.
+export type YouTubeOptions = {
+  kind: "youtube";
+  media_type?: "short" | "video";
+  title: string;
+  description?: string;
+  privacy_status: "public" | "unlisted" | "private";
+  tags?: string[];
+  category?: string;
+  made_for_kids?: boolean;
+  notify_subscribers?: boolean;
+  playlist_id?: string;
+};
+// YouTube's video categories (the ones every region can upload to), by a short name.
+export const YOUTUBE_CATEGORIES: Record<string, { id: string; label: string }> = {
+  film: { id: "1", label: "Film & Animation" },
+  autos: { id: "2", label: "Autos & Vehicles" },
+  music: { id: "10", label: "Music" },
+  pets: { id: "15", label: "Pets & Animals" },
+  sports: { id: "17", label: "Sports" },
+  travel: { id: "19", label: "Travel & Events" },
+  gaming: { id: "20", label: "Gaming" },
+  people: { id: "22", label: "People & Blogs" },
+  comedy: { id: "23", label: "Comedy" },
+  entertainment: { id: "24", label: "Entertainment" },
+  news: { id: "25", label: "News & Politics" },
+  howto: { id: "26", label: "Howto & Style" },
+  education: { id: "27", label: "Education" },
+  science: { id: "28", label: "Science & Technology" },
+  nonprofits: { id: "29", label: "Nonprofits & Activism" },
+};
+export const YOUTUBE_SHORT_MAX_SECONDS = 180;
+export const YOUTUBE_VIDEO_MAX_SECONDS = 12 * 3600;
+// YouTube counts a tag list as one line: the tags, a comma between each, and quotes around
+// any tag with a space. That line can be at most 500 characters.
+export const youtubeTagsLength = (tags: string[]) => tags.reduce((n, tag) => n + tag.length + (tag.includes(" ") ? 2 : 0), 0) + Math.max(0, tags.length - 1);
+// A YouTube playlist id as the API gives it (PL…, or the channel's own lists).
+export const YOUTUBE_PLAYLIST_ID = /^[A-Za-z0-9_-]{2,64}$/;
+
+// Which kind of YouTube upload a destination is: the chosen one, or what fits the video.
+export function youtubeMediaType(options: Pick<YouTubeOptions, "media_type">, media: Array<Pick<MediaFacts, "media_type" | "width" | "height" | "duration_seconds">>): "short" | "video" {
+  if (options.media_type) return options.media_type;
+  const video = media.find((m) => m.media_type === "video");
+  if (!video) return "short";
+  const wide = Boolean(video.width && video.height && video.width > video.height);
+  const long = video.duration_seconds !== null && video.duration_seconds > YOUTUBE_SHORT_MAX_SECONDS;
+  return wide || long ? "video" : "short";
+}
 export type TikTokOptions = {
   kind: "tiktok";
   delivery_mode: "direct" | "inbox";
@@ -50,13 +100,14 @@ export type MediaFacts = {
   duration_seconds: number | null;
 };
 
-export type Capabilities = { video_max_seconds?: number; account_kind?: "profile" | "page" };
+// youtube_manage: the YouTube channel allowed managing it (playlists need that).
+export type Capabilities = { video_max_seconds?: number; account_kind?: "profile" | "page"; youtube_manage?: boolean };
 
 export const POST_TYPES: Record<Platform, string[]> = {
   instagram: ["image", "reel", "carousel"],
   facebook: ["text", "link", "image", "reel", "video"],
   threads: ["text", "image", "video", "carousel"],
-  youtube: ["short"],
+  youtube: ["short", "video"],
   tiktok: ["direct", "inbox"],
   linkedin: ["text", "image", "video"],
   bluesky: ["text", "image", "video"],
@@ -80,7 +131,7 @@ const KNOWN_OPTIONS: Record<Platform, readonly string[]> = {
   instagram: ["media_type", "caption", "trial_reel"],
   facebook: ["media_type", "message", "link", "title"],
   threads: ["media_type", "text"],
-  youtube: ["title", "description", "privacy_status"],
+  youtube: ["media_type", "title", "description", "privacy_status", "tags", "category", "made_for_kids", "notify_subscribers", "playlist_id"],
   tiktok: ["delivery_mode", "media_type", "title", "privacy_level", "comments_enabled", "duet_enabled", "stitch_enabled", "disclose_your_brand", "disclose_branded_content", "ai_generated"],
   linkedin: ["media_type", "visibility", "text", "title"],
   bluesky: ["media_type", "text", "alt_text"],
@@ -170,8 +221,33 @@ function normalizeKind(platform: Platform, raw: unknown): { options?: Destinatio
     }
     case "youtube": {
       const privacy_status = pick("privacy_status", ["public", "unlisted", "private"] as const);
-      if (!privacy_status) return { problems: ["Choose who can see the YouTube Short: public, unlisted or private."] };
-      return { options: { kind: "youtube", title: str("title") ?? "", description: str("description"), privacy_status }, problems: [] };
+      if (!privacy_status) return { problems: ["Choose who can see the YouTube video: public, unlisted or private."] };
+      const given = (key: string) => input[key] !== undefined && input[key] !== null && input[key] !== "";
+      const media_type = pick("media_type", ["short", "video"] as const);
+      if (given("media_type") && !media_type) return { problems: ["Choose a YouTube post type: short or video, or leave it out to follow the video."] };
+      const category = str("category")?.trim().toLowerCase();
+      if (given("category") && !(category && category in YOUTUBE_CATEGORIES)) return { problems: [`category must be one of: ${Object.keys(YOUTUBE_CATEGORIES).join(", ")}.`] };
+      const rawTags = typeof input.tags === "string" ? input.tags.split(",") : input.tags;
+      if (given("tags") && !(Array.isArray(rawTags) && rawTags.every((t) => typeof t === "string"))) return { problems: ["tags must be a list of words or phrases."] };
+      const tags = [...new Set(((rawTags as string[] | undefined) ?? []).map((t) => t.trim().replace(/^#/, "").replace(/\s+/g, " ")).filter(Boolean))];
+      for (const key of ["made_for_kids", "notify_subscribers"]) if (given(key) && typeof input[key] !== "boolean") return { problems: [`${key} must be true or false.`] };
+      const playlist_id = str("playlist_id")?.trim();
+      if (given("playlist_id") && !(playlist_id && YOUTUBE_PLAYLIST_ID.test(playlist_id))) return { problems: ["playlist_id must be the id of one of the channel's playlists (from list_youtube_playlists)."] };
+      return {
+        options: {
+          kind: "youtube",
+          ...(media_type ? { media_type } : {}),
+          title: str("title") ?? "",
+          description: str("description"),
+          privacy_status,
+          ...(tags.length ? { tags } : {}),
+          ...(category ? { category } : {}),
+          ...(input.made_for_kids === true ? { made_for_kids: true } : {}),
+          ...(input.notify_subscribers === false ? { notify_subscribers: false } : {}),
+          ...(playlist_id ? { playlist_id } : {}),
+        },
+        problems: [],
+      };
     }
     case "tiktok": {
       const delivery_mode = pick("delivery_mode", ["direct", "inbox"] as const, "direct")!;
@@ -384,15 +460,27 @@ export function destinationProblems(args: {
       break;
 
     case "youtube": {
+      const short = youtubeMediaType(options, media) === "short";
+      const what = short ? "YouTube Short" : "YouTube video";
       const title = options.title.trim();
-      if (!title) problems.push("Add a title for the YouTube Short.");
+      if (!title) problems.push(`Add a title for the ${what}.`);
       if (title.length > 100) problems.push(`YouTube titles can be at most 100 characters; this one is ${title.length}.`);
       if ((options.description ?? "").length > 5000) problems.push("YouTube descriptions can be at most 5,000 characters.");
-      exactly(1, "video", "A YouTube Short");
+      // YouTube refuses both characters anywhere in a title, description or tag.
+      if (/[<>]/.test(title) || /[<>]/.test(captionFor(options, args.caption))) problems.push("YouTube titles and descriptions can't contain < or >.");
+      exactly(1, "video", `A ${what}`);
       videos.forEach((v) => {
-        videoLength(v, null, 180, "YouTube Shorts");
-        if (v.width && v.height && v.width > v.height) problems.push(`YouTube Shorts must be vertical or square; ${v.name} is ${v.width}×${v.height}.`);
+        if (short) {
+          videoLength(v, null, YOUTUBE_SHORT_MAX_SECONDS, "YouTube Shorts");
+          if (v.width && v.height && v.width > v.height) problems.push(`YouTube Shorts must be vertical or square; ${v.name} is ${v.width}×${v.height}. Post it as a regular video instead (media_type video).`);
+        } else {
+          videoLength(v, null, YOUTUBE_VIDEO_MAX_SECONDS, "YouTube videos");
+        }
       });
+      const tags = options.tags ?? [];
+      if (tags.some((t) => /[<>,]/.test(t))) problems.push("YouTube tags can't contain commas, < or >.");
+      if (youtubeTagsLength(tags) > 500) problems.push(`YouTube tags can be at most 500 characters in all; these are ${youtubeTagsLength(tags)}.`);
+      if (options.playlist_id && capabilities?.youtube_manage === false) problems.push("Adding to a playlist needs this YouTube channel to allow managing it. Reconnect YouTube and allow it, or leave the playlist out.");
       break;
     }
 

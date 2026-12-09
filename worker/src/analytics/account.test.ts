@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Sql } from "../../../backend/lib/access";
-import { ACCOUNT_READERS, runAccountSweep, type AccountRead, type ReadContext } from "./account";
+import { ACCOUNT_READERS, purgeYouTubeStats, runAccountSweep, type AccountRead, type ReadContext } from "./account";
 
 const NOW = Date.UTC(2026, 10, 21, 12, 0, 0); // Nov 21, 2026 12:00 UTC
 const ago = (days: number) => new Date(NOW - days * 86_400_000).toISOString();
@@ -155,6 +155,77 @@ describe("reading a whole Bluesky account", () => {
   });
 });
 
+describe("reading a whole YouTube channel", () => {
+  const table = (names: string[], rows: unknown[][]) => ({ columnHeaders: names.map((name) => ({ name })), rows });
+  const channel = { items: [{ id: "UCown", snippet: { title: "Aki Builds", customUrl: "@akibuilds" }, statistics: { subscriberCount: "1520", hiddenSubscriberCount: false }, contentDetails: { relatedPlaylists: { uploads: "UUown" } } }] };
+  const uploads = { items: [
+    { contentDetails: { videoId: "v-1", videoPublishedAt: ago(2) } },
+    { contentDetails: { videoId: "v_2", videoPublishedAt: ago(40) } },
+    { contentDetails: { videoId: "old", videoPublishedAt: ago(120) } },
+  ], nextPageToken: "MORE" };
+  const videos = { items: [
+    { id: "v-1", snippet: { title: "Launch day", publishedAt: ago(2) }, statistics: { viewCount: "900", likeCount: "40", commentCount: "5" } },
+    { id: "v_2", snippet: { title: "How to post", publishedAt: ago(40) }, statistics: { viewCount: "120", likeCount: "9" } },
+  ] };
+
+  it("brings every video with its numbers, the channel's days, subscribers, viewers and where views come from", async () => {
+    const { http, calls } = fakeHttp([
+      [/\/channels\?part=snippet,statistics,contentDetails&mine=true/, channel],
+      [/\/playlistItems\?/, uploads],
+      [/\/videos\?part=snippet,statistics&id=v-1,v_2$/, videos],
+      [/dimensions=video/, table(["video", "views", "shares"], [["v-1", 900, 12], ["v_2", 120, 0]])],
+      [/dimensions=day/, table(["day", "views", "estimatedMinutesWatched", "likes", "comments", "shares", "subscribersGained", "subscribersLost"], [["2026-11-17", 300, 410, 20, 3, 4, 6, 1], ["2026-11-18", 250, 380, 11, 0, 2, 3, 0]])],
+      [/dimensions=ageGroup/, table(["ageGroup", "viewerPercentage"], [["age25-34", 55.5], ["age18-24", 30], ["age65-", 14.5]])],
+      [/dimensions=gender/, table(["gender", "viewerPercentage"], [["male", 60], ["female", 38], ["user_specified", 2]])],
+      [/dimensions=country/, table(["country", "views"], [["US", 700], ["NG", 200], ["ZZ", 50]])],
+      [/dimensions=insightTrafficSourceType/, table(["insightTrafficSourceType", "views"], [["SHORTS", 600], ["YT_SEARCH", 250], ["NEW_KIND", 10]])],
+    ]);
+    const read = await ACCOUNT_READERS.youtube!(ctx(http, "workspace:w1", true));
+    expect(read.posts).toEqual([
+      { platformPostId: "v-1", publishedAt: ago(2), caption: "Launch day", permalink: "https://www.youtube.com/watch?v=v-1", format: "video", views: 900, likes: 40, comments: 5, shares: 12 },
+      { platformPostId: "v_2", publishedAt: ago(40), caption: "How to post", permalink: "https://www.youtube.com/watch?v=v_2", format: "video", views: 120, likes: 9, comments: undefined, shares: 0 },
+    ]);
+    expect(read.insightDays).toEqual([
+      { day: "2026-11-17", views: 300, interactions: 27, watchMinutes: 410, subscribersGained: 6, subscribersLost: 1 },
+      { day: "2026-11-18", views: 250, interactions: 13, watchMinutes: 380, subscribersGained: 3, subscribersLost: 0 },
+    ]);
+    expect(read.followers).toBe(1520);
+    expect(read.profile).toEqual({ handle: "akibuilds", displayName: "Aki Builds" });
+    expect(read.audience).toEqual({
+      age: [{ label: "25-34", value: 55.5 }, { label: "18-24", value: 30 }, { label: "65+", value: 14.5 }],
+      gender: [{ label: "M", value: 60 }, { label: "F", value: 38 }, { label: "U", value: 2 }],
+      country: [{ label: "US", value: 700 }, { label: "NG", value: 200 }], // "ZZ" is a country YouTube couldn't tell
+      traffic: [{ label: "Shorts feed", value: 600 }, { label: "YouTube search", value: 250 }, { label: "new kind", value: 10 }],
+    });
+    // The video older than 90 days ended the list: no second page of uploads was read.
+    expect(calls.filter((c) => c.includes("/playlistItems?"))).toHaveLength(1);
+    // Reports cover the 90-day window, in Pacific days.
+    expect(calls.find((c) => c.includes("dimensions=day"))).toContain("startDate=2026-08-23&endDate=2026-11-21");
+    expect(calls.every((c) => !c.includes("tok"))).toBe(true); // the access goes in a header
+  });
+
+  it("keeps the videos' own numbers when YouTube Analytics doesn't answer, and skips the audience until it is due", async () => {
+    const { http, calls } = fakeHttp([[/\/channels\?/, { items: [{ ...channel.items[0], statistics: { hiddenSubscriberCount: true } }] }], [/\/playlistItems\?/, { items: uploads.items.slice(0, 1) }], [/\/videos\?/, { items: videos.items.slice(0, 1) }]]);
+    const read = await ACCOUNT_READERS.youtube!(ctx(http));
+    expect(read.posts.map((p) => [p.platformPostId, p.views, p.shares])).toEqual([["v-1", 900, undefined]]);
+    expect(read.insightDays).toEqual([]);
+    expect(read.audience).toBeNull();
+    expect(read.followers).toBeNull(); // the channel hides its subscriber count
+    expect(calls.some((c) => c.includes("ageGroup"))).toBe(false);
+  });
+
+  it("brings nothing (no error) for a channel connected with the upload permission only", async () => {
+    const { http, calls } = fakeHttp([]);
+    expect(await ACCOUNT_READERS.youtube!(ctx(http))).toEqual({ posts: [] });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("stops the whole read when the login has expired", async () => {
+    const { http } = fakeHttp([[/\/channels\?/, { error: { code: 401, message: "Invalid Credentials" } }, 401]]);
+    await expect(ACCOUNT_READERS.youtube!(ctx(http))).rejects.toMatchObject({ expired: true });
+  });
+});
+
 // A stand-in for the database: the claimed accounts and every write.
 function fakeDb(claimed: Array<Record<string, unknown>>) {
   const writes: Array<{ query: string; params: unknown[] }> = [];
@@ -200,6 +271,27 @@ describe("the whole-account sweep", () => {
     expect(done.params[1]).toBe(new Date(NOW + 12 * 3600_000).toISOString());
   });
 
+  it("saves a YouTube channel's days in one go and its real name and handle, once known", async () => {
+    const db = fakeDb([{ ...ACCOUNT, platform: "youtube", external_account_id: "workspace:w1", display_name: "YouTube channel" }]);
+    const read: AccountRead = {
+      posts: [],
+      insightDays: [{ day: "2026-11-17", views: 300, interactions: 27, watchMinutes: 410, subscribersGained: 6, subscribersLost: 1 }, { day: "2026-11-18", views: 250 }],
+      followers: 1520,
+      profile: { handle: "akibuilds", displayName: "Aki Builds" },
+    };
+    expect(await runAccountSweep({ sql: db.sql, setting: () => "", platforms: ["youtube"], readers: { youtube: async () => read }, token: async () => "tok", now: () => NOW })).toBe(1);
+    const days = db.writes.find((w) => w.query.includes("account_insight_days"))!;
+    expect(days.query).toContain("watch_minutes = EXCLUDED.watch_minutes");
+    expect(days.params.slice(0, 2)).toEqual(["a1", "w1"]);
+    expect(JSON.parse(String(days.params[2]))).toEqual(read.insightDays);
+    const profile = db.writes.find((w) => w.query.includes("UPDATE public.connected_accounts SET"))!;
+    // Only the placeholders are replaced: a name or handle already learned stays.
+    expect(profile.query).toContain("coalesce(handle, '') IN ('', 'youtube')");
+    expect(profile.query).toContain("display_name IN ('', 'YouTube channel')");
+    expect(profile.params).toEqual(["a1", "akibuilds", "Aki Builds"]);
+    expect(db.writes.find((w) => w.query.includes("account_follower_days"))!.params).toEqual(["a1", "w1", 1520]);
+  });
+
   it("does nothing where no whole-account platform is switched on", async () => {
     const db = fakeDb([ACCOUNT]);
     expect(await runAccountSweep({ sql: db.sql, setting: () => "", platforms: ["x", "linkedin"], now: () => NOW })).toBe(0);
@@ -214,6 +306,23 @@ describe("the whole-account sweep", () => {
       const update = db.writes.at(-1)!;
       expect(update.query).toContain("last_error = $2");
       expect(update.params).toEqual(["a1", error.message, new Date(NOW + hours * 3600_000).toISOString()]);
+    }
+  });
+});
+
+describe("YouTube's stored numbers", () => {
+  it("are removed once they stop being refreshed for 30 days, and at once for a disconnected channel", async () => {
+    const queries: string[] = [];
+    const sql = (async (query: string) => (queries.push(query), [{ n: 2 }])) as unknown as Sql;
+    expect(await purgeYouTubeStats(sql)).toBe(6);
+    expect(queries.map((q) => q.match(/DELETE FROM public\.(\w+)/)![1])).toEqual(["account_posts", "account_insight_days", "account_audiences", "account_follower_days"]);
+    // The daily subscriber count is history while the channel is connected: it goes only on disconnect.
+    expect(queries[3]).toContain("a.health = 'disconnected'");
+    expect(queries[3]).not.toContain("30 days");
+    for (const q of queries.slice(0, 3)) {
+      expect(q).toContain("a.platform = 'youtube'");
+      expect(q).toContain("a.health = 'disconnected'");
+      expect(q).toContain("fetched_at < now() - interval '30 days'");
     }
   });
 });

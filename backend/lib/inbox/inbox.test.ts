@@ -132,6 +132,19 @@ describe("inbox replies (service)", async () => {
     expect(threads.writes).toHaveLength(0);
   });
 
+  it("YouTube comments can be hidden and removed, never DMed", async () => {
+    const { hideComment } = await import("./inbox");
+    const recent = new Date().toISOString();
+    const row = { workspace_id: "w1", connected_account_id: "acc", dm_sent_at: null, created_at: recent, hidden: false, platform: "youtube" };
+    const yt = db([row]);
+    await hideComment({ sql: yt.sql, inbox: on }, agent, { comment_id: id });
+    await deleteComment({ sql: yt.sql, inbox: on }, agent, { comment_id: id });
+    expect(yt.writes).toHaveLength(2);
+    const dm = db([row]);
+    await expect(dmCommenter({ sql: dm.sql, inbox: on }, agent, { comment_id: id, text: "hi" })).rejects.toThrow(/YouTube has no DMs/);
+    expect(dm.writes).toHaveLength(0);
+  });
+
   it("archives a conversation, and rejects other statuses", async () => {
     const conv = db([{ workspace_id: "w1" }]);
     expect(await setConversationStatus({ sql: conv.sql, inbox: on }, agent, { conversation_id: id, status: "archived" })).toEqual({ conversation_id: id, status: "archived" });
@@ -162,5 +175,17 @@ describe("inbox permissions at sign-in", async () => {
     expect(scopesFor("instagram", setting, "w1")).toContain("instagram_business_manage_messages");
     expect(facebookLoginConfig(setting, "w1")).toBe("inbox");
     expect(facebookLoginConfig(setting, "w2")).toBe("basic");
+  });
+
+  it("asks YouTube to manage the channel only in the workspaces named for it", () => {
+    const manage = "https://www.googleapis.com/auth/youtube.force-ssl";
+    expect(scopesFor("youtube", setting, "w1")).toEqual(["https://www.googleapis.com/auth/youtube.upload"]);
+    settings.YOUTUBE_FULL_WORKSPACES = "W1";
+    expect(scopesFor("youtube", setting, "w1")).toContain(manage);
+    expect(scopesFor("youtube", setting, "w2")).not.toContain(manage);
+    expect(scopesFor("youtube", setting, null)).not.toContain(manage);
+    settings.YOUTUBE_FULL_WORKSPACES = "all";
+    expect(scopesFor("youtube", setting, "w2")).toContain(manage);
+    delete settings.YOUTUBE_FULL_WORKSPACES;
   });
 });

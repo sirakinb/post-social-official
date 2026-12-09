@@ -14,6 +14,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-08T20:05:00-05:00",
+    kind: "New",
+    title: "Your whole YouTube channel in Analytics",
+    body: "Analytics now covers your whole YouTube channel, not only the videos you posted through Post Social: every video from the last 90 days with its views, likes, comments and shares, your subscriber count, watch time, new subscribers, who watches (age, gender and country) and where views come from. Videos posted through Post Social also show how long people watched. Your channel now appears under its real name. If your YouTube numbers don't show, reconnect YouTube from Accounts.",
+  },
+  {
+    at: "2026-12-08T20:00:00-05:00",
+    kind: "New",
+    title: "Regular YouTube videos",
+    body: "YouTube posts are no longer Shorts only. A wide video, or one longer than 3 minutes, now posts as a regular YouTube video, and you can choose Short or Video yourself. You can also add tags, pick a category, mark a video as made for kids and choose whether subscribers are told. Your AI agent can do the same.",
+  },
+  {
     at: "2026-12-06T19:00:00-05:00",
     kind: "Fixed",
     title: "Connecting an AI agent before you've opened Post Social",

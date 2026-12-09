@@ -2,7 +2,7 @@
 // have no database session, so the server reads on their behalf, scoped to the workspace.)
 import { ApiError, membership, requireUuid, type Caller, type Sql } from "../access";
 import { withHandle } from "../connections/handles";
-import { DISPLAY_NAMES, PLATFORMS, type Platform } from "../connections/platforms";
+import { DISPLAY_NAMES, PLATFORMS, currentCapabilities, type Platform } from "../connections/platforms";
 import { mediaForPosts } from "../media/links";
 import type { R2 } from "../media/r2";
 import { publicAsset, type AssetRow } from "../media/service";
@@ -49,6 +49,7 @@ export async function listAccounts(sql: Sql, caller: Caller, input: { workspace_
       ...row,
       // How AI posts reach a TikTok account: direct, or the TikTok inbox first.
       ...(row.platform === "tiktok" ? { tiktok_delivery } : {}),
+      capabilities: currentCapabilities(row.platform, row.capabilities as Record<string, unknown> | null),
       avatar_url: fullLink(row.avatar_url, site),
       platform_name: DISPLAY_NAMES[row.platform],
       ...(policy === "autonomous" ? {} : { approval: "AI posts wait for approval in Post Social (this account is set to ask first)" }),

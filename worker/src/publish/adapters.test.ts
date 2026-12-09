@@ -382,6 +382,48 @@ describe("YouTube", () => {
     });
   });
 
+  it("posts a wide or long video as a regular video, with its tags, category and audience", async () => {
+    let started: { url: URL; body: Record<string, Record<string, unknown>> } | null = null;
+    const h = harness("youtube", { kind: "youtube", title: "How to post", privacy_status: "public", tags: ["how to", "posting"], category: "education", made_for_kids: true, notify_subscribers: false }, [
+      (u, i) => (u.pathname === "/upload/youtube/v3/videos" ? ((started = { url: u, body: JSON.parse(String(i.body)) }), new Response(null, { status: 200, headers: { location: "https://up.example/s1" } })) : undefined),
+      (u, i) => (u.host === "up.example" && (i.headers as Record<string, string>)["Content-Range"] === "bytes */1000" ? new Response(null, { status: 308 }) : undefined),
+      (u) => (u.host === "r2.example" ? new Response(new Uint8Array(1000), { status: 206 }) : undefined),
+      (u, i) => (u.host === "up.example" && method(i) === "PUT" ? json({ id: "yt-9" }, 201) : undefined),
+    ], { media: [{ ...video, width: 1920, height: 1080, duration_seconds: 600 }] });
+    expect(await publishYouTube(h.ctx)).toEqual({ kind: "published", platformId: "yt-9", liveUrl: "https://www.youtube.com/watch?v=yt-9" });
+    expect(started!.url.searchParams.get("notifySubscribers")).toBe("false");
+    expect(started!.body.snippet).toEqual({ title: "How to post", description: "Hello world", categoryId: "27", tags: ["how to", "posting"] });
+    expect(started!.body.status).toEqual({ privacyStatus: "public", selfDeclaredMadeForKids: true });
+  });
+
+  describe("playlists", () => {
+    const done = (u: URL) => (u.host === "up.example" ? json({ id: "yt-4" }, 200) : undefined);
+    const resumed = () => ({ media: [video], checkpoint: { upload_url: "https://up.example/s1", publish_started_at: "x" } as Record<string, unknown> });
+    const options = { kind: "youtube", title: "Launch", privacy_status: "private", playlist_id: "PLabc123" } as const;
+
+    it("adds the video to the chosen playlist once it is up, and never twice", async () => {
+      let body: unknown = null;
+      const h = harness("youtube", options, [done, (u, i) => (u.pathname === "/youtube/v3/playlistItems" && method(i) === "POST" ? ((body = JSON.parse(String(i.body))), json({ id: "item-1" })) : undefined)], resumed());
+      expect(await publishYouTube(h.ctx)).toMatchObject({ kind: "published", platformId: "yt-4" });
+      expect(body).toEqual({ snippet: { playlistId: "PLabc123", resourceId: { kind: "youtube#video", videoId: "yt-4" } } });
+      expect(h.ctx.notes).toEqual([]);
+      expect(h.checkpoint.playlist_added).toBe(true);
+      // The step runs again (say the worker stopped before the result was saved): no second add.
+      await publishYouTube(h.ctx);
+      expect(h.calls.filter((c) => c.includes("playlistItems"))).toHaveLength(1);
+    });
+
+    it("keeps the post and says why when YouTube won't add it", async () => {
+      const refuse = (response: Response) => harness("youtube", options, [done, (u) => (u.pathname === "/youtube/v3/playlistItems" ? response : undefined)], resumed());
+      const old = refuse(json({ error: { message: "Insufficient Permission", errors: [{ reason: "insufficientPermissions" }] } }, 403));
+      expect(await publishYouTube(old.ctx)).toMatchObject({ kind: "published", platformId: "yt-4" });
+      expect(old.ctx.notes[0]).toMatch(/can't manage playlists yet\. Reconnect YouTube/);
+      const missing = refuse(json({ error: { message: "Playlist not found." } }, 404));
+      await publishYouTube(missing.ctx);
+      expect(missing.ctx.notes[0]).toMatch(/couldn't find that playlist/);
+    });
+  });
+
   it("waits until the daily quota resets", async () => {
     const h = harness("youtube", { kind: "youtube", title: "Launch", privacy_status: "private" }, [
       () => new Response('{"error":{"errors":[{"reason":"quotaExceeded"}]}}', { status: 403 }),

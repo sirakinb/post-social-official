@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { deleteComment, dmCommenter, hideComment, replyToComment } from "../actions";
 
-// Delete, asking once first: it can't be undone (Instagram and Facebook only).
+// Delete, asking once first: it can't be undone (every platform but Threads).
 export function DeleteButton(props: { commentId: string; label?: string }) {
   const router = useRouter();
   const [confirm, setConfirm] = useState(false);

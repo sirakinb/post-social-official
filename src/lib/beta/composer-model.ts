@@ -1,21 +1,28 @@
-import { coverSupport, type DestinationOptions } from "../../../backend/lib/publishing/validate";
+import { coverSupport, youtubeMediaType, type DestinationOptions } from "../../../backend/lib/publishing/validate";
 
 // The composer's rules, kept free of React so they can be tested: per-platform defaults
 // from the attached media, which caption each platform gets, character limits, and the
 // TikTok requirements from its content sharing guidelines.
 
 export type Platform = "instagram" | "facebook" | "threads" | "youtube" | "tiktok" | "linkedin" | "bluesky" | "x";
-export type ComposerAccount = { id: string; platform: Platform; name: string; handle: string; avatarUrl: string | null; captionMax: number | null; videoMaxSeconds: number | null; profileId?: string | null };
+// youtubeManage: the YouTube channel allowed managing it, so a post can go into a playlist.
+export type ComposerAccount = { id: string; platform: Platform; name: string; handle: string; avatarUrl: string | null; captionMax: number | null; videoMaxSeconds: number | null; profileId?: string | null; youtubeManage?: boolean };
 export type ComposerProfile = { id: string; name: string; color: string };
 export type ComposerMedia = { id: string; name: string; type: "image" | "video"; width: number | null; height: number | null; duration: number | null; url: string | null; poster?: string | null };
 
 // Per-account settings as the person chose them. `caption` overrides the shared caption.
 export type PlatformChoice = {
-  mediaType?: string; // instagram, facebook, threads
+  mediaType?: string; // instagram, facebook, threads, youtube (short or video)
   caption?: string; // override (instagram.caption, facebook.message, threads.text, youtube.description, linkedin.text, bluesky.text, x.text)
   link?: string; // facebook link posts
   title?: string; // youtube (required), facebook and linkedin video
   privacy?: "public" | "unlisted" | "private"; // youtube
+  // youtube: tags as typed (comma-separated), a category from YOUTUBE_CATEGORIES, and a playlist.
+  tags?: string;
+  category?: string;
+  madeForKids?: boolean;
+  notifySubscribers?: boolean;
+  playlistId?: string;
   trialReel?: "manual" | "auto"; // instagram reels
   tiktok?: TikTokChoice;
 };
@@ -44,7 +51,10 @@ export const MEDIA_TYPES: Partial<Record<Platform, Array<{ id: string; label: st
   instagram: [{ id: "image", label: "Image" }, { id: "reel", label: "Reel" }, { id: "carousel", label: "Carousel" }],
   facebook: [{ id: "text", label: "Text" }, { id: "link", label: "Link" }, { id: "image", label: "Image" }, { id: "reel", label: "Reel" }, { id: "video", label: "Video" }],
   threads: [{ id: "text", label: "Text" }, { id: "image", label: "Image" }, { id: "video", label: "Video" }, { id: "carousel", label: "Carousel" }],
+  youtube: [{ id: "short", label: "Short" }, { id: "video", label: "Video" }],
 };
+
+export const splitTags = (text: string) => [...new Set(text.split(",").map((t) => t.trim().replace(/^#/, "").replace(/\s+/g, " ")).filter(Boolean))];
 
 // The post type that fits the attached media best; the person can change it.
 export function defaultMediaType(platform: Platform, media: ComposerMedia[]): string | undefined {
@@ -57,6 +67,9 @@ export function defaultMediaType(platform: Platform, media: ComposerMedia[]): st
       return count === 0 ? "text" : videos ? "reel" : "image";
     case "threads":
       return count > 1 ? "carousel" : count === 0 ? "text" : videos ? "video" : "image";
+    case "youtube":
+      // A Short is vertical or square and up to 3 minutes; anything else is a regular video.
+      return youtubeMediaType({}, media.map((m) => ({ media_type: m.type, width: m.width, height: m.height, duration_seconds: m.duration })));
     default:
       return undefined;
   }
@@ -121,8 +134,21 @@ function baseOptions(account: ComposerAccount, choice: PlatformChoice, shared: s
     case "bluesky":
     case "x":
       return choice.caption !== undefined ? { text: choice.caption } : {};
-    case "youtube":
-      return { title: choice.title ?? defaultTitle(shared), privacy_status: choice.privacy ?? "public", ...(choice.caption !== undefined ? { description: choice.caption } : {}) };
+    case "youtube": {
+      const tags = splitTags(choice.tags ?? "");
+      return {
+        media_type: mediaType,
+        title: choice.title ?? defaultTitle(shared),
+        privacy_status: choice.privacy ?? "public",
+        ...(choice.caption !== undefined ? { description: choice.caption } : {}),
+        ...(tags.length ? { tags } : {}),
+        ...(choice.category ? { category: choice.category } : {}),
+        ...(choice.madeForKids ? { made_for_kids: true } : {}),
+        ...(choice.notifySubscribers === false ? { notify_subscribers: false } : {}),
+        // A playlist needs a channel that allowed managing it; the choice is dropped otherwise.
+        ...(choice.playlistId && account.youtubeManage ? { playlist_id: choice.playlistId } : {}),
+      };
+    }
     case "tiktok": {
       const t = choice.tiktok ?? NEW_TIKTOK;
       const photo = isTikTokPhotoPost(media);

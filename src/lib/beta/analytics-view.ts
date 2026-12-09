@@ -66,6 +66,18 @@ export function resultsOf(platform: Platform, stats: Partial<Record<"views" | "l
 
 export const FORMAT_LABELS = { video: "Video", carousel: "Carousel", photo: "Photo", text: "Text" } as const;
 
+// Minutes watched, as people say it: "45 min", "12.5 hr", "1,240 hr".
+export function watchTime(minutes: number) {
+  if (minutes < 60) return `${Math.round(minutes)} min`;
+  const hours = minutes / 60;
+  return `${hours < 100 ? (Math.round(hours * 10) / 10).toLocaleString("en-US") : Math.round(hours).toLocaleString("en-US")} hr`;
+}
+// An average view's length: "0:42", "12:05".
+export function viewLength(seconds: number) {
+  const total = Math.round(seconds);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
 // Best times: a UTC hour of the week (0 = Monday 00:00 UTC) moved into the viewer's time
 // zone, as a weekday (0 = Monday) and 3-hour slot (0 = midnight to 3 AM).
 export function localSlot(hourOfWeekUtc: number, offsetMinutes: number) {

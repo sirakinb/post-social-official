@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { destinationProblems, normalizeOptions, type DestinationOptions, type MediaFacts } from "./validate";
+import { destinationProblems, normalizeOptions, youtubeMediaType, type Capabilities, type DestinationOptions, type MediaFacts } from "./validate";
 
 const media = (overrides: Partial<MediaFacts> = {}): MediaFacts => ({
   id: "m1", name: "clip.mp4", status: "ready", media_type: "video", mime_type: "video/mp4",
   size_bytes: 1_000_000, width: 1080, height: 1920, duration_seconds: 30, ...overrides,
 });
 const image = (overrides: Partial<MediaFacts> = {}) => media({ name: "photo.jpg", media_type: "image", mime_type: "image/jpeg", duration_seconds: null, width: 1080, height: 1350, ...overrides });
-const check = (options: DestinationOptions, files: MediaFacts[], caption = "Hello", capabilities?: { video_max_seconds?: number; account_kind?: "profile" | "page" }) =>
+const check = (options: DestinationOptions, files: MediaFacts[], caption = "Hello", capabilities?: Capabilities) =>
   destinationProblems({ options, caption, media: files, capabilities });
 
 describe("normalizeOptions", () => {
@@ -91,13 +91,53 @@ describe("Threads", () => {
 });
 
 describe("YouTube", () => {
-  it("needs a title and a vertical video of 3 minutes or less", () => {
+  const wide = media({ width: 1920, height: 1080, duration_seconds: 200 });
+
+  it("a Short needs a title and a vertical video of 3 minutes or less", () => {
     expect(check({ kind: "youtube", title: "Launch", privacy_status: "private" }, [media()])).toEqual([]);
-    expect(check({ kind: "youtube", title: " ", privacy_status: "private" }, [media({ width: 1920, height: 1080, duration_seconds: 200 })])).toEqual([
+    expect(check({ kind: "youtube", media_type: "short", title: " ", privacy_status: "private" }, [wide])).toEqual([
       "Add a title for the YouTube Short.",
       "YouTube Shorts can be at most 3 minutes; clip.mp4 is 3 min 20 s.",
-      "YouTube Shorts must be vertical or square; clip.mp4 is 1920×1080.",
+      "YouTube Shorts must be vertical or square; clip.mp4 is 1920×1080. Post it as a regular video instead (media_type video).",
     ]);
+  });
+
+  it("follows the video when no type is chosen: wide or over 3 minutes is a regular video", () => {
+    expect(youtubeMediaType({}, [media()])).toBe("short");
+    expect(youtubeMediaType({}, [wide])).toBe("video");
+    expect(youtubeMediaType({}, [media({ duration_seconds: 181 })])).toBe("video");
+    expect(youtubeMediaType({ media_type: "video" }, [media()])).toBe("video");
+    expect(check({ kind: "youtube", title: "Launch", privacy_status: "public" }, [wide])).toEqual([]);
+    expect(check({ kind: "youtube", title: "", privacy_status: "public" }, [wide])).toEqual(["Add a title for the YouTube video."]);
+    expect(check({ kind: "youtube", title: "Long", privacy_status: "public" }, [media({ duration_seconds: 13 * 3600 })])).toEqual(["YouTube videos can be at most 720 minutes; clip.mp4 is 780 minutes."]);
+  });
+
+  it("checks tags, angle brackets and the playlist", () => {
+    const base = { kind: "youtube", title: "Launch", privacy_status: "public" } as const;
+    expect(check({ ...base, tags: ["how to", "posting"], category: "education", made_for_kids: true, notify_subscribers: false }, [media()])).toEqual([]);
+    expect(check({ ...base, tags: Array.from({ length: 60 }, (_, i) => `keyword${i}`) }, [media()])).toEqual(["YouTube tags can be at most 500 characters in all; these are 589."]);
+    expect(check({ ...base, tags: ["a<b"] }, [media()])).toEqual(["YouTube tags can't contain commas, < or >."]);
+    expect(check({ ...base, title: "1 < 2" }, [media()])).toEqual(["YouTube titles and descriptions can't contain < or >."]);
+    expect(check({ ...base, description: "see <here>" }, [media()])).toEqual(["YouTube titles and descriptions can't contain < or >."]);
+    // A playlist needs the channel to have allowed managing it.
+    expect(check({ ...base, playlist_id: "PLabc123" }, [media()], "Hi", { youtube_manage: true })).toEqual([]);
+    expect(check({ ...base, playlist_id: "PLabc123" }, [media()], "Hi", { youtube_manage: false })).toEqual([
+      "Adding to a playlist needs this YouTube channel to allow managing it. Reconnect YouTube and allow it, or leave the playlist out.",
+    ]);
+  });
+
+  it("reads the settings, refusing ones it can't use", () => {
+    const options = (raw: Record<string, unknown>) => normalizeOptions("youtube", { title: "T", privacy_status: "public", ...raw });
+    expect(options({ media_type: "video", tags: "#one, two words ,one", category: "Education", made_for_kids: true, notify_subscribers: false, playlist_id: "PLabc123" }).options).toEqual({
+      kind: "youtube", media_type: "video", title: "T", description: undefined, privacy_status: "public", tags: ["one", "two words"], category: "education", made_for_kids: true, notify_subscribers: false, playlist_id: "PLabc123",
+    });
+    expect(options({}).options).toEqual({ kind: "youtube", title: "T", description: undefined, privacy_status: "public" });
+    expect(options({ media_type: "reel" }).problems).toEqual(["Choose a YouTube post type: short or video, or leave it out to follow the video."]);
+    expect(options({ category: "cooking" }).problems[0]).toMatch(/^category must be one of: film, autos, music/);
+    expect(options({ tags: [1, 2] }).problems).toEqual(["tags must be a list of words or phrases."]);
+    expect(options({ made_for_kids: "yes" }).problems).toEqual(["made_for_kids must be true or false."]);
+    expect(options({ playlist_id: "not a playlist!" }).problems).toEqual(["playlist_id must be the id of one of the channel's playlists (from list_youtube_playlists)."]);
+    expect(options({ privacy_status: "friends" }).problems).toEqual(["Choose who can see the YouTube video: public, unlisted or private."]);
   });
 });
 

@@ -1,12 +1,16 @@
-// YouTube Shorts via the resumable upload protocol, streamed from storage in chunks so the
-// worker never holds the whole file. If the worker stops mid-upload, the next run asks
-// YouTube how many bytes it has and continues; if the upload already finished, YouTube
-// returns the video instead, so it is never uploaded twice.
-import { captionFor, type YouTubeOptions } from "../../../backend/lib/publishing/validate";
+// YouTube Shorts and regular videos via the resumable upload protocol, streamed from storage
+// in chunks so the worker never holds the whole file. If the worker stops mid-upload, the next
+// run asks YouTube how many bytes it has and continues; if the upload already finished,
+// YouTube returns the video instead, so it is never uploaded twice. Once the video is up, its
+// custom thumbnail is set and it is added to the chosen playlist; neither can fail the post.
+import { captionFor, youtubeMediaType, YOUTUBE_CATEGORIES, type YouTubeOptions } from "../../../backend/lib/publishing/validate";
 import { PublishError, type Adapter, type StepContext, type StepResult } from "./types";
 
 const CHUNK = 32 * 256 * 1024 * 4; // 32 MiB, a multiple of 256 KiB as YouTube requires
-const UPLOADS_PER_DAY = 6; // videos.insert costs 1,600 of the default 10,000 daily units
+// Uploads have their own allowance at Google since June 2026 (100 a day for the whole of Post
+// Social, apart from the 10,000 daily units everything else shares), so one channel may take
+// ten of them a day.
+const UPLOADS_PER_DAY = 10;
 
 function nextMidnightPacific(now: number) {
   const parts = Object.fromEntries(
@@ -34,14 +38,16 @@ function withShortsTag(title: string) {
   return tagged.length <= 100 ? tagged : title;
 }
 
+const isShort = (ctx: StepContext) => youtubeMediaType(ctx.bundle.options as YouTubeOptions, ctx.bundle.media) === "short";
+
 // The finished video names its channel, which is how the account learns its real name.
-async function finished(response: Response) {
+async function finished(ctx: StepContext, response: Response) {
   const video = (await response.json()) as { id: string; snippet?: { channelTitle?: string } };
   const channel = video.snippet?.channelTitle?.trim();
   return {
     kind: "published" as const,
     platformId: video.id,
-    liveUrl: `https://www.youtube.com/shorts/${video.id}`,
+    liveUrl: isShort(ctx) ? `https://www.youtube.com/shorts/${video.id}` : `https://www.youtube.com/watch?v=${video.id}`,
     ...(channel ? { profile: { displayName: channel.slice(0, 200) } } : {}),
   };
 }
@@ -50,7 +56,7 @@ async function finished(response: Response) {
 // finished video.
 async function uploadStatus(ctx: StepContext, uploadUrl: string, size: number) {
   const response = await ctx.http(uploadUrl, { method: "PUT", headers: { "Content-Range": `bytes */${size}`, Authorization: `Bearer ${await ctx.token()}` } });
-  if (response.status === 200 || response.status === 201) return { done: await finished(response) };
+  if (response.status === 200 || response.status === 201) return { done: await finished(ctx, response) };
   if (response.status === 308) {
     const range = response.headers.get("range");
     return { offset: range ? Number(range.split("-")[1]) + 1 : 0 };
@@ -86,7 +92,38 @@ async function setThumbnail(ctx: StepContext, result: StepResult): Promise<StepR
   return result;
 }
 
-export const publishYouTube: Adapter = async (ctx) => setThumbnail(ctx, await upload(ctx));
+// Adds the video to the chosen playlist. Like the thumbnail, a refusal becomes a note: the
+// video is already up. Remembered once done, so a step that runs again never adds it twice.
+async function addToPlaylist(ctx: StepContext, result: StepResult): Promise<StepResult> {
+  const playlistId = (ctx.bundle.options as YouTubeOptions).playlist_id;
+  if (result.kind !== "published" || !result.platformId || !playlistId || ctx.checkpoint.playlist_added) return result;
+  try {
+    const r = await ctx.http("https://www.googleapis.com/youtube/v3/playlistItems?part=snippet", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${await ctx.token()}`, "Content-Type": "application/json; charset=UTF-8" },
+      body: JSON.stringify({ snippet: { playlistId, resourceId: { kind: "youtube#video", videoId: result.platformId } } }),
+    });
+    if (r.ok) {
+      // Losing the note of it is harmless here: the job is over once this step returns.
+      await ctx.save({ playlist_added: true }).catch(() => {});
+    } else {
+      const text = await r.text();
+      const message = text.match(/"message":\s*"([^"]+)"/)?.[1];
+      ctx.notes.push(
+        text.includes("insufficientPermissions") || text.includes("ACCESS_TOKEN_SCOPE_INSUFFICIENT")
+          ? "Posted, but it wasn't added to the playlist: this YouTube connection can't manage playlists yet. Reconnect YouTube and allow it, then add the video to the playlist."
+          : r.status === 404
+            ? "Posted, but it wasn't added to the playlist: YouTube couldn't find that playlist on this channel."
+            : `Posted, but YouTube didn't add it to the playlist${message ? `: ${message}` : ""}.`,
+      );
+    }
+  } catch (error) {
+    ctx.notes.push(`Posted, but it couldn't be added to the playlist: ${error instanceof Error ? error.message : "unknown error"}.`);
+  }
+  return result;
+}
+
+export const publishYouTube: Adapter = async (ctx) => addToPlaylist(ctx, await setThumbnail(ctx, await upload(ctx)));
 
 const upload: Adapter = async (ctx) => {
   const options = ctx.bundle.options as YouTubeOptions;
@@ -95,7 +132,9 @@ const upload: Adapter = async (ctx) => {
 
   if (!ctx.checkpoint.upload_url) {
     await ctx.reserve("video_upload", UPLOADS_PER_DAY, 24 * 3600);
-    const init = await ctx.http("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
+    const short = isShort(ctx);
+    const category = YOUTUBE_CATEGORIES[options.category ?? "people"] ?? YOUTUBE_CATEGORIES.people;
+    const init = await ctx.http(`https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status${options.notify_subscribers === false ? "&notifySubscribers=false" : ""}`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${await ctx.token()}`,
@@ -104,8 +143,13 @@ const upload: Adapter = async (ctx) => {
         "X-Upload-Content-Type": video.mime_type,
       },
       body: JSON.stringify({
-        snippet: { title: withShortsTag(options.title.trim()), description: captionFor(options, ctx.bundle.caption), categoryId: "22" },
-        status: { privacyStatus: options.privacy_status, selfDeclaredMadeForKids: false },
+        snippet: {
+          title: short ? withShortsTag(options.title.trim()) : options.title.trim(),
+          description: captionFor(options, ctx.bundle.caption),
+          categoryId: category.id,
+          ...(options.tags?.length ? { tags: options.tags } : {}),
+        },
+        status: { privacyStatus: options.privacy_status, selfDeclaredMadeForKids: options.made_for_kids === true },
       }),
     });
     if (!init.ok) await failure(init, "Starting the YouTube upload", ctx.now());
@@ -137,7 +181,7 @@ const upload: Adapter = async (ctx) => {
       headers: { Authorization: `Bearer ${await ctx.token()}`, "Content-Length": String(bytes.byteLength), "Content-Range": `bytes ${offset}-${offset + bytes.byteLength - 1}/${size}` },
       body: bytes,
     });
-    if (put.status === 200 || put.status === 201) return finished(put);
+    if (put.status === 200 || put.status === 201) return finished(ctx, put);
     if (put.status !== 308) await failure(put, "Uploading to YouTube", ctx.now());
     const range = put.headers.get("range");
     offset = range ? Number(range.split("-")[1]) + 1 : offset;
