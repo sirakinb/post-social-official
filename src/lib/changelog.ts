@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-09T22:00:00-05:00",
+    kind: "New",
+    title: "Let YouTube release your video at a set time",
+    body: "A YouTube post has a new visibility, Scheduled. The video goes up as private and YouTube makes it public at the time you pick. By then it has finished processing, so viewers get full quality from the first minute, and you can add an end screen and cards in YouTube Studio beforehand. You can also declare altered or AI-made content and paid promotion when you post. Your AI agent can do the same.",
+  },
+  {
     at: "2026-12-09T20:05:00-05:00",
     kind: "New",
     title: "Hand your AI agent a file from your computer",

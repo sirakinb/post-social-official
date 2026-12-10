@@ -13,7 +13,7 @@ import { createProfile, deleteProfile, disconnect, moveAccount, setTiktokDeliver
 import { ProfileDialog, type Profile } from "./profile-dialog";
 
 export type { Profile };
-export type SocialAccount = { id: string; platform: string; handle: string; name: string; avatarUrl: string | null; health: string; reason: string | null; postTypes: string[]; connectedAt: string; lastPostedAt: string | null; profileId: string | null; tiktokDelivery?: "direct" | "inbox" | null; accountKind?: "profile" | "page" | null; gains?: string[] | null };
+export type SocialAccount = { id: string; platform: string; handle: string; name: string; avatarUrl: string | null; health: string; reason: string | null; postTypes: string[]; connectedAt: string; lastPostedAt: string | null; profileId: string | null; tiktokDelivery?: "direct" | "inbox" | null; accountKind?: "profile" | "page" | null; gains?: string[] | null; youtubeManage?: boolean };
 
 // The filter: every account, one profile, or the accounts in no profile.
 type Filter = "all" | "none" | string;
@@ -158,6 +158,9 @@ export function ConnectionsView(props: {
         <span className="mt-0.5 block text-xs text-ps-subtle">{a.lastPostedAt ? `Last post ${ago(a.lastPostedAt, now)}` : `Connected ${ago(a.connectedAt, now)}`}</span>
       </span>
       {a.health === "needs_attention" ? <Status tone="attention" label="Needs attention" /> : <Status tone="live" label="Connected" />}
+      {a.platform === "youtube" && a.youtubeManage && a.health !== "needs_attention" && (
+        <Link href={`/beta/accounts/${a.id}/videos`} data-attr="youtube-videos" className={cn(btn, "inline-flex items-center")}>Videos</Link>
+      )}
       {canEdit && a.platform === "tiktok" && a.tiktokDelivery && (
         <label className="flex items-center gap-1.5 text-xs text-ps-subtle">
           AI posts

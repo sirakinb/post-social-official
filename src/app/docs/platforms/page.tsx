@@ -66,6 +66,7 @@ const PLATFORMS: Platform[] = [
       "A Short is vertical or square and up to 3 minutes. Anything wider or longer posts as a regular video; you can also choose.",
       "Regular videos can be up to 12 hours on YouTube. Files can be up to 20 GB here with a card on file, and 1 GB on the Free plan. YouTube limits channels that haven't verified a phone number to 15 minutes.",
       "A title is required, up to 100 characters. Descriptions up to 5,000 characters. Neither can contain < or >.",
+      "Scheduled visibility uses YouTube's own scheduling: the video goes up private and YouTube makes it public at your time, after it has finished processing. Add end screens and cards in YouTube Studio before then; no app can set those.",
       "You choose who can see it: public, unlisted or private.",
       "Optional: tags (500 characters in all), a category, made for kids, and whether subscribers are told.",
       "Cover: an image from your media library or a frame of the video.",

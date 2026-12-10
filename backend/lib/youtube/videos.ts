@@ -443,6 +443,10 @@ export async function deleteYouTubeVideo(deps: YouTubeDeps, caller: Caller, inpu
   await countChange(deps, channel);
   await youtube(deps, channel.token, `/videos?id=${encodeURIComponent(id)}`, { method: "DELETE" });
   await deps.sql(`UPDATE public.inbox_comments SET deleted_at = now() WHERE connected_account_id = $1 AND platform_post_id = $2 AND deleted_at IS NULL`, [channel.id, id]);
+  // The video is gone, so nothing should still link to it: a post made here keeps its record
+  // without the link, and a video read from the channel leaves the stats.
+  await deps.sql(`UPDATE public.destinations SET live_url = NULL WHERE connected_account_id = $1 AND platform_request_id = $2`, [channel.id, id]);
+  await deps.sql(`DELETE FROM public.account_posts WHERE connected_account_id = $1 AND platform_post_id = $2`, [channel.id, id]);
   await audit(deps, caller, channel, "youtube.video_deleted", `Deleted the YouTube video ${String(snippet.title ?? id)}`, { video_id: id, title: snippet.title ?? null });
   return { video_id: id, deleted: true };
 }

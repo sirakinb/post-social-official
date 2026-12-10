@@ -131,6 +131,12 @@ export async function setConversationStatus(deps: InboxDeps, caller: Caller, inp
 
 // --- Comments -------------------------------------------------------------------------
 
+// Our replies to the comment `c` that are stored as their own rows (YouTube's are).
+const OWN_REPLIES = `public.inbox_comments r WHERE r.connected_account_id = c.connected_account_id AND r.parent_comment_id = c.platform_comment_id AND r.from_account`;
+// The reply was deleted and no other stands: the comment no longer reads as replied. The
+// stored replied_at stays, because automations use it to never answer a comment twice.
+const REPLY_DELETED = `(EXISTS (SELECT 1 FROM ${OWN_REPLIES} AND r.deleted_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM ${OWN_REPLIES} AND r.deleted_at IS NULL))`;
+
 export async function listComments(deps: InboxDeps, caller: Caller, input: { workspace_id?: unknown; filter?: unknown; account_id?: unknown; platform_post_id?: unknown; limit?: unknown; offset?: unknown }) {
   const workspaceId = requireUuid(input.workspace_id, "Workspace");
   await membership(deps.sql, caller, workspaceId, false);
@@ -140,7 +146,8 @@ export async function listComments(deps: InboxDeps, caller: Caller, input: { wor
   const postId = typeof input.platform_post_id === "string" && input.platform_post_id ? input.platform_post_id : null;
   const { limit, offset } = page(input);
   const comments = await deps.sql(
-    `SELECT c.id, c.platform_comment_id, c.platform_post_id, c.commenter_username, c.text, c.hidden, c.replied_at, c.dm_sent_at, c.created_at, c.contact_id,
+    `SELECT c.id, c.platform_comment_id, c.platform_post_id, c.commenter_username, c.text, c.hidden,
+            CASE WHEN ${REPLY_DELETED} THEN NULL ELSE c.replied_at END AS replied_at, c.dm_sent_at, c.created_at, c.contact_id,
             (a.platform NOT IN ('threads', 'linkedin', 'youtube') AND c.dm_sent_at IS NULL AND c.created_at > now() - interval '${PRIVATE_REPLY_DAYS} days') AS can_dm,
             (a.platform <> 'threads') AS can_delete,
             -- LinkedIn has no hiding for apps; its comments can be deleted instead.
@@ -160,7 +167,7 @@ export async function listComments(deps: InboxDeps, caller: Caller, input: { wor
              WHERE o.status <> 'sent') AS pending
      FROM public.inbox_comments c JOIN public.connected_accounts a ON a.id = c.connected_account_id
      WHERE c.workspace_id = $1 AND NOT c.from_account AND c.deleted_at IS NULL
-       AND ($2 = 'all' OR ($2 = 'unreplied' AND c.replied_at IS NULL AND c.dm_sent_at IS NULL AND NOT c.hidden) OR ($2 = 'hidden' AND c.hidden))
+       AND ($2 = 'all' OR ($2 = 'unreplied' AND (c.replied_at IS NULL OR ${REPLY_DELETED}) AND c.dm_sent_at IS NULL AND NOT c.hidden) OR ($2 = 'hidden' AND c.hidden))
        AND ($3::uuid IS NULL OR c.connected_account_id = $3) AND ($4::text IS NULL OR c.platform_post_id = $4)
      ORDER BY c.created_at DESC LIMIT $5 OFFSET $6`,
     [workspaceId, filter, accountId, postId, limit, offset],

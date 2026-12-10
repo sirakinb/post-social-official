@@ -206,7 +206,11 @@ describe("a video that is already up", () => {
     expect(calls.at(-1)!.url.searchParams.get("id")).toBe("a-b_c1");
     expect(writes[0].query).toContain("UPDATE public.inbox_comments SET deleted_at = now()");
     expect(writes[0].params).toEqual([ACCOUNT, "a-b_c1"]);
-    expect(writes[1].params.slice(3, 6)).toEqual(["youtube.video_deleted", ACCOUNT, "Deleted the YouTube video Old title"]);
+    // Nothing keeps linking to a video that is gone: the post's link, and its line in the channel's stats.
+    expect(writes[1].query).toContain("UPDATE public.destinations SET live_url = NULL WHERE connected_account_id = $1 AND platform_request_id = $2");
+    expect(writes[2].query).toContain("DELETE FROM public.account_posts WHERE connected_account_id = $1 AND platform_post_id = $2");
+    expect([writes[1].params, writes[2].params]).toEqual([[ACCOUNT, "a-b_c1"], [ACCOUNT, "a-b_c1"]]);
+    expect(writes[3].params.slice(3, 6)).toEqual(["youtube.video_deleted", ACCOUNT, "Deleted the YouTube video Old title"]);
     // Someone else's video is never deleted: it isn't found on this channel.
     const theirs = setup([mine, current({}, "UCsomeone")]);
     await expect(deleteYouTubeVideo(theirs.deps, agent(), { ...input, video_id: "a-b_c1" })).rejects.toThrow("couldn't find that video");

@@ -150,6 +150,9 @@ function choiceFromOptions(platform: Platform, o: Record<string, unknown>): Plat
         madeForKids: o.made_for_kids === true ? true : undefined,
         notifySubscribers: o.notify_subscribers === false ? false : undefined,
         playlistId: str("playlist_id"),
+        publishAt: str("publish_at"),
+        syntheticMedia: o.contains_synthetic_media === true ? true : undefined,
+        paidPromotion: o.paid_promotion === true ? true : undefined,
       };
     case "tiktok":
       return {

@@ -23,6 +23,10 @@ export type PlatformChoice = {
   madeForKids?: boolean;
   notifySubscribers?: boolean;
   playlistId?: string;
+  // YouTube's own scheduling: when YouTube makes the (private) upload public, ISO 8601.
+  publishAt?: string;
+  syntheticMedia?: boolean; // realistic altered or AI-made content
+  paidPromotion?: boolean;
   trialReel?: "manual" | "auto"; // instagram reels
   tiktok?: TikTokChoice;
 };
@@ -139,7 +143,9 @@ function baseOptions(account: ComposerAccount, choice: PlatformChoice, shared: s
       return {
         media_type: mediaType,
         title: choice.title ?? defaultTitle(shared),
-        privacy_status: choice.privacy ?? "public",
+        // With a release time the upload is private until YouTube makes it public.
+        privacy_status: choice.publishAt ? "private" : (choice.privacy ?? "public"),
+        ...(choice.publishAt ? { publish_at: choice.publishAt } : {}),
         ...(choice.caption !== undefined ? { description: choice.caption } : {}),
         ...(tags.length ? { tags } : {}),
         ...(choice.category ? { category: choice.category } : {}),
@@ -147,6 +153,8 @@ function baseOptions(account: ComposerAccount, choice: PlatformChoice, shared: s
         ...(choice.notifySubscribers === false ? { notify_subscribers: false } : {}),
         // A playlist needs a channel that allowed managing it; the choice is dropped otherwise.
         ...(choice.playlistId && account.youtubeManage ? { playlist_id: choice.playlistId } : {}),
+        ...(choice.syntheticMedia ? { contains_synthetic_media: true } : {}),
+        ...(choice.paidPromotion ? { paid_promotion: true } : {}),
       };
     }
     case "tiktok": {

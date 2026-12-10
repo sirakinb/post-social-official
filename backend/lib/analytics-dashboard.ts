@@ -380,7 +380,8 @@ export async function analyticsDashboard(sql: Sql, caller: Caller, platforms: Pl
          CASE WHEN m.extra->>'avg_view_seconds' ~ '^[0-9.]+$' THEN (m.extra->>'avg_view_seconds')::numeric END AS avg_view_seconds,
          CASE WHEN m.extra->>'avg_view_percent' ~ '^[0-9.]+$' THEN (m.extra->>'avg_view_percent')::numeric END AS avg_view_percent,
          a.display_name AS account,
-         CASE WHEN m.platform = 'youtube' AND $5 = ANY(a.scopes) THEN d.platform_request_id END AS youtube_video_id,
+         -- A video deleted from YouTube has lost its link, and can't be edited either.
+         CASE WHEN m.platform = 'youtube' AND $5 = ANY(a.scopes) AND d.live_url IS NOT NULL THEN d.platform_request_id END AS youtube_video_id,
          CASE WHEN EXISTS (SELECT 1 FROM public.post_media pm JOIN public.media_assets ma ON ma.id = pm.media_asset_id WHERE pm.post_id = m.post_id AND ma.media_type = 'video') THEN 'video'
               WHEN (SELECT count(*) FROM public.post_media pm WHERE pm.post_id = m.post_id) > 1 THEN 'carousel'
               WHEN EXISTS (SELECT 1 FROM public.post_media pm WHERE pm.post_id = m.post_id) THEN 'photo'

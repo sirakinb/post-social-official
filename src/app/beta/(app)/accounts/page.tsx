@@ -6,6 +6,7 @@ import { callServer, loadViewer } from "@/lib/beta/workspace";
 import { pageReadsViaApi } from "@/lib/sign-in/rules";
 import { hideGetStarted } from "./actions";
 import { reconnectGains } from "../../../../../backend/lib/connections/upgrades";
+import { canManageYouTube } from "../../../../../backend/lib/connections/youtube-access";
 import { ConnectionsView, type Profile, type SocialAccount } from "./connections-view";
 
 export const metadata = { title: "Accounts · Post Social" };
@@ -88,6 +89,8 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
     profileId: a.profile_id ?? null,
     tiktokDelivery: deliveryKnown ? (delivery.get(a.id) ?? null) : null,
     // What a reconnect would turn on (Inbox, official stats); unknown before the migration.
+    // A YouTube channel that allowed managing it gets a Videos page.
+    youtubeManage: a.platform === "youtube" && canManageYouTube(a.scopes ?? null),
     gains: a.last_connected_at === undefined ? null : reconnectGains({ platform: a.platform, health: a.health, scopes: a.scopes ?? null, lastConnectedAt: a.last_connected_at }),
   }));
 
