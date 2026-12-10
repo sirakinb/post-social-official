@@ -24,6 +24,20 @@ export type YouTubeOptions = {
   made_for_kids?: boolean;
   notify_subscribers?: boolean;
   playlist_id?: string;
+  // YouTube's own scheduling: the video goes up private, and YouTube makes it public at this
+  // time (ISO 8601). It has finished processing by then, and end screens and cards can be
+  // added in YouTube Studio first.
+  publish_at?: string;
+  // What YouTube asks creators to declare: realistic altered or AI-made content, and paid
+  // promotion.
+  contains_synthetic_media?: boolean;
+  paid_promotion?: boolean;
+  embeddable?: boolean; // false: can't be embedded on other sites
+  public_stats_viewable?: boolean; // false: hides the extended stats on the watch page
+  license?: "youtube" | "creative_commons";
+  language?: string; // the title and description's language, e.g. "en" or "pt-BR"
+  audio_language?: string; // the language spoken in the video
+  recording_date?: string; // YYYY-MM-DD
 };
 // YouTube's video categories (the ones every region can upload to), by a short name.
 export const YOUTUBE_CATEGORIES: Record<string, { id: string; label: string }> = {
@@ -43,6 +57,42 @@ export const YOUTUBE_CATEGORIES: Record<string, { id: string; label: string }> =
   science: { id: "28", label: "Science & Technology" },
   nonprofits: { id: "29", label: "Nonprofits & Activism" },
 };
+// A language as YouTube takes it: "en", "es", "pt-BR", "zh-Hans".
+export const YOUTUBE_LANGUAGE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/;
+export const YOUTUBE_LICENSES = { youtube: "youtube", creative_commons: "creativeCommon" } as const;
+// YouTube publishes a video at once when its release time has passed, so a time this close
+// is refused instead.
+export const YOUTUBE_SCHEDULE_LEAD_MS = 5 * 60_000;
+
+// A release time for YouTube's own scheduling, as YouTube wants it, or the reason it can't
+// be used. Needs a time zone: "9 AM" means a different moment in every one of them.
+export function youtubePublishAt(value: unknown, now: number): { at: string } | { problem: string } {
+  const text = typeof value === "string" ? value.trim() : "";
+  const time = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(text) ? Date.parse(text) : NaN;
+  if (Number.isNaN(time)) return { problem: "publish_at must be a time with a time zone, like 2027-01-15T09:00:00-05:00." };
+  if (time - now < YOUTUBE_SCHEDULE_LEAD_MS) return { problem: "publish_at must be at least 5 minutes from now (or from when the post is sent): YouTube publishes a video at once when its time has passed." };
+  return { at: new Date(time).toISOString() };
+}
+
+const TIMESTAMP_LINE = /^\s*(?:\(|\[)?((?:\d{1,2}:)?\d{1,2}:\d{2})(?:\)|\])?(?=\s|$)/;
+const stampSeconds = (stamp: string) => stamp.split(":").map(Number).reduce((total, part) => total * 60 + part, 0);
+
+// YouTube turns timestamps in a description into chapters, but only when there are at least
+// three, the first is 0:00, they go up, and each chapter is at least 10 seconds long. Says
+// why a description's timestamps won't make chapters, or null when they will (or it has none).
+export function chapterProblem(description: string): string | null {
+  const stamps = description.split(/\r?\n/).map((line) => TIMESTAMP_LINE.exec(line)?.[1]).filter((s): s is string => Boolean(s));
+  if (!stamps.length) return null;
+  const times = stamps.map(stampSeconds);
+  if (times[0] !== 0) return "These timestamps won't make chapters: the first one has to be 0:00.";
+  if (stamps.length < 3) return "These timestamps won't make chapters: YouTube needs at least three.";
+  for (let i = 1; i < times.length; i++) {
+    if (times[i] <= times[i - 1]) return `These timestamps won't make chapters: ${stamps[i]} isn't after ${stamps[i - 1]}.`;
+    if (times[i] - times[i - 1] < 10) return `These timestamps won't make chapters: ${stamps[i - 1]} to ${stamps[i]} is under 10 seconds.`;
+  }
+  return null;
+}
+
 export const YOUTUBE_SHORT_MAX_SECONDS = 180;
 export const YOUTUBE_VIDEO_MAX_SECONDS = 12 * 3600;
 // YouTube counts a tag list as one line: the tags, a comma between each, and quotes around
@@ -132,7 +182,7 @@ const KNOWN_OPTIONS: Record<Platform, readonly string[]> = {
   instagram: ["media_type", "caption", "trial_reel"],
   facebook: ["media_type", "message", "link", "title"],
   threads: ["media_type", "text"],
-  youtube: ["media_type", "title", "description", "privacy_status", "tags", "category", "made_for_kids", "notify_subscribers", "playlist_id"],
+  youtube: ["media_type", "title", "description", "privacy_status", "tags", "category", "made_for_kids", "notify_subscribers", "playlist_id", "publish_at", "contains_synthetic_media", "paid_promotion", "embeddable", "public_stats_viewable", "license", "language", "audio_language", "recording_date"],
   tiktok: ["delivery_mode", "media_type", "title", "privacy_level", "comments_enabled", "duet_enabled", "stitch_enabled", "disclose_your_brand", "disclose_branded_content", "ai_generated"],
   linkedin: ["media_type", "visibility", "text", "title"],
   bluesky: ["media_type", "text", "alt_text"],
@@ -221,9 +271,19 @@ function normalizeKind(platform: Platform, raw: unknown): { options?: Destinatio
       return { options: { kind: "threads", media_type, text: str("text") }, problems: [] };
     }
     case "youtube": {
-      const privacy_status = pick("privacy_status", ["public", "unlisted", "private"] as const);
-      if (!privacy_status) return { problems: ["Choose who can see the YouTube video: public, unlisted or private."] };
       const given = (key: string) => input[key] !== undefined && input[key] !== null && input[key] !== "";
+      // With publish_at the video is private until YouTube releases it, so that is the only
+      // visibility that goes with it (and the one assumed when none is given).
+      const publish_at = given("publish_at") ? String(input.publish_at).trim() : undefined;
+      const privacy_status = pick("privacy_status", ["public", "unlisted", "private"] as const, publish_at ? "private" : undefined);
+      if (!privacy_status) return { problems: ["Choose who can see the YouTube video: public, unlisted or private."] };
+      if (publish_at && privacy_status !== "private") return { problems: ["With publish_at the video is private until YouTube makes it public at that time. Leave privacy_status out, or set it to private."] };
+      for (const key of ["contains_synthetic_media", "paid_promotion", "embeddable", "public_stats_viewable"]) if (given(key) && typeof input[key] !== "boolean") return { problems: [`${key} must be true or false.`] };
+      const license = pick("license", ["youtube", "creative_commons"] as const);
+      if (given("license") && !license) return { problems: ["license must be youtube or creative_commons."] };
+      for (const key of ["language", "audio_language"]) if (given(key) && !(typeof input[key] === "string" && YOUTUBE_LANGUAGE.test(input[key] as string))) return { problems: [`${key} must be a language code like en, es or pt-BR.`] };
+      const recording_date = str("recording_date")?.trim();
+      if (given("recording_date") && !(recording_date && /^\d{4}-\d{2}-\d{2}$/.test(recording_date) && !Number.isNaN(Date.parse(`${recording_date}T00:00:00Z`)))) return { problems: ["recording_date must be a date like 2027-01-15."] };
       const media_type = pick("media_type", ["short", "video"] as const);
       if (given("media_type") && !media_type) return { problems: ["Choose a YouTube post type: short or video, or leave it out to follow the video."] };
       const category = str("category")?.trim().toLowerCase();
@@ -246,6 +306,15 @@ function normalizeKind(platform: Platform, raw: unknown): { options?: Destinatio
           ...(input.made_for_kids === true ? { made_for_kids: true } : {}),
           ...(input.notify_subscribers === false ? { notify_subscribers: false } : {}),
           ...(playlist_id ? { playlist_id } : {}),
+          ...(publish_at ? { publish_at } : {}),
+          ...(input.contains_synthetic_media === true ? { contains_synthetic_media: true } : {}),
+          ...(input.paid_promotion === true ? { paid_promotion: true } : {}),
+          ...(input.embeddable === false ? { embeddable: false } : {}),
+          ...(input.public_stats_viewable === false ? { public_stats_viewable: false } : {}),
+          ...(license === "creative_commons" ? { license } : {}),
+          ...(given("language") ? { language: String(input.language) } : {}),
+          ...(given("audio_language") ? { audio_language: String(input.audio_language) } : {}),
+          ...(recording_date ? { recording_date } : {}),
         },
         problems: [],
       };
@@ -374,6 +443,9 @@ export function destinationProblems(args: {
   capabilities?: Capabilities;
   // The cover image's facts when options.cover_media_id is set (omit if it can't be loaded).
   cover?: MediaFacts;
+  // When the post will be sent, in ms (its scheduled time; left out: now). A YouTube release
+  // time (publish_at) has to come after it.
+  sendAt?: number;
 }): string[] {
   const { options, media, capabilities } = args;
   const caption = captionFor(options, args.caption).trim();
@@ -491,6 +563,10 @@ export function destinationProblems(args: {
       if (tags.some((t) => /[<>,]/.test(t))) problems.push("YouTube tags can't contain commas, < or >.");
       if (youtubeTagsLength(tags) > 500) problems.push(`YouTube tags can be at most 500 characters in all; these are ${youtubeTagsLength(tags)}.`);
       if (options.playlist_id && capabilities?.youtube_manage === false) problems.push("Adding to a playlist needs this YouTube channel to allow managing it. Reconnect YouTube and allow it, or leave the playlist out.");
+      if (options.publish_at) {
+        const release = youtubePublishAt(options.publish_at, Math.max(args.sendAt ?? 0, Date.now()));
+        if ("problem" in release) problems.push(release.problem);
+      }
       break;
     }
 
