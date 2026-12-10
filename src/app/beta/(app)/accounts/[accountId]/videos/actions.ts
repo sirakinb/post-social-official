@@ -37,12 +37,15 @@ export type Video = VideoSummary & {
   description: string; tags: string[]; category: string | null; made_for_kids: boolean;
   contains_synthetic_media: boolean | null; paid_promotion: boolean | null; embeddable: boolean | null; public_stats_viewable: boolean | null;
   license: "youtube" | "creative_commons" | null; language: string | null; audio_language: string | null; recording_date: string | null; chapters_note?: string;
+  translations?: Record<string, { title: string; description: string }>;
 };
 // publish_at null calls a planned release off.
 export type VideoChanges = {
   title?: string; description?: string; tags?: string[]; category?: string; privacy_status?: string; publish_at?: string | null; made_for_kids?: boolean;
   contains_synthetic_media?: boolean; paid_promotion?: boolean; embeddable?: boolean; public_stats_viewable?: boolean; license?: string;
   language?: string; audio_language?: string; recording_date?: string; thumbnail_media_id?: string; playlist_id?: string;
+  // A language's title and description, or null to remove that language.
+  translations?: Record<string, { title: string; description: string } | null>;
 };
 export type Caption = { id: string; language: string; name: string; kind: string; draft: boolean; updated_at: string | null };
 type Channel = { workspaceId: string; accountId: string };
@@ -76,4 +79,34 @@ export async function addCaptions(t: Target, language: string, name: string, con
 }
 export async function deleteCaptions(c: Channel, captionId: string) {
   return youtube<{ deleted: boolean }>({ action: "delete_youtube_captions", ...channel(c), caption_id: captionId }, false);
+}
+
+export type Playlist = { id: string; title: string; description: string; privacy_status: string | null; videos: number | null; url: string };
+export type PlaylistVideo = { video_id: string; url: string; title: string; position: number | null; privacy_status: string | null };
+type InPlaylist = Channel & { playlistId: string };
+const playlist = (p: InPlaylist) => ({ ...channel(p), playlist_id: p.playlistId });
+
+export async function listPlaylistsInFull(c: Channel) {
+  return youtube<{ playlists: Playlist[]; next_cursor: string | null }>({ action: "youtube_playlists", ...channel(c) }, false);
+}
+export async function updatePlaylist(p: InPlaylist, changes: { title?: string; description?: string; privacy_status?: string }) {
+  return youtube<{ playlist: Playlist }>({ action: "update_youtube_playlist", ...playlist(p), ...changes }, false);
+}
+export async function deletePlaylist(p: InPlaylist) {
+  return youtube<{ deleted: boolean }>({ action: "delete_youtube_playlist", ...playlist(p) }, false);
+}
+export async function listPlaylistVideos(p: InPlaylist) {
+  return youtube<{ videos: PlaylistVideo[]; next_cursor: string | null }>({ action: "youtube_playlist_videos", ...playlist(p) }, false);
+}
+export async function moveInPlaylist(p: InPlaylist, videoId: string, position: number) {
+  return youtube<{ position: number }>({ action: "move_in_youtube_playlist", ...playlist(p), video_id: videoId, position }, false);
+}
+export async function removeFromPlaylist(p: InPlaylist, videoId: string) {
+  return youtube<{ removed: boolean }>({ action: "remove_from_youtube_playlist", ...playlist(p), video_id: videoId }, false);
+}
+export async function setPlaylistCover(p: InPlaylist, mediaId: string) {
+  return youtube<{ cover_set: boolean }>({ action: "set_youtube_playlist_cover", ...playlist(p), media_id: mediaId }, false);
+}
+export async function removePlaylistCover(p: InPlaylist) {
+  return youtube<{ cover_removed: boolean }>({ action: "remove_youtube_playlist_cover", ...playlist(p) }, false);
 }

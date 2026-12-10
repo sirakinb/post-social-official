@@ -51,10 +51,13 @@ export function VideosView(props: { workspaceId: string; accountId: string; chan
           <Link href="/beta/accounts" className="text-xs text-ps-muted hover:text-ps-text">← Accounts</Link>
           <h1 className="m-0 truncate text-lg font-medium">{props.channelName}: videos</h1>
         </div>
-        <label className="flex items-center gap-2">
-          <span className="sr-only">Find a video by its title</span>
-          <input value={find} onChange={(e) => setFind(e.target.value)} type="search" placeholder="Find by title" className="h-9 w-[240px] max-w-full rounded-lg border border-ps-line-strong bg-ps-ground px-3 text-[13px]" />
-        </label>
+        <div className="flex flex-wrap items-center gap-4">
+          <Link href={`/beta/accounts/${accountId}/playlists`} className="text-[13px] text-ps-plum-soft hover:underline">Playlists</Link>
+          <label className="flex items-center gap-2">
+            <span className="sr-only">Find a video by its title</span>
+            <input value={find} onChange={(e) => setFind(e.target.value)} type="search" placeholder="Find by title" className="h-9 w-[240px] max-w-full rounded-lg border border-ps-line-strong bg-ps-ground px-3 text-[13px]" />
+          </label>
+        </div>
       </div>
 
       {error && <p role="alert" className="m-0 rounded-lg border border-ps-failed/30 bg-ps-failed/[0.08] px-3 py-2 text-ps-failed-text">{error}</p>}

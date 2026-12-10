@@ -28,7 +28,7 @@ describe("the video editor", () => {
 
   it("saves only what was changed", async () => {
     actions.updateVideo.mockImplementation(async (_t, changes) => ({ ok: true, data: { video: video({ title: changes.title, contains_synthetic_media: true }) } }));
-    show();
+    show(video({ contains_synthetic_media: false }));
     expect(saveButton().disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "New title" } });
     fireEvent.click(screen.getByLabelText("Has realistic altered or AI-made content"));
@@ -74,6 +74,35 @@ describe("the video editor", () => {
     expect(saveButton().disabled).toBe(true);
   });
 
+  it("asks yes or no for a declaration YouTube doesn't report, and leaves it alone otherwise", async () => {
+    actions.updateVideo.mockResolvedValue({ ok: true, data: { video: video() } });
+    show(); // contains_synthetic_media and paid_promotion are both unknown (null)
+    expect(screen.queryByRole("checkbox", { name: "Has realistic altered or AI-made content" })).toBeNull();
+    expect(screen.getAllByText(/YouTube doesn't show apps how this is set now/)).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText(/^Contains a paid promotion/), { target: { value: "no" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(actions.updateVideo).toHaveBeenCalledWith(target, { paid_promotion: false }));
+  });
+
+  it("adds a translation and removes one, once the video's own language is known", async () => {
+    actions.updateVideo.mockImplementation(async (_t, changes) => ({ ok: true, data: { video: video({ translations: changes.translations.es ? { fr: { title: "Titre", description: "" }, es: changes.translations.es } : {} }) } }));
+    show(video({ translations: { fr: { title: "Titre", description: "" } } }));
+    expect(screen.getByText("Titre")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Translation language"), { target: { value: "es" } });
+    fireEvent.change(screen.getByLabelText("Translated title"), { target: { value: "Título" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add translation" }));
+    await waitFor(() => expect(actions.updateVideo).toHaveBeenCalledWith(target, { translations: { es: { title: "Título", description: "" } } }));
+    await waitFor(() => expect(screen.getByText("Título")).toBeTruthy());
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+    await waitFor(() => expect(actions.updateVideo).toHaveBeenLastCalledWith(target, { translations: { fr: null } }));
+  });
+
+  it("says to set the video's language before translating", () => {
+    show(video({ language: null }));
+    expect(screen.getByText(/first say which language the title and description are in/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add translation" })).toBeNull();
+  });
+
   it("points to YouTube Studio for what no app can change", () => {
     show();
     expect(screen.getByRole("link", { name: "Open this video in YouTube Studio" })).toHaveAttribute("href", "https://studio.youtube.com/video/vid_one1/edit");
@@ -108,7 +137,7 @@ describe("the video editor", () => {
       // YouTube's automatic track can't be deleted here: only the channel's own has the button.
       expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1);
 
-      fireEvent.change(screen.getByLabelText("Language"), { target: { value: "es" } });
+      fireEvent.change(screen.getByLabelText("Subtitle language"), { target: { value: "es" } });
       // jsdom's File has no text(); browsers do.
       const file = Object.assign(new File(["x"], "es.srt", { type: "application/x-subrip" }), { text: async () => "1\n00:00:01,000 --> 00:00:04,000\nHola.\n" });
       fireEvent.change(screen.getByLabelText("Subtitle file (.srt or .vtt)"), { target: { files: [file] } });

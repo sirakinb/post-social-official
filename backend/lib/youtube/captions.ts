@@ -4,7 +4,7 @@
 // they count for more against the channel's changes for the day.
 import { ApiError, type Caller } from "../access";
 import { YOUTUBE_LANGUAGE } from "../publishing/validate";
-import { audit, channelFor, countChange, videoId, words, youtube, type Json, type YouTubeDeps } from "./videos";
+import { audit, channelFor, countChange, videoId, withDetails, words, youtube, type Json, type YouTubeDeps } from "./videos";
 
 // As much subtitle text as one request to our API carries (several hours of speech).
 export const CAPTIONS_MAX_CHARS = 200_000;
@@ -40,20 +40,8 @@ export async function addYouTubeCaptions(deps: YouTubeDeps, caller: Caller, inpu
   if (!content.includes("-->")) throw new ApiError(400, "That doesn't look like a subtitle file. Use SubRip (.srt) or WebVTT (.vtt), where each line has a time like 00:00:01,000 --> 00:00:04,000.");
   const channel = await channelFor(deps, caller, input, true);
   await countChange(deps, channel, ADD_WEIGHT);
-  const boundary = `postsocial-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
-  const body = [
-    `--${boundary}`,
-    "Content-Type: application/json; charset=UTF-8",
-    "",
-    JSON.stringify({ snippet: { videoId: id, language: input.language, name, isDraft: false } }),
-    `--${boundary}`,
-    "Content-Type: application/octet-stream",
-    "",
-    content,
-    `--${boundary}--`,
-    "",
-  ].join("\r\n");
-  const created = await youtube(deps, channel.token, "/captions?part=snippet&uploadType=multipart", { method: "POST", upload: { contentType: `multipart/related; boundary=${boundary}`, bytes: body } });
+  const upload = withDetails({ snippet: { videoId: id, language: input.language, name, isDraft: false } }, { contentType: "application/octet-stream", bytes: content });
+  const created = await youtube(deps, channel.token, "/captions?part=snippet&uploadType=multipart", { method: "POST", upload });
   const caption = captionOf(created);
   await audit(deps, caller, channel, "youtube.captions_added", `Added ${input.language} subtitles to a YouTube video`, { video_id: id, caption_id: caption.id, language: input.language });
   return { caption };

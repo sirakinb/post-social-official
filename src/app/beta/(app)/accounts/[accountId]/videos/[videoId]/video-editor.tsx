@@ -21,12 +21,15 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((t, 
 
 type Form = {
   title: string; description: string; tags: string; category: string; privacy: string; release: string; kids: boolean; synthetic: boolean; paid: boolean; embeddable: boolean; stats: boolean;
+  // For a declaration YouTube doesn't report back: "" leaves it as it is.
+  syntheticSet: "" | "yes" | "no"; paidSet: "" | "yes" | "no";
   license: string; language: string; audioLanguage: string; recorded: string; thumbnail: string; playlist: string;
 };
 const formOf = (v: Video): Form => ({
   title: v.title, description: v.description, tags: v.tags.join(", "), category: v.category ?? "people", privacy: v.privacy_status ?? "public", release: toLocalField(v.publish_at), kids: v.made_for_kids,
   // YouTube doesn't always say these two; unsaid counts as no. Embedding and stats are on unless turned off.
   synthetic: v.contains_synthetic_media === true, paid: v.paid_promotion === true, embeddable: v.embeddable !== false, stats: v.public_stats_viewable !== false,
+  syntheticSet: "", paidSet: "",
   license: v.license ?? "youtube", language: v.language ?? "", audioLanguage: v.audio_language ?? "", recorded: v.recording_date ?? "", thumbnail: "", playlist: "",
 });
 
@@ -43,8 +46,10 @@ export function changesOf(form: Form, v: Video): VideoChanges {
     // A release time only goes with a private video; emptied, a planned release is called off.
     ...(form.privacy === "private" && form.release !== was.release ? { publish_at: form.release ? fromLocalField(form.release) : null } : {}),
     ...(form.kids !== was.kids ? { made_for_kids: form.kids } : {}),
-    ...(form.synthetic !== was.synthetic ? { contains_synthetic_media: form.synthetic } : {}),
-    ...(form.paid !== was.paid ? { paid_promotion: form.paid } : {}),
+    // YouTube reports these two only sometimes. Known: the box is the setting. Unknown: sent
+    // only when the person says yes or no.
+    ...(v.contains_synthetic_media === null ? (form.syntheticSet ? { contains_synthetic_media: form.syntheticSet === "yes" } : {}) : form.synthetic !== was.synthetic ? { contains_synthetic_media: form.synthetic } : {}),
+    ...(v.paid_promotion === null ? (form.paidSet ? { paid_promotion: form.paidSet === "yes" } : {}) : form.paid !== was.paid ? { paid_promotion: form.paid } : {}),
     ...(form.embeddable !== was.embeddable ? { embeddable: form.embeddable } : {}),
     ...(form.stats !== was.stats ? { public_stats_viewable: form.stats } : {}),
     ...(form.license !== was.license ? { license: form.license } : {}),
@@ -180,18 +185,31 @@ export function VideoEditor(props: { workspaceId: string; accountId: string; vid
             <div className="mt-3 flex flex-col gap-3">
               {(
                 [
-                  ["kids", "Made for kids"],
-                  ["synthetic", "Has realistic altered or AI-made content"],
-                  ["paid", "Contains a paid promotion"],
-                  ["embeddable", "Other sites may embed it"],
-                  ["stats", "Show the extended stats publicly"],
+                  ["kids", "Made for kids", true],
+                  ["synthetic", "Has realistic altered or AI-made content", video.contains_synthetic_media !== null],
+                  ["paid", "Contains a paid promotion", video.paid_promotion !== null],
+                  ["embeddable", "Other sites may embed it", true],
+                  ["stats", "Show the extended stats publicly", true],
                 ] as const
-              ).map(([key, text]) => (
-                <label key={key} className="flex items-center gap-2 text-[13px]">
-                  <input type="checkbox" className="h-4 w-4 accent-[#9B6CFF]" checked={form[key]} onChange={(e) => set({ [key]: e.target.checked })} />
-                  {text}
-                </label>
-              ))}
+              ).map(([key, text, known]) =>
+                known ? (
+                  <label key={key} className="flex items-center gap-2 text-[13px]">
+                    <input type="checkbox" className="h-4 w-4 accent-[#9B6CFF]" checked={form[key]} onChange={(e) => set({ [key]: e.target.checked })} />
+                    {text}
+                  </label>
+                ) : (
+                  // YouTube doesn't tell apps how this one is set, so there is nothing to tick or untick.
+                  <label key={key} className="flex flex-wrap items-center gap-2 text-[13px]">
+                    <span>{text}</span>
+                    <select value={form[`${key}Set` as "syntheticSet" | "paidSet"]} onChange={(e) => set({ [`${key}Set`]: e.target.value })} className={cn(field, "w-auto")}>
+                      <option value="">Leave as it is</option>
+                      <option value="yes">Yes</option>
+                      <option value="no">No</option>
+                    </select>
+                    <span className="w-full text-xs text-ps-subtle">YouTube doesn&apos;t show apps how this is set now. See it in YouTube Studio.</span>
+                  </label>
+                ),
+              )}
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className={label}>
                   <span className={caption}>License</span>
@@ -238,6 +256,7 @@ export function VideoEditor(props: { workspaceId: string; accountId: string; vid
           </div>
         )}
 
+        <Translations target={target} video={video} canEdit={canEdit} onSaved={(next) => (setVideo(next), setForm((f) => ({ ...f, language: next.language ?? f.language })))} />
         <Subtitles workspaceId={workspaceId} accountId={accountId} videoId={videoId} canEdit={canEdit} />
       </form>
 
@@ -323,14 +342,82 @@ function Subtitles(props: { workspaceId: string; accountId: string; videoId: str
           {canEdit && (
             <div className="flex flex-wrap items-end gap-2">
               <label className="flex flex-col gap-1">
-                <span className={caption}>Language</span>
-                <input value={language} onChange={(e) => setLanguage(e.target.value)} maxLength={20} className={cn(field, "w-[90px]")} />
+                <span className={caption}>Subtitle language</span>
+                <input value={language} onChange={(e) => setLanguage(e.target.value)} maxLength={20} className={cn(field, "w-[120px]")} />
               </label>
               <label className="flex min-w-0 flex-col gap-1">
                 <span className={caption}>Subtitle file (.srt or .vtt)</span>
                 <input type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-xs" />
               </label>
               <button type="button" onClick={add} disabled={busy || !file} className={button}>{busy ? "Adding…" : "Add subtitles"}</button>
+            </div>
+          )}
+        </div>
+      )}
+      {error && <p role="alert" className="m-0 mt-2 text-xs text-ps-failed-text">{error}</p>}
+    </section>
+  );
+}
+
+// The title and description in other languages. YouTube shows a viewer the one that
+// matches their language.
+function Translations(props: { target: { workspaceId: string; accountId: string; videoId: string }; video: Video; canEdit: boolean; onSaved: (video: Video) => void }) {
+  const { target, video, canEdit, onSaved } = props;
+  const [language, setLanguage] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const existing = Object.entries(video.translations ?? {});
+
+  async function send(translations: NonNullable<VideoChanges["translations"]>) {
+    setBusy(true);
+    setError(null);
+    const result = await updateVideo(target, { translations });
+    setBusy(false);
+    if (!result.ok) return setError(result.error);
+    onSaved(result.data.video);
+    setLanguage("");
+    setTitle("");
+    setDescription("");
+  }
+  const code = language.trim();
+
+  return (
+    <section aria-labelledby="translations-title" className="rounded-xl border border-ps-line bg-ps-surface px-3.5 py-3">
+      <h2 id="translations-title" className="m-0 text-[13px] font-medium text-ps-text">Other languages</h2>
+      {!video.language ? (
+        <p className="m-0 mt-1 text-xs text-ps-muted">To add a translation, first say which language the title and description are in: set it under More settings and save.</p>
+      ) : (
+        <div className="mt-2 flex flex-col gap-2">
+          {existing.length === 0 && <p className="m-0 text-xs text-ps-muted">No translations yet. The title and description are in {video.language}.</p>}
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {existing.map(([lang, entry]) => (
+              <li key={lang} className="flex items-center justify-between gap-3 text-[13px]">
+                <span className="min-w-0 truncate"><span className="font-mono text-xs text-ps-subtle">{lang}</span> {entry.title}</span>
+                {canEdit && <button type="button" onClick={() => send({ [lang]: null })} disabled={busy} className="text-xs text-ps-subtle hover:text-ps-failed-text">Remove</button>}
+              </li>
+            ))}
+          </ul>
+          {canEdit && (
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className={caption}>Translation language</span>
+                  <input value={language} onChange={(e) => setLanguage(e.target.value)} placeholder="es" maxLength={20} className={cn(field, "w-[140px]")} />
+                </label>
+                <label className="flex min-w-[220px] flex-1 flex-col gap-1">
+                  <span className={caption}>Translated title</span>
+                  <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={100} className={field} />
+                </label>
+              </div>
+              <label className="flex flex-col gap-1">
+                <span className={caption}>Translated description</span>
+                <textarea value={description} rows={4} maxLength={5000} onChange={(e) => setDescription(e.target.value)} className={cn(field, "h-auto resize-y py-2 font-[inherit]")} />
+              </label>
+              <div>
+                <button type="button" onClick={() => send({ [code]: { title: title.trim(), description } })} disabled={busy || !title.trim() || !YOUTUBE_LANGUAGE.test(code) || code === video.language} className={button}>{busy ? "Saving…" : "Add translation"}</button>
+              </div>
             </div>
           )}
         </div>
