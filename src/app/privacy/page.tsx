@@ -25,7 +25,7 @@ export default function PrivacyPage() {
           <h1 className="font-display text-3xl font-semibold text-ink">
             Privacy Policy
           </h1>
-          <p className="mt-2 text-sm text-ink-subtle">Effective July 21, 2026 · Updated November 29, 2026</p>
+          <p className="mt-2 text-sm text-ink-subtle">Effective July 21, 2026 · Updated December 8, 2026</p>
 
           <div className="mt-8 space-y-6 text-ink-muted">
             <p className="text-sm leading-relaxed">
@@ -182,8 +182,10 @@ export default function PrivacyPage() {
               </h2>
               <p className="mt-2 text-sm leading-relaxed">
                 Post Social uses YouTube API Services to publish videos to your
-                YouTube channel and to show you how those videos performed.
-                When you connect YouTube, we request two Google permissions:
+                YouTube channel, to show you how your channel and its videos
+                are doing, and, where you allow it, to manage comments,
+                playlists and videos for you. When you connect YouTube, we
+                request these Google permissions:
               </p>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed">
                 <li>
@@ -192,19 +194,50 @@ export default function PrivacyPage() {
                 </li>
                 <li>
                   <strong className="text-ink">youtube.readonly:</strong> reads
-                  the view, like and comment counts of videos you published
-                  through Post Social, to show them on your Analytics page. We
-                  do not read your watch history, playlists, subscriptions, or
-                  videos you did not publish through Post Social.
+                  your channel&apos;s name, handle and subscriber count, the
+                  videos on your channel from the last 90 days with their view,
+                  like, comment and share counts (whether you posted them
+                  through Post Social or in YouTube), and YouTube Analytics
+                  reports for your channel: views, watch time, subscribers
+                  gained and lost, your viewers&apos; age group, gender and
+                  country as totals and percentages, and where views came
+                  from. We show these on your Analytics page. We do not read
+                  your watch history or your subscriptions, and YouTube
+                  Analytics never tells us who an individual viewer is.
+                </li>
+                <li>
+                  <strong className="text-ink">youtube.force-ssl:</strong>{" "}
+                  requested only where YouTube&apos;s channel tools are switched
+                  on for your workspace. It lets us read the comments on your
+                  channel&apos;s videos and the list of your playlists. When
+                  you, an automation you set up, or an AI app you connected
+                  asks, it also lets us post your reply to a comment, hide a
+                  comment, show it again or remove it, create a playlist, add
+                  a video to a playlist, and change or delete one of your
+                  videos. Nothing on your channel is changed or deleted unless
+                  you ask for it.
                 </li>
               </ul>
               <p className="mt-2 text-sm leading-relaxed">
                 The Google user data we store are your OAuth access and refresh
                 tokens, encrypted at rest (AES-256-GCM) on the server and never
-                exposed to the browser, the video ID and public watch link of
-                posts you publish, and those videos&apos; view, like and comment
-                counts. The counts are refreshed for 30 days after a video is
-                published and are shown only to members of your workspace.
+                exposed to the browser; your channel&apos;s name and handle;
+                the video ID, title and public watch link of your videos, with
+                their counts; and your channel&apos;s daily numbers, its
+                subscriber count for each day and viewer breakdowns. They are
+                shown only to members of your workspace.
+                The counts of a video you posted through Post Social are
+                refreshed for 90 days after it is published and kept with the
+                record of that post. Your channel&apos;s video list, daily
+                numbers and viewer breakdowns are refreshed about twice a day,
+                and whatever has not been refreshed for 30 days is deleted. Where
+                YouTube comments are switched on, we also store comments on
+                your channel&apos;s videos (the text, the commenter&apos;s
+                channel name and ID, and the video ID) for no more than 30
+                days, including in the record of what an automation answered.
+                Your channel&apos;s comments, video list, daily numbers,
+                subscriber counts and viewer breakdowns are deleted when you
+                disconnect YouTube.
                 Everything is deleted when you delete your workspace, and the
                 tokens are deleted as soon as you disconnect YouTube. Google
                 user data is shared only with YouTube itself to perform the
