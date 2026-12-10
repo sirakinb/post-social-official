@@ -44,7 +44,9 @@ import { listAnalytics, postAnalytics, refreshAnalytics } from "../../lib/analyt
 import { analyticsDashboard } from "../../lib/analytics-dashboard";
 import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../../lib/inbox/inbox";
 import { automationPosts, createAutomation, deleteAutomation, getAutomation, inboxOn, listAutomations, updateAutomation, type InboxDeps } from "../../lib/inbox/automations";
-import { createYouTubePlaylist, deleteYouTubeVideo, getYouTubeVideo, listYouTubePlaylists, updateYouTubeVideo } from "../../lib/youtube/videos";
+import { addYouTubeCaptions, deleteYouTubeCaptions, listYouTubeCaptions } from "../../lib/youtube/captions";
+import { deleteYouTubePlaylist, listYouTubePlaylistVideos, moveInYouTubePlaylist, removeFromYouTubePlaylist, updateYouTubePlaylist } from "../../lib/youtube/playlists";
+import { createYouTubePlaylist, deleteYouTubeVideo, getYouTubeVideo, listYouTubePlaylists, listYouTubeVideos, updateYouTubeVideo } from "../../lib/youtube/videos";
 import { originAllowed } from "../media/handler";
 import { joinWaitlist } from "../../lib/waitlist";
 import { reportError } from "../../lib/telemetry";
@@ -481,13 +483,22 @@ async function personRoute(deps: ApiHandlerDeps, request: Request) {
       update_contact: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => updateContact(inbox, caller, input),
     };
     // A YouTube channel's playlists and its videos after posting (channels that allowed managing them).
-    const youtube = { sql: deps.sql, setting: deps.setting };
+    const youtube = { sql: deps.sql, setting: deps.setting, r2: deps.r2 };
     const youtubeActions = {
       youtube_playlists: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listYouTubePlaylists(youtube, caller, input),
       create_youtube_playlist: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => createYouTubePlaylist(youtube, caller, input),
       youtube_video: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => getYouTubeVideo(youtube, caller, input),
       update_youtube_video: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => updateYouTubeVideo(youtube, caller, input),
       delete_youtube_video: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => deleteYouTubeVideo(youtube, caller, input),
+      youtube_videos: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listYouTubeVideos(youtube, caller, input),
+      update_youtube_playlist: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => updateYouTubePlaylist(youtube, caller, input),
+      delete_youtube_playlist: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => deleteYouTubePlaylist(youtube, caller, input),
+      youtube_playlist_videos: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listYouTubePlaylistVideos(youtube, caller, input),
+      move_in_youtube_playlist: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => moveInYouTubePlaylist(youtube, caller, input),
+      remove_from_youtube_playlist: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => removeFromYouTubePlaylist(youtube, caller, input),
+      youtube_captions: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listYouTubeCaptions(youtube, caller, input),
+      add_youtube_captions: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => addYouTubeCaptions(youtube, caller, input),
+      delete_youtube_captions: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => deleteYouTubeCaptions(youtube, caller, input),
     };
     const actions = { ...allActions, ...pageActions, ...statsActions, ...mediaActions, ...billing, ...inboxActions, ...youtubeActions } as Record<string, (sql: Sql, caller: Caller, input: Record<string, unknown>) => Promise<unknown>>;
     if (!Object.hasOwn(actions, name)) throw new ApiError(400, `Unknown action. Use one of: ${Object.keys(actions).join(", ")}.`);

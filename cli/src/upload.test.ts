@@ -34,7 +34,7 @@ function server(minutesPerPart: number) {
     asked.push(url.replace("https://api.example.test/api", ""));
     const parts = (prefix: string, numbers: number[]) => numbers.map((n) => ({ part_number: n, url: `https://storage.example/${prefix}${n}` }));
     if (url.endsWith("/uploads")) return Response.json({ media_id: "m1", part_size: 4, parts: parts("old", [1, 2, 3]), expires_in_seconds: 3600 });
-    if (url.endsWith("/renew")) return Response.json({ media_id: "m1", part_size: 4, parts: parts("new", [3]), uploaded: [], expires_in_seconds: 3600 });
+    if (url.endsWith("/renew")) return Response.json({ media_id: "m1", part_size: 4, parts: parts("new", [3]), uploaded: [{ part_number: 1, etag: '"kept1"' }, { part_number: 2, etag: '"kept2"' }], expires_in_seconds: 3600 });
     return Response.json({ id: "m1", status: "ready", sent: init?.body ? JSON.parse(String(init.body)) : null });
   }) as typeof fetch;
   return { http, puts, asked, now: () => clock.now };
@@ -54,6 +54,16 @@ describe("postsocial upload", () => {
     await uploadFile(credentials, OPS, file, { http: s.http, now: s.now });
     expect(s.asked.filter((p) => p.endsWith("/renew"))).toHaveLength(1);
     expect(s.puts).toEqual(["https://storage.example/old1", "https://storage.example/old2", "https://storage.example/new3"]);
+  });
+
+  it("carries on an upload that stopped: sends only the missing parts, finishes with all of them", async () => {
+    const s = server(1);
+    const told: string[] = [];
+    const media = (await uploadFile(credentials, OPS, file, { http: s.http, now: s.now, resume: "m1", started: (id) => told.push(id) })) as { sent?: { parts: unknown[] } };
+    expect(told).toEqual(["m1"]);
+    expect(s.asked.filter((p) => p.endsWith("/uploads"))).toEqual([]); // no new upload started
+    expect(s.puts).toEqual(["https://storage.example/new3"]);
+    expect(media.sent?.parts).toEqual([{ part_number: 1, etag: '"kept1"' }, { part_number: 2, etag: '"kept2"' }, { part_number: 3, etag: '"e-new3"' }]);
   });
 
   it("still works against a server without the renew command", async () => {

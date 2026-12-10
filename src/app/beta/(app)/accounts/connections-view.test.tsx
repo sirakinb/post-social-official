@@ -126,3 +126,17 @@ describe("asking older accounts to reconnect for the Inbox and stats", () => {
     expect(screen.queryByText("Turn on the Inbox and official stats")).toBeNull();
   });
 });
+
+describe("A YouTube channel's videos", () => {
+  const channel = (overrides: Partial<SocialAccount> = {}): SocialAccount => ({ ...account("yt1", "Pentridge Media", null), platform: "youtube", handle: "pentridgemedia", youtubeManage: true, ...overrides });
+
+  it("are one click away when the channel allowed managing it", () => {
+    render(<ConnectionsView {...base} accounts={[channel()]} filter={null} />);
+    expect(screen.getByRole("link", { name: "Videos" })).toHaveAttribute("href", "/beta/accounts/yt1/videos");
+  });
+
+  it("aren't offered for a channel that hasn't allowed it, one that needs reconnecting, or another platform", () => {
+    render(<ConnectionsView {...base} accounts={[channel({ youtubeManage: false }), channel({ id: "yt2", health: "needs_attention" }), account("x1", "Maker X", null)]} filter={null} />);
+    expect(screen.queryByRole("link", { name: "Videos" })).toBeNull();
+  });
+});

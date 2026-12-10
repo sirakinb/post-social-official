@@ -29,6 +29,7 @@ function help(ops: Operation[] | null) {
     "  postsocial login --key ps_live_… Use an API key instead (servers, CI); or set POSTSOCIAL_API_KEY",
     "  postsocial logout                Forget the saved sign-in",
     "  postsocial upload --file ./clip.mp4 [--name 'Launch video'] [--no-wait]",
+    "  postsocial upload --file ./clip.mp4 --resume <media id>   Carry on an upload that stopped",
     "",
     "Commands (each is also an MCP tool; JSON in, JSON out):",
     ...(ops ?? []).map((op) => `  ${toCommand(op.operationId).padEnd(22)} ${op.summary}`),
@@ -90,11 +91,14 @@ async function main() {
   if (!command || command === "help" || (flags.help === true && !command)) return help(ops);
 
   if (command === "upload") {
-    if (typeof flags.file !== "string") fail("Usage: postsocial upload --file ./video.mp4 [--name 'Launch video'] [--no-wait]");
+    if (typeof flags.file !== "string") fail("Usage: postsocial upload --file ./video.mp4 [--name 'Launch video'] [--no-wait] [--resume <media id>]");
     const credentials = await credentialsFor(flags, baseUrl);
     const media = await uploadFile(credentials, ops!, flags.file, {
       name: typeof flags.name === "string" ? flags.name : undefined,
       wait: flags.no_wait !== true,
+      resume: typeof flags.resume === "string" ? flags.resume : undefined,
+      // Said up front, so an upload that stops (a closed laptop, a dropped connection) can be carried on.
+      started: (mediaId) => process.stderr.write(`Uploading as media ${mediaId}. If it stops, carry on with: postsocial upload --file ${flags.file} --resume ${mediaId}\n`),
       progress: process.stderr.isTTY ? (sent, total) => process.stderr.write(`\rUploading… ${Math.round((sent / total) * 100)}%`) : undefined,
     });
     if (process.stderr.isTTY) process.stderr.write("\n");

@@ -11,7 +11,6 @@ import { cn } from "@/lib/utils";
 import { FORMAT_LABELS, PLATFORM_COLORS, POST_SORTS, TABS, count, localSlot, percent, resultsOf, signed, viewLength, watchTime, type Tab } from "@/lib/beta/analytics-view";
 import type { Dashboard } from "../../../../../backend/lib/analytics-dashboard";
 import type { Platform } from "../../../../../backend/lib/connections/platforms";
-import { YouTubeVideoButton } from "./youtube-video";
 
 export type AnalyticsData = Dashboard & { period: string; platforms: Array<{ platform: Platform; platform_name: string }> };
 export type { Tab };
@@ -449,7 +448,7 @@ export function PostRow({ post, showSources, manageIn }: { post: Post; showSourc
           {post.account} · {day(post.published_at)} · {FORMAT_LABELS[post.format]}
           {post.outside && <> · Posted outside Post Social</>}
           {post.live_url && <> · <a className="text-ps-plum-soft hover:underline" href={post.live_url} target="_blank" rel="noreferrer">View post</a></>}
-          {manageIn && post.youtube_video_id && <YouTubeVideoButton workspaceId={manageIn} accountId={post.account_id} videoId={post.youtube_video_id} />}
+          {manageIn && post.youtube_video_id && <> · <Link className="text-ps-plum-soft hover:underline" href={`/beta/accounts/${post.account_id}/videos/${post.youtube_video_id}`}>Edit on YouTube</Link></>}
           {showSources ? <> · {SOURCE_LABELS[post.source]}</> : post.source && post.source !== "public" && <> · From {PLATFORM_SOURCES[post.platform]}</>}
         </p>
         <ul aria-label="Results" className="mt-2 flex flex-wrap gap-1.5">

@@ -417,6 +417,31 @@ describe("YouTube", () => {
     expect(h.calls).toEqual(["PUT https://up.example/s1"]);
   });
 
+  it("uploads as private with YouTube's release time and the declarations, and says when it goes public", async () => {
+    let started: Record<string, any> = {}; // eslint-disable-line @typescript-eslint/no-explicit-any
+    let part = "";
+    const at = "2026-10-06T15:00:00.000Z"; // the harness's clock reads 2026-10-05T12:00Z
+    const h = harness("youtube", { kind: "youtube", title: "Episode 12", privacy_status: "private", publish_at: at, contains_synthetic_media: true, paid_promotion: true, embeddable: false, license: "creative_commons", audio_language: "pt-BR", recording_date: "2026-10-01" }, [
+      (u, i) => (u.pathname === "/upload/youtube/v3/videos" ? ((started = JSON.parse(String(i.body))), (part = u.searchParams.get("part") ?? ""), new Response(null, { status: 200, headers: { location: "https://up.example/s1" } })) : undefined),
+      (u, i) => (u.host === "up.example" && (i.headers as Record<string, string>)["Content-Range"] === "bytes */1000" ? new Response(null, { status: 308 }) : undefined),
+      (u) => (u.host === "r2.example" ? new Response(new Uint8Array(1000), { status: 206 }) : undefined),
+      (u, i) => (u.host === "up.example" && method(i) === "PUT" ? json({ id: "yt-7" }, 200) : undefined),
+    ], { media: [{ ...video, width: 1920, height: 1080 }] });
+    expect(await publishYouTube(h.ctx)).toMatchObject({ kind: "published", platformId: "yt-7" });
+    expect(part).toBe("snippet,status,recordingDetails,paidProductPlacementDetails");
+    expect(started.status).toEqual({ privacyStatus: "private", selfDeclaredMadeForKids: false, publishAt: at, containsSyntheticMedia: true, embeddable: false, license: "creativeCommon" });
+    expect(started.snippet.defaultAudioLanguage).toBe("pt-BR");
+    expect(started.recordingDetails).toEqual({ recordingDate: "2026-10-01T00:00:00.000Z" });
+    expect(started.paidProductPlacementDetails).toEqual({ hasPaidProductPlacement: true });
+    expect(h.ctx.notes).toEqual([expect.stringContaining("The video is on YouTube as private. YouTube makes it public on Oct 6, 2026")]);
+  });
+
+  it("refuses a release time that has passed instead of letting YouTube publish at once", async () => {
+    const h = harness("youtube", { kind: "youtube", title: "Episode 12", privacy_status: "private", publish_at: "2026-10-05T11:00:00.000Z" }, [], { media: [{ ...video, width: 1920, height: 1080 }] });
+    await expect(publishYouTube(h.ctx)).rejects.toMatchObject({ code: "invalid" });
+    expect(h.calls).toEqual([]);
+  });
+
   describe("with the media relay on Cloudflare", () => {
     const options = { kind: "youtube" as const, title: "Episode 12", privacy_status: "private" as const };
     const resumed = { media: [{ ...video, size_bytes: 5000, width: 1920, height: 1080 }], checkpoint: { upload_url: "https://up.example/s1", publish_started_at: "x" } };

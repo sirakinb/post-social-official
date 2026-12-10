@@ -4,7 +4,9 @@ import type { AgentCaller, Caller, Sql } from "../access";
 
 vi.mock("../../../worker/src/credentials", () => ({ accountToken: vi.fn(async () => "TOKEN") }));
 
-const { createYouTubePlaylist, deleteYouTubeVideo, getYouTubeVideo, listYouTubePlaylists, updateYouTubeVideo } = await import("./videos");
+const { createYouTubePlaylist, deleteYouTubeVideo, getYouTubeVideo, listYouTubePlaylists, listYouTubeVideos, updateYouTubeVideo } = await import("./videos");
+const { deleteYouTubePlaylist, listYouTubePlaylistVideos, moveInYouTubePlaylist, removeFromYouTubePlaylist, updateYouTubePlaylist } = await import("./playlists");
+const { addYouTubeCaptions, deleteYouTubeCaptions, listYouTubeCaptions } = await import("./captions");
 
 const WORKSPACE = "00000000-0000-4000-8000-000000000002";
 const ACCOUNT = "00000000-0000-4000-8000-0000000000aa";
@@ -14,7 +16,8 @@ const setting = () => "";
 const input = { workspace_id: WORKSPACE, account_id: ACCOUNT };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
-type Call = { method: string; url: URL; body: Record<string, any> | undefined }; // eslint-disable-line @typescript-eslint/no-explicit-any
+// raw: what was sent when it wasn't JSON (a thumbnail's bytes, a subtitle file).
+type Call = { method: string; url: URL; body: Record<string, any> | undefined; raw?: unknown; type?: string | null }; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Route = (call: Call) => Response | undefined;
 
 function setup(routes: Route[], account: Record<string, unknown> | null = {}, usedUp = false) {
@@ -28,7 +31,16 @@ function setup(routes: Route[], account: Record<string, unknown> | null = {}, us
     return [];
   }) as unknown as Sql;
   const http = (async (url: RequestInfo | URL, init: RequestInit = {}) => {
-    const call = { method: init.method ?? "GET", url: new URL(String(url)), body: init.body ? JSON.parse(String(init.body)) : undefined };
+    const address = new URL(String(url));
+    // Storage hands a thumbnail's bytes over on a signed link, with no YouTube token.
+    if (address.hostname === "storage.example") return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    let body: Call["body"];
+    try {
+      body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
+    } catch {
+      body = undefined;
+    }
+    const call: Call = { method: init.method ?? "GET", url: address, body, raw: body === undefined ? init.body : undefined, type: new Headers(init.headers).get("Content-Type") };
     expect(new Headers(init.headers).get("Authorization")).toBe("Bearer TOKEN");
     calls.push(call);
     for (const route of routes) {
@@ -102,8 +114,10 @@ describe("a video that is already up", () => {
   it("shows it as YouTube has it now, and only when it is on this channel", async () => {
     const { deps } = setup([mine, current()]);
     expect((await getYouTubeVideo(deps, agent(), { ...input, video_id: "a-b_c1" })).video).toEqual({
-      id: "a-b_c1", url: "https://www.youtube.com/watch?v=a-b_c1", title: "Old title", description: "Old words", tags: ["old"], category: "people",
-      privacy_status: "public", made_for_kids: false, published_at: "2026-12-01T10:00:00Z", thumbnail_url: "https://i.ytimg.com/vi/a-b_c1/hq.jpg", views: 120, likes: 9, comments: 3,
+      id: "a-b_c1", url: "https://www.youtube.com/watch?v=a-b_c1", studio_url: "https://studio.youtube.com/video/a-b_c1/edit", title: "Old title", description: "Old words", tags: ["old"], category: "people",
+      privacy_status: "public", publish_at: null, made_for_kids: false, published_at: "2026-12-01T10:00:00Z", thumbnail_url: "https://i.ytimg.com/vi/a-b_c1/hq.jpg", duration_seconds: null,
+      contains_synthetic_media: null, paid_promotion: null, embeddable: true, public_stats_viewable: true, license: "youtube", language: "en", audio_language: null, recording_date: null,
+      views: 120, likes: 9, comments: 3,
     });
     await expect(getYouTubeVideo(setup([mine, current({}, "UCsomeone")]).deps, agent(), { ...input, video_id: "a-b_c1" })).rejects.toThrow("couldn't find that video on this channel");
     await expect(getYouTubeVideo(setup([mine, (c) => (c.url.pathname.endsWith("/videos") ? json({ items: [] }) : undefined)]).deps, agent(), { ...input, video_id: "a-b_c1" })).rejects.toThrow("couldn't find that video");
@@ -192,7 +206,11 @@ describe("a video that is already up", () => {
     expect(calls.at(-1)!.url.searchParams.get("id")).toBe("a-b_c1");
     expect(writes[0].query).toContain("UPDATE public.inbox_comments SET deleted_at = now()");
     expect(writes[0].params).toEqual([ACCOUNT, "a-b_c1"]);
-    expect(writes[1].params.slice(3, 6)).toEqual(["youtube.video_deleted", ACCOUNT, "Deleted the YouTube video Old title"]);
+    // Nothing keeps linking to a video that is gone: the post's link, and its line in the channel's stats.
+    expect(writes[1].query).toContain("UPDATE public.destinations SET live_url = NULL WHERE connected_account_id = $1 AND platform_request_id = $2");
+    expect(writes[2].query).toContain("DELETE FROM public.account_posts WHERE connected_account_id = $1 AND platform_post_id = $2");
+    expect([writes[1].params, writes[2].params]).toEqual([[ACCOUNT, "a-b_c1"], [ACCOUNT, "a-b_c1"]]);
+    expect(writes[3].params.slice(3, 6)).toEqual(["youtube.video_deleted", ACCOUNT, "Deleted the YouTube video Old title"]);
     // Someone else's video is never deleted: it isn't found on this channel.
     const theirs = setup([mine, current({}, "UCsomeone")]);
     await expect(deleteYouTubeVideo(theirs.deps, agent(), { ...input, video_id: "a-b_c1" })).rejects.toThrow("couldn't find that video");
@@ -218,5 +236,237 @@ describe("a video that is already up", () => {
     await expect(refusing({ error: { message: "Insufficient Permission", errors: [{ reason: "insufficientPermissions" }] } }, 403)).rejects.toMatchObject({ status: 409 });
     await expect(refusing({ error: { message: "The <b>video</b> is locked", errors: [{ reason: "forbidden" }] } }, 403)).rejects.toMatchObject({ status: 403, message: "YouTube refused: The video is locked" });
     await expect(refusing({ error: { message: "Backend Error" } }, 500)).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe("a video's other settings", () => {
+  const put: Route = (c) => (c.method === "PUT" && c.url.pathname.endsWith("/videos") ? json({ id: "a-b_c1", ...c.body }) : undefined);
+  const soon = () => new Date(Date.now() + 3 * 3600_000).toISOString();
+
+  it("keeps the spoken language when the title changes (YouTube would set it back to English)", async () => {
+    const { deps, calls } = setup([mine, current({ snippet: { defaultAudioLanguage: "pt-BR" } }), put]);
+    await updateYouTubeVideo(deps, agent(), { ...input, video_id: "a-b_c1", title: "Novo" });
+    expect(calls.find((c) => c.method === "PUT")!.body!.snippet).toMatchObject({ title: "Novo", defaultLanguage: "en", defaultAudioLanguage: "pt-BR" });
+  });
+
+  it("sets the declarations, embedding, license and languages, each in its own part", async () => {
+    const { deps, calls, writes } = setup([mine, current(), put]);
+    const { video } = await updateYouTubeVideo(deps, agent(), {
+      ...input, video_id: "a-b_c1", contains_synthetic_media: true, paid_promotion: true, embeddable: false, public_stats_viewable: false, license: "creative_commons", audio_language: "es", recording_date: "2026-11-30",
+    });
+    const sent = calls.find((c) => c.method === "PUT")!;
+    expect(sent.url.searchParams.get("part")).toBe("snippet,status,recordingDetails,paidProductPlacementDetails");
+    expect(sent.body!.snippet).toEqual({ title: "Old title", description: "Old words", categoryId: "22", tags: ["old"], defaultLanguage: "en", defaultAudioLanguage: "es" });
+    expect(sent.body!.status).toEqual({ embeddable: false, license: "creativeCommon", publicStatsViewable: false, privacyStatus: "public", selfDeclaredMadeForKids: false, containsSyntheticMedia: true });
+    expect(sent.body!.recordingDetails).toEqual({ recordingDate: "2026-11-30T00:00:00.000Z" });
+    expect(sent.body!.paidProductPlacementDetails).toEqual({ hasPaidProductPlacement: true });
+    expect(video).toMatchObject({ contains_synthetic_media: true, paid_promotion: true, embeddable: false, public_stats_viewable: false, license: "creative_commons", audio_language: "es", recording_date: "2026-11-30" });
+    expect(JSON.parse(String(writes[0].params[6])).changed).toEqual(["contains_synthetic_media", "paid_promotion", "embeddable", "public_stats_viewable", "license", "audio_language", "recording_date"]);
+  });
+
+  it("refuses values YouTube wouldn't take, before spending a change", async () => {
+    const { deps, counted } = setup([mine, current(), put]);
+    const change = (extra: Record<string, unknown>) => updateYouTubeVideo(deps, agent(), { ...input, video_id: "a-b_c1", ...extra });
+    await expect(change({ license: "public domain" })).rejects.toThrow("license must be youtube or creative_commons.");
+    await expect(change({ language: "English" })).rejects.toThrow("language must be a language code like en, es or pt-BR.");
+    await expect(change({ recording_date: "last week" })).rejects.toThrow("recording_date must be a date like 2027-01-15.");
+    await expect(change({ embeddable: "no" })).rejects.toThrow("embeddable must be true or false.");
+    await expect(change({})).rejects.toThrow("Say what to change:");
+    expect(counted).toEqual([]);
+  });
+
+  describe("YouTube's own scheduling", () => {
+    it("plans a private video's release, and shows the time afterwards", async () => {
+      const at = soon();
+      const { deps, calls } = setup([mine, current({ status: { privacyStatus: "private" } }), put]);
+      const { video } = await updateYouTubeVideo(deps, agent(), { ...input, video_id: "a-b_c1", publish_at: at });
+      expect(calls.find((c) => c.method === "PUT")!.body!.status).toMatchObject({ privacyStatus: "private", publishAt: at });
+      expect(video).toMatchObject({ privacy_status: "private", publish_at: at });
+    });
+
+    it("only for a video that is private, at a time still to come", async () => {
+      const { deps, calls } = setup([mine, current(), put]);
+      await expect(updateYouTubeVideo(deps, agent(), { ...input, video_id: "a-b_c1", publish_at: soon() })).rejects.toThrow("YouTube can only schedule a video that is private and has never been public. This one is public.");
+      await expect(updateYouTubeVideo(deps, agent(), { ...input, video_id: "a-b_c1", publish_at: new Date(Date.now() - 60_000).toISOString() })).rejects.toThrow("publish_at must be at least 5 minutes from now");
+      await expect(updateYouTubeVideo(deps, agent(), { ...input, video_id: "a-b_c1", publish_at: "tomorrow at 9" })).rejects.toThrow("publish_at must be a time with a time zone");
+      await expect(updateYouTubeVideo(deps, agent(), { ...input, video_id: "a-b_c1", publish_at: soon(), privacy_status: "public" })).rejects.toThrow("With publish_at the video stays private");
+      expect(calls.some((c) => c.method === "PUT")).toBe(false);
+    });
+
+    it("calls a planned release off with null, leaving the video private", async () => {
+      const { deps, calls } = setup([mine, current({ status: { privacyStatus: "private", publishAt: soon() } }), put]);
+      const { video } = await updateYouTubeVideo(deps, agent(), { ...input, video_id: "a-b_c1", publish_at: null });
+      const status = calls.find((c) => c.method === "PUT")!.body!.status;
+      expect(status.privacyStatus).toBe("private");
+      expect("publishAt" in status).toBe(false);
+      expect(video.publish_at).toBeNull();
+    });
+  });
+
+  describe("a thumbnail from the media library", () => {
+    const IMAGE = "00000000-0000-4000-8000-0000000000cc";
+    const withImage = (routes: Route[], image: Record<string, unknown> | null = {}) => {
+      const made = setup(routes);
+      const sql = made.deps.sql;
+      const withMedia = (async (query: string, params: unknown[] = []) =>
+        query.includes("FROM public.media_assets") ? (image ? [{ storage_key: "k/thumb.jpg", mime_type: "image/jpeg", size_bytes: "4000", status: "ready", media_type: "image", ...image }] : []) : sql(query, params)) as unknown as Sql;
+      return { ...made, deps: { ...made.deps, sql: withMedia, r2: { presignGet: async (key: string) => `https://storage.example/${key}` } as never } };
+    };
+    const setIt: Route = (c) => (c.url.pathname === "/upload/youtube/v3/thumbnails/set" ? json({ items: [{}] }) : undefined);
+
+    it("is sent to YouTube as the picture itself", async () => {
+      const { deps, calls, writes } = withImage([mine, current(), setIt]);
+      const result = await updateYouTubeVideo(deps, agent(), { ...input, video_id: "a-b_c1", thumbnail_media_id: IMAGE });
+      const sent = calls.find((c) => c.url.pathname.endsWith("/thumbnails/set"))!;
+      expect([sent.method, sent.url.searchParams.get("videoId"), sent.type]).toEqual(["POST", "a-b_c1", "image/jpeg"]);
+      expect(new Uint8Array(sent.raw as ArrayBuffer)).toEqual(new Uint8Array([1, 2, 3]));
+      expect(result).toMatchObject({ thumbnail_changed: true });
+      expect(JSON.parse(String(writes[0].params[6])).changed).toEqual(["thumbnail"]);
+    });
+
+    it("must be a ready JPEG or PNG from this workspace", async () => {
+      const change = (image: Record<string, unknown> | null) => updateYouTubeVideo(withImage([mine, current(), setIt], image).deps, agent(), { ...input, video_id: "a-b_c1", thumbnail_media_id: IMAGE });
+      await expect(change(null)).rejects.toThrow("That thumbnail image was not found in this workspace's media.");
+      await expect(change({ mime_type: "image/webp" })).rejects.toThrow("A thumbnail must be a JPEG or PNG image.");
+      await expect(change({ media_type: "video", mime_type: "video/mp4" })).rejects.toThrow("A thumbnail must be a JPEG or PNG image.");
+      await expect(change({ status: "processing" })).rejects.toThrow("isn't ready to use yet");
+      await expect(change({ size_bytes: String(11 * 1024 * 1024) })).rejects.toThrow("at most 10 MB");
+    });
+
+    it("keeps the other changes when YouTube refuses the thumbnail, and says so", async () => {
+      const refuse: Route = (c) => (c.url.pathname.endsWith("/thumbnails/set") ? json({ error: { message: "The authenticated user doesn't have permissions to upload and set custom video thumbnails.", errors: [{ reason: "forbidden" }] } }, 403) : undefined);
+      const { deps } = withImage([mine, current(), put, refuse]);
+      const result = await updateYouTubeVideo(deps, agent(), { ...input, video_id: "a-b_c1", title: "New title", thumbnail_media_id: IMAGE });
+      expect(result.video.title).toBe("New title");
+      expect(result.thumbnail_error).toContain("The other changes were saved, but the thumbnail wasn't changed: YouTube refused:");
+    });
+  });
+});
+
+describe("a channel's videos", () => {
+  const uploads: Route = (c) => (c.url.pathname.endsWith("/channels") ? json({ items: [{ id: "UCown", contentDetails: { relatedPlaylists: { uploads: "UUown" } } }] }) : undefined);
+  const page: Route = (c) => (c.url.pathname.endsWith("/playlistItems") ? json({ items: [{ contentDetails: { videoId: "new_vid1" } }, { contentDetails: { videoId: "old_vid2" } }], nextPageToken: "NEXT" }) : undefined);
+  const details: Route = (c) =>
+    c.url.pathname.endsWith("/videos")
+      ? json({
+          items: [
+            { id: "old_vid2", snippet: { title: "Two years ago", publishedAt: "2024-11-01T10:00:00Z" }, status: { privacyStatus: "public" }, contentDetails: { duration: "PT1H2M3S" }, statistics: { viewCount: "5000" } },
+            { id: "new_vid1", snippet: { title: "This week" }, status: { privacyStatus: "private", publishAt: new Date(Date.now() + 86400_000).toISOString() }, contentDetails: { duration: "PT45S" } },
+          ],
+        })
+      : undefined;
+
+  it("lists every video, newest first, whatever its age or who can see it", async () => {
+    const { deps, calls } = setup([uploads, page, details]);
+    const result = await listYouTubeVideos(deps, agent(), { ...input, cursor: "PAGE2" });
+    expect(result.videos.map((v) => [v.id, v.title, v.privacy_status, v.duration_seconds, v.views])).toEqual([["new_vid1", "This week", "private", 45, null], ["old_vid2", "Two years ago", "public", 3723, 5000]]);
+    expect(result.videos[0].publish_at).not.toBeNull();
+    expect(result.videos[1]).toMatchObject({ url: "https://www.youtube.com/watch?v=old_vid2", studio_url: "https://studio.youtube.com/video/old_vid2/edit", publish_at: null });
+    expect(result.next_cursor).toBe("NEXT");
+    const listed = calls.find((c) => c.url.pathname.endsWith("/playlistItems"))!;
+    expect([listed.url.searchParams.get("playlistId"), listed.url.searchParams.get("pageToken")]).toEqual(["UUown", "PAGE2"]);
+    expect(calls.find((c) => c.url.pathname.endsWith("/videos"))!.url.searchParams.get("id")).toBe("new_vid1,old_vid2");
+  });
+
+  it("is empty, not an error, for a channel with no uploads", async () => {
+    const none: Route = (c) => (c.url.pathname.endsWith("/playlistItems") ? json({ error: { errors: [{ reason: "playlistNotFound" }] } }, 404) : undefined);
+    expect(await listYouTubeVideos(setup([uploads, none]).deps, agent(), input)).toEqual({ videos: [], next_cursor: null });
+  });
+});
+
+describe("looking after playlists", () => {
+  const own = (channelId = "UCown"): Route => (c) =>
+    c.method === "GET" && c.url.pathname.endsWith("/playlists") ? json({ items: [{ id: "PLone", snippet: { channelId, title: "Guides", description: "How-tos" }, status: { privacyStatus: "public" }, contentDetails: { itemCount: 2 } }] }) : undefined;
+  const pl = { ...input, playlist_id: "PLone" };
+
+  it("renames one, sending back what isn't changing", async () => {
+    const put: Route = (c) => (c.method === "PUT" ? json({ id: "PLone", ...c.body }) : undefined);
+    const { deps, calls, writes } = setup([mine, own(), put]);
+    const { playlist } = await updateYouTubePlaylist(deps, agent(), { ...pl, title: "Tutorials" });
+    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ id: "PLone", snippet: { title: "Tutorials", description: "How-tos" }, status: { privacyStatus: "public" } });
+    expect(playlist).toMatchObject({ id: "PLone", title: "Tutorials", privacy_status: "public", videos: 2 });
+    expect(writes[0].params[3]).toBe("youtube.playlist_updated");
+    await expect(updateYouTubePlaylist(deps, agent(), pl)).rejects.toThrow("Say what to change: title, description or privacy_status.");
+  });
+
+  it("only touches a playlist that is this channel's own", async () => {
+    const { deps, calls } = setup([mine, own("UCsomeone")]);
+    await expect(deleteYouTubePlaylist(deps, agent(), pl)).rejects.toThrow("YouTube couldn't find that playlist on this channel.");
+    await expect(listYouTubePlaylistVideos(deps, agent(), pl)).rejects.toThrow("couldn't find that playlist");
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+  });
+
+  it("deletes one and records it; test keys and reviewers can't", async () => {
+    const gone: Route = (c) => (c.method === "DELETE" ? new Response(null, { status: 204 }) : undefined);
+    const { deps, calls, writes } = setup([mine, own(), gone]);
+    expect(await deleteYouTubePlaylist(deps, agent(), pl)).toEqual({ playlist_id: "PLone", deleted: true });
+    expect(calls.find((c) => c.method === "DELETE")!.url.searchParams.get("id")).toBe("PLone");
+    expect(writes[0].params.slice(3, 6)).toEqual(["youtube.playlist_deleted", ACCOUNT, "Deleted the YouTube playlist Guides"]);
+    await expect(deleteYouTubePlaylist(deps, agent({ mode: "test" }), pl)).rejects.toThrow("Test keys cannot change a YouTube channel.");
+  });
+
+  it("lists a playlist's videos in order", async () => {
+    const items: Route = (c) => (c.url.pathname.endsWith("/playlistItems") ? json({ items: [{ id: "i1", snippet: { title: "First", position: 0 }, contentDetails: { videoId: "vid_one1" }, status: { privacyStatus: "public" } }] }) : undefined);
+    const { deps } = setup([mine, own(), items]);
+    expect(await listYouTubePlaylistVideos(deps, agent(), pl)).toEqual({ videos: [{ video_id: "vid_one1", url: "https://www.youtube.com/watch?v=vid_one1", title: "First", position: 0, privacy_status: "public" }], next_cursor: null });
+  });
+
+  it("takes a video out, and moves one, by finding its place in the playlist first", async () => {
+    const entry: Route = (c) => (c.method === "GET" && c.url.pathname.endsWith("/playlistItems") ? json({ items: c.url.searchParams.get("videoId") === "vid_one1" ? [{ id: "ITEM1" }] : [] }) : undefined);
+    const change: Route = (c) => (c.url.pathname.endsWith("/playlistItems") && c.method !== "GET" ? (c.method === "DELETE" ? new Response(null, { status: 204 }) : json(c.body)) : undefined);
+    const { deps, calls } = setup([mine, own(), entry, change]);
+    expect(await removeFromYouTubePlaylist(deps, agent(), { ...pl, video_id: "vid_one1" })).toEqual({ playlist_id: "PLone", video_id: "vid_one1", removed: true });
+    expect(calls.find((c) => c.method === "DELETE")!.url.searchParams.get("id")).toBe("ITEM1");
+    expect(await moveInYouTubePlaylist(deps, agent(), { ...pl, video_id: "vid_one1", position: 1 })).toEqual({ playlist_id: "PLone", video_id: "vid_one1", position: 1 });
+    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ id: "ITEM1", snippet: { playlistId: "PLone", resourceId: { kind: "youtube#video", videoId: "vid_one1" }, position: 0 } });
+    await expect(removeFromYouTubePlaylist(deps, agent(), { ...pl, video_id: "vid_two22" })).rejects.toThrow("That video isn't in this playlist.");
+    await expect(moveInYouTubePlaylist(deps, agent(), { ...pl, video_id: "vid_one1", position: 0 })).rejects.toThrow("position must be a whole number: 1 puts the video first.");
+  });
+});
+
+describe("subtitles", () => {
+  const SRT = "1\n00:00:01,000 --> 00:00:04,000\nHello and welcome.\n";
+  const vid = { ...input, video_id: "a-b_c1" };
+
+  it("lists a video's tracks, telling the channel's from YouTube's automatic ones", async () => {
+    const tracks: Route = (c) => (c.url.pathname.endsWith("/captions") ? json({ items: [{ id: "CAPTION_ID_1", snippet: { language: "en", name: "", trackKind: "standard", lastUpdated: "2026-12-01T00:00:00Z" } }, { id: "CAPTION_ID_2", snippet: { language: "en", trackKind: "ASR" } }] }) : undefined);
+    const { deps, calls } = setup([tracks]);
+    expect((await listYouTubeCaptions(deps, agent(), vid)).captions).toEqual([
+      { id: "CAPTION_ID_1", language: "en", name: "", kind: "standard", draft: false, updated_at: "2026-12-01T00:00:00Z" },
+      { id: "CAPTION_ID_2", language: "en", name: "", kind: "asr", draft: false, updated_at: null },
+    ]);
+    expect(calls[0].url.searchParams.get("videoId")).toBe("a-b_c1");
+  });
+
+  it("adds a track from a subtitle file's text, counted as several changes", async () => {
+    const insert: Route = (c) => (c.url.pathname === "/upload/youtube/v3/captions" ? json({ id: "CAPTION_NEW1", snippet: { language: "es", name: "Español" } }) : undefined);
+    const { deps, calls, counted, writes } = setup([insert]);
+    const { caption } = await addYouTubeCaptions(deps, agent(), { ...vid, language: "es", name: "Español", content: SRT });
+    expect(caption).toMatchObject({ id: "CAPTION_NEW1", language: "es", name: "Español" });
+    const sent = calls[0];
+    expect(sent.type).toMatch(/^multipart\/related; boundary=postsocial-/);
+    const body = String(sent.raw);
+    expect(body).toContain('{"snippet":{"videoId":"a-b_c1","language":"es","name":"Español","isDraft":false}}');
+    expect(body).toContain("00:00:01,000 --> 00:00:04,000\nHello and welcome.");
+    expect(counted).toHaveLength(8);
+    expect(writes[0].params[3]).toBe("youtube.captions_added");
+  });
+
+  it("refuses what isn't a subtitle file, before spending anything", async () => {
+    const { deps, counted, calls } = setup([]);
+    const add = (extra: Record<string, unknown>) => addYouTubeCaptions(deps, agent(), { ...vid, language: "en", content: SRT, ...extra });
+    await expect(add({ content: "Just the words, no times." })).rejects.toThrow("That doesn't look like a subtitle file.");
+    await expect(add({ content: "   " })).rejects.toThrow("Add the subtitle file's text");
+    await expect(add({ content: `${SRT}${"x".repeat(200_001)}` })).rejects.toThrow("at most 200,000 characters");
+    await expect(add({ language: "Spanish" })).rejects.toThrow("language must be a language code");
+    expect([counted, calls]).toEqual([[], []]);
+  });
+
+  it("deletes a track by its id", async () => {
+    const gone: Route = (c) => (c.method === "DELETE" ? new Response(null, { status: 204 }) : undefined);
+    const { deps, calls } = setup([gone]);
+    expect(await deleteYouTubeCaptions(deps, agent(), { ...input, caption_id: "CAPTION_ID_1" })).toEqual({ caption_id: "CAPTION_ID_1", deleted: true });
+    expect(calls[0].url.searchParams.get("id")).toBe("CAPTION_ID_1");
+    await expect(deleteYouTubeCaptions(deps, agent(), { ...input, caption_id: "no" })).rejects.toThrow("caption_id is missing");
   });
 });

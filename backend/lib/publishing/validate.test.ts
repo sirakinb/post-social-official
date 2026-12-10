@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { destinationProblems, normalizeOptions, youtubeMediaType, type Capabilities, type DestinationOptions, type MediaFacts } from "./validate";
+import { chapterProblem, destinationProblems, normalizeOptions, youtubeMediaType, youtubePublishAt, type Capabilities, type DestinationOptions, type MediaFacts } from "./validate";
 
 const media = (overrides: Partial<MediaFacts> = {}): MediaFacts => ({
   id: "m1", name: "clip.mp4", status: "ready", media_type: "video", mime_type: "video/mp4",
@@ -319,5 +319,54 @@ describe("files over 1 GB", () => {
   it("keep the lower limits LinkedIn, Bluesky and X already had, said once", () => {
     const linkedin = normalizeOptions("linkedin", { media_type: "video" }).options;
     if (linkedin) expect(check(linkedin, [media({ size_bytes: 2 * GB })]).filter((p) => /GB|MB/.test(p))).toHaveLength(1);
+  });
+});
+
+describe("YouTube's own scheduling and extra settings", () => {
+  const later = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const wide = media({ width: 1920, height: 1080, duration_seconds: 600 });
+
+  it("takes a release time with a time zone that is still to come", () => {
+    const now = Date.parse("2027-01-10T12:00:00Z");
+    expect(youtubePublishAt("2027-01-15T09:00:00-05:00", now)).toEqual({ at: "2027-01-15T14:00:00.000Z" });
+    expect(youtubePublishAt("2027-01-15 09:00", now)).toEqual({ problem: "publish_at must be a time with a time zone, like 2027-01-15T09:00:00-05:00." });
+    expect(youtubePublishAt("2027-01-10T12:03:00Z", now)).toMatchObject({ problem: expect.stringContaining("at least 5 minutes from now") });
+  });
+
+  it("makes the video private until then, whatever else was said", () => {
+    const at = later(86400_000);
+    expect(normalizeOptions("youtube", { title: "Episode", publish_at: at }).options).toMatchObject({ privacy_status: "private", publish_at: at });
+    expect(normalizeOptions("youtube", { title: "Episode", publish_at: at, privacy_status: "public" }).problems).toEqual(["With publish_at the video is private until YouTube makes it public at that time. Leave privacy_status out, or set it to private."]);
+  });
+
+  it("has to come after the post is sent, not only after now", () => {
+    const options = normalizeOptions("youtube", { title: "Episode", publish_at: later(2 * 3600_000) }).options!;
+    expect(destinationProblems({ options, caption: "Hi", media: [wide] })).toEqual([]);
+    // The post itself is scheduled for three hours from now: the release would already have passed.
+    expect(destinationProblems({ options, caption: "Hi", media: [wide], sendAt: Date.now() + 3 * 3600_000 })).toEqual([expect.stringContaining("publish_at must be at least 5 minutes from now (or from when the post is sent)")]);
+  });
+
+  it("keeps the declarations and settings that differ from YouTube's defaults", () => {
+    const { options } = normalizeOptions("youtube", { title: "x", privacy_status: "public", contains_synthetic_media: true, paid_promotion: true, embeddable: false, public_stats_viewable: true, license: "creative_commons", language: "pt-BR", audio_language: "pt-BR", recording_date: "2026-11-30" });
+    expect(options).toEqual({ kind: "youtube", title: "x", description: undefined, privacy_status: "public", contains_synthetic_media: true, paid_promotion: true, embeddable: false, license: "creative_commons", language: "pt-BR", audio_language: "pt-BR", recording_date: "2026-11-30" });
+    expect(normalizeOptions("youtube", { title: "x", privacy_status: "public", license: "mit" }).problems).toEqual(["license must be youtube or creative_commons."]);
+    expect(normalizeOptions("youtube", { title: "x", privacy_status: "public", language: "English" }).problems).toEqual(["language must be a language code like en, es or pt-BR."]);
+    expect(normalizeOptions("youtube", { title: "x", privacy_status: "public", paid_promotion: "yes" }).problems).toEqual(["paid_promotion must be true or false."]);
+    expect(normalizeOptions("youtube", { title: "x", privacy_status: "public", recording_date: "2026-13-45" }).problems).toEqual(["recording_date must be a date like 2027-01-15."]);
+  });
+});
+
+describe("chapters in a YouTube description", () => {
+  it("are fine with three or more rising timestamps from 0:00, or with none at all", () => {
+    expect(chapterProblem("Intro to the show.\n\n0:00 Intro\n1:30 The setup\n12:05 Results\n1:02:00 Wrap up")).toBeNull();
+    expect(chapterProblem("No timestamps here, just words and a link.")).toBeNull();
+    expect(chapterProblem("Mentioned at 3:00 in the middle of a sentence.")).toBeNull();
+  });
+
+  it("says why YouTube won't make chapters from the others", () => {
+    expect(chapterProblem("0:30 Intro\n1:30 Setup\n3:00 End")).toBe("These timestamps won't make chapters: the first one has to be 0:00.");
+    expect(chapterProblem("0:00 Intro\n1:30 Setup")).toBe("These timestamps won't make chapters: YouTube needs at least three.");
+    expect(chapterProblem("0:00 Intro\n2:00 Setup\n1:30 Oops")).toBe("These timestamps won't make chapters: 1:30 isn't after 2:00.");
+    expect(chapterProblem("0:00 Intro\n0:05 Quick\n1:30 End")).toBe("These timestamps won't make chapters: 0:00 to 0:05 is under 10 seconds.");
   });
 });

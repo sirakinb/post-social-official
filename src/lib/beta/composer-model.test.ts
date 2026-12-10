@@ -35,6 +35,11 @@ describe("composer defaults", () => {
     const options = destinationOptions({ ...account("youtube"), youtubeManage: true }, choice, "Shared", [wide]);
     expect(options).toEqual({ media_type: "video", title: "How to post", privacy_status: "public", tags: ["how to", "posting"], category: "education", made_for_kids: true, notify_subscribers: false, playlist_id: "PLabc123" });
     expect(normalizeOptions("youtube", options).problems).toEqual([]);
+    // YouTube's own scheduling: private until YouTube makes it public, whatever visibility was picked before.
+    const at = new Date(Date.now() + 86400_000).toISOString();
+    const planned = destinationOptions(account("youtube"), { title: "Episode", privacy: "public", publishAt: at, syntheticMedia: true, paidPromotion: true }, "Shared", [wide]);
+    expect(planned).toEqual({ media_type: "video", title: "Episode", privacy_status: "private", publish_at: at, contains_synthetic_media: true, paid_promotion: true });
+    expect(normalizeOptions("youtube", planned).problems).toEqual([]);
     // A channel that hasn't allowed managing it can't use a playlist: the choice isn't sent.
     expect(destinationOptions(account("youtube"), choice, "Shared", [wide])).not.toHaveProperty("playlist_id");
     // The person's own choice wins over what the video suggests.

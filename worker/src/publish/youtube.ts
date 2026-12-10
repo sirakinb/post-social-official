@@ -3,7 +3,7 @@
 // run asks YouTube how many bytes it has and continues; if the upload already finished,
 // YouTube returns the video instead, so it is never uploaded twice. Once the video is up, its
 // custom thumbnail is set and it is added to the chosen playlist; neither can fail the post.
-import { captionFor, youtubeMediaType, YOUTUBE_CATEGORIES, type YouTubeOptions } from "../../../backend/lib/publishing/validate";
+import { captionFor, youtubeMediaType, youtubePublishAt, YOUTUBE_CATEGORIES, YOUTUBE_LICENSES, type YouTubeOptions } from "../../../backend/lib/publishing/validate";
 import { PublishError, type Adapter, type StepContext, type StepResult } from "./types";
 
 const CHUNK = 32 * 256 * 1024 * 4; // 32 MiB, a multiple of 256 KiB as YouTube requires
@@ -156,7 +156,16 @@ async function viaRelay(ctx: StepContext, uploadUrl: string, sourceUrl: string, 
   return { offset: status.offset ?? 0 };
 }
 
-export const publishYouTube: Adapter = async (ctx) => addToPlaylist(ctx, await setThumbnail(ctx, await upload(ctx)));
+// Says so when the video is up but waiting for its time: "published" would read as public.
+function withReleaseNote(ctx: StepContext, result: StepResult): StepResult {
+  const at = (ctx.bundle.options as YouTubeOptions).publish_at;
+  if (result.kind === "published" && at && Date.parse(at) > ctx.now()) {
+    ctx.notes.push(`The video is on YouTube as private. YouTube makes it public on ${new Date(at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC. Until then you can add an end screen and cards in YouTube Studio.`);
+  }
+  return result;
+}
+
+export const publishYouTube: Adapter = async (ctx) => withReleaseNote(ctx, await addToPlaylist(ctx, await setThumbnail(ctx, await upload(ctx))));
 
 const upload: Adapter = async (ctx) => {
   const options = ctx.bundle.options as YouTubeOptions;
@@ -167,7 +176,12 @@ const upload: Adapter = async (ctx) => {
     await ctx.reserve("video_upload", UPLOADS_PER_DAY, 24 * 3600);
     const short = isShort(ctx);
     const category = YOUTUBE_CATEGORIES[options.category ?? "people"] ?? YOUTUBE_CATEGORIES.people;
-    const init = await ctx.http(`https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status${options.notify_subscribers === false ? "&notifySubscribers=false" : ""}`, {
+    // YouTube's own scheduling: the video goes up private and YouTube makes it public at the
+    // time. A time that has passed would publish it at once, so that is refused instead.
+    const release = options.publish_at ? youtubePublishAt(options.publish_at, ctx.now()) : null;
+    if (release && "problem" in release) throw new PublishError("invalid", release.problem);
+    const parts = ["snippet", "status", ...(options.recording_date ? ["recordingDetails"] : []), ...(options.paid_promotion ? ["paidProductPlacementDetails"] : [])];
+    const init = await ctx.http(`https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=${parts.join(",")}${options.notify_subscribers === false ? "&notifySubscribers=false" : ""}`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${await ctx.token()}`,
@@ -181,8 +195,20 @@ const upload: Adapter = async (ctx) => {
           description: captionFor(options, ctx.bundle.caption),
           categoryId: category.id,
           ...(options.tags?.length ? { tags: options.tags } : {}),
+          ...(options.language ? { defaultLanguage: options.language } : {}),
+          ...(options.audio_language ? { defaultAudioLanguage: options.audio_language } : {}),
         },
-        status: { privacyStatus: options.privacy_status, selfDeclaredMadeForKids: options.made_for_kids === true },
+        status: {
+          privacyStatus: release ? "private" : options.privacy_status,
+          selfDeclaredMadeForKids: options.made_for_kids === true,
+          ...(release ? { publishAt: release.at } : {}),
+          ...(options.contains_synthetic_media ? { containsSyntheticMedia: true } : {}),
+          ...(options.embeddable === false ? { embeddable: false } : {}),
+          ...(options.public_stats_viewable === false ? { publicStatsViewable: false } : {}),
+          ...(options.license === "creative_commons" ? { license: YOUTUBE_LICENSES.creative_commons } : {}),
+        },
+        ...(options.recording_date ? { recordingDetails: { recordingDate: `${options.recording_date}T00:00:00.000Z` } } : {}),
+        ...(options.paid_promotion ? { paidProductPlacementDetails: { hasPaidProductPlacement: true } } : {}),
       }),
     });
     if (!init.ok) await failure(init, "Starting the YouTube upload", ctx.now());

@@ -139,7 +139,8 @@ function parseMediaIds(value: unknown) {
 
 export type CheckResult = { ok: boolean; problems: string[]; destinations: Array<{ account_id: string; account: string; account_handle: string | null; platform: Platform; problems: string[] }> };
 
-function check(caption: string, media: MediaFacts[], destinations: DestinationInput[], accounts: Map<string, AccountRow>, shapeProblems: string[], covers: Map<string, MediaFacts>): CheckResult {
+function check(caption: string, media: MediaFacts[], destinations: DestinationInput[], accounts: Map<string, AccountRow>, shapeProblems: string[], covers: Map<string, MediaFacts>, scheduledAt?: string | null): CheckResult {
+  const sendAt = scheduledAt ? Date.parse(scheduledAt) : undefined;
   const per = destinations.map((d) => {
     const account = accounts.get(d.account_id)!;
     return {
@@ -147,7 +148,7 @@ function check(caption: string, media: MediaFacts[], destinations: DestinationIn
       account: account.display_name,
       account_handle: publicHandle(account.platform, account.handle),
       platform: account.platform,
-      problems: destinationProblems({ options: d.options, caption, media, capabilities: capabilitiesOf(account), cover: d.options.cover_media_id ? covers.get(d.options.cover_media_id) : undefined }).map(
+      problems: destinationProblems({ options: d.options, caption, media, capabilities: capabilitiesOf(account), cover: d.options.cover_media_id ? covers.get(d.options.cover_media_id) : undefined, sendAt: Number.isNaN(sendAt) ? undefined : sendAt }).map(
         (p) => `${DISPLAY_NAMES[account.platform]} (${account.display_name}): ${p}`,
       ),
     };
@@ -232,7 +233,7 @@ export async function validatePost(deps: PostsDeps, caller: Caller, input: Recor
     const accounts = await loadAccounts(deps, post.workspace_id, destinations.map((d) => d.connected_account_id));
     const media = await loadMedia(deps, post.workspace_id, mediaIds);
     const list = destinations.map((d) => ({ account_id: d.connected_account_id, options: d.options }));
-    return withXBilling(deps, post.workspace_id, check(post.caption, media, list, accounts, [], await loadCovers(deps, post.workspace_id, list)));
+    return withXBilling(deps, post.workspace_id, check(post.caption, media, list, accounts, [], await loadCovers(deps, post.workspace_id, list), post.scheduled_at));
   }
   const workspaceId = requireUuid(input.workspace_id, "Workspace");
   await membership(deps.sql, caller, workspaceId, false);
@@ -241,7 +242,7 @@ export async function validatePost(deps: PostsDeps, caller: Caller, input: Recor
   const accounts = await loadAccounts(deps, workspaceId, raw.map((d) => String(d?.account_id ?? "")).filter((id) => /^[0-9a-f-]{36}$/i.test(id)));
   const { destinations, problems } = parseDestinations(caller, input.destinations, accounts);
   const media = await loadMedia(deps, workspaceId, parseMediaIds(input.media_ids));
-  return withXBilling(deps, workspaceId, check(caption, media, destinations, accounts, problems, await loadCovers(deps, workspaceId, destinations)));
+  return withXBilling(deps, workspaceId, check(caption, media, destinations, accounts, problems, await loadCovers(deps, workspaceId, destinations), typeof input.scheduled_at === "string" ? input.scheduled_at : null));
 }
 
 export async function createPost(deps: PostsDeps, caller: Caller, input: Record<string, unknown>) {
