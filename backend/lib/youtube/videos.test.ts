@@ -538,6 +538,9 @@ describe("a video in other languages", () => {
     // YouTube ignores an empty set: the last translation goes by sending only the video's own words.
     expect(second.calls.find((c) => c.method === "PUT")!.body!.localizations).toEqual({ en: { title: "Old title", description: "Old words" } });
     expect((await updateYouTubeVideo(setup([mine, withFrench, put]).deps, agent(), { ...input, video_id: "a-b_c1", translations: { fr: null } })).video.translations).toEqual({});
+    // YouTube's answer can still list the one just removed: the answer we give doesn't.
+    const stale: Route = (c) => (c.method === "PUT" ? json({ id: "a-b_c1", localizations: { en: { title: "Old title", description: "Old words" }, fr: { title: "Ancien titre", description: "Vieux mots" } } }) : undefined);
+    expect((await updateYouTubeVideo(setup([mine, withFrench, stale]).deps, agent(), { ...input, video_id: "a-b_c1", translations: { fr: null } })).video.translations).toEqual({});
   });
 
   it("needs the video's own language first, and won't take that language as a translation", async () => {

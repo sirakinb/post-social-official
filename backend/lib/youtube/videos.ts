@@ -489,7 +489,9 @@ export async function updateYouTubeVideo(deps: YouTubeDeps, caller: Caller, inpu
       ...now.item,
       ...(body.recordingDetails ? { recordingDetails: updated.recordingDetails ?? body.recordingDetails } : {}),
       ...(body.paidProductPlacementDetails ? { paidProductPlacementDetails: updated.paidProductPlacementDetails ?? body.paidProductPlacementDetails } : {}),
-      ...(body.localizations ? { localizations: updated.localizations ?? body.localizations } : {}),
+      // What was sent, not what YouTube answers: its answer can still list a translation
+      // that this change removed.
+      ...(body.localizations ? { localizations: body.localizations } : {}),
     };
   }
   // The video's own changes are made by now. If the thumbnail or the playlist then refuses,

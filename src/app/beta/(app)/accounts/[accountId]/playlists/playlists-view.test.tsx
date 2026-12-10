@@ -45,7 +45,7 @@ describe("the Playlists page", () => {
     expect(actions.moveInPlaylist).toHaveBeenCalledWith(target, "vid_two2", 1);
     fireEvent.click(screen.getByRole("button", { name: "Take First out" }));
     await waitFor(() => expect(order()).toEqual(["Second"]));
-    expect(screen.getByRole("status").textContent).toContain("The video is still on your channel.");
+    expect(screen.getByRole("status").textContent).toContain("Nothing was deleted from your channel.");
   });
 
   it("sets a cover from the media library and says when YouTube refuses", async () => {
