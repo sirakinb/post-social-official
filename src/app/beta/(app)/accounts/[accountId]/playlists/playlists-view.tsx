@@ -89,7 +89,7 @@ function PlaylistCard(props: { workspaceId: string; accountId: string; playlist:
         return null;
       },
     );
-  const takeOut = (video: PlaylistVideo) => run(() => removeFromPlaylist(target, video.video_id), () => (setVideos((list) => (list ?? []).filter((v) => v.video_id !== video.video_id)), "Taken out of the playlist. The video is still on your channel."));
+  const takeOut = (video: PlaylistVideo) => run(() => removeFromPlaylist(target, video.video_id), () => (setVideos((list) => (list ?? []).filter((v) => v.video_id !== video.video_id)), "Taken out of the playlist. Nothing was deleted from your channel."));
 
   return (
     <article aria-label={playlist.title} className="flex flex-col gap-3 rounded-xl border border-ps-fg/[0.06] bg-ps-surface p-3.5">
