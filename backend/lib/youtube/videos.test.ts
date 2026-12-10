@@ -647,7 +647,12 @@ describe("the channel itself", () => {
   describe("its home page", () => {
     const sections: Route = (c) =>
       c.method === "GET" && c.url.pathname.endsWith("/channelSections")
-        ? json({ items: [{ id: "SEC_two2", snippet: { type: "singlePlaylist", title: "Start here", position: 1 }, contentDetails: { playlists: ["PLone"] } }, { id: "SEC_one1", snippet: { type: "recentUploads", position: 0 } }] })
+        ? json({ items: [
+            { id: "SEC_two2", snippet: { type: "singlePlaylist", title: "Start here", position: 1 }, contentDetails: { playlists: ["PLone"] } },
+            // As YouTube really answers: lower case, and a kind it doesn't name for apps.
+            { id: "SEC_one1", snippet: { type: "recentuploads", position: 0 } },
+            { id: "SEC_shorts", snippet: { type: "channelsectiontypeundefined", position: 2 } },
+          ] })
         : undefined;
     const write: Route = (c) => (c.url.pathname.endsWith("/channelSections") && c.method !== "GET" ? (c.method === "DELETE" ? new Response(null, { status: 204 }) : json(c.body)) : undefined);
 
@@ -655,6 +660,7 @@ describe("the channel itself", () => {
       expect((await listYouTubeChannelSections(setup([sections]).deps, agent(), input)).sections).toEqual([
         { id: "SEC_one1", type: "recent_uploads", title: "", position: 1, playlist_ids: [], channel_ids: [] },
         { id: "SEC_two2", type: "single_playlist", title: "Start here", position: 2, playlist_ids: ["PLone"], channel_ids: [] },
+        { id: "SEC_shorts", type: "other", title: "", position: 3, playlist_ids: [], channel_ids: [] },
       ]);
     });
 
@@ -676,6 +682,7 @@ describe("the channel itself", () => {
       expect(await deleteYouTubeChannelSection(deps, agent(), { ...input, section_id: "SEC_one1" })).toEqual({ section_id: "SEC_one1", deleted: true });
       await expect(deleteYouTubeChannelSection(deps, agent(), { ...input, section_id: "SEC_gone9" })).rejects.toThrow("YouTube couldn't find that section on this channel.");
       await expect(updateYouTubeChannelSection(deps, agent(), { ...input, section_id: "SEC_two2" })).rejects.toThrow("Say what to change:");
+      await expect(updateYouTubeChannelSection(deps, agent(), { ...input, section_id: "SEC_shorts", position: 1 })).rejects.toThrow("YouTube doesn't let apps change this kind of section");
     });
   });
 });
