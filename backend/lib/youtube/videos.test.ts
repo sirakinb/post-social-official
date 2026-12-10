@@ -426,6 +426,23 @@ describe("looking after playlists", () => {
   });
 });
 
+describe("a deleted video still listed in a playlist", () => {
+  const own: Route = (c) => (c.method === "GET" && c.url.pathname.endsWith("/playlists") ? json({ items: [{ id: "PLone", snippet: { channelId: "UCown", title: "Guides" }, status: { privacyStatus: "public" } }] }) : undefined);
+
+  it("is found by reading the playlist, since YouTube can't look a deleted video up", async () => {
+    const items: Route = (c) => {
+      if (c.method !== "GET" || !c.url.pathname.endsWith("/playlistItems")) return undefined;
+      if (c.url.searchParams.get("videoId")) return json({ error: { errors: [{ reason: "videoNotFound" }] } }, 404);
+      return json({ items: [{ id: "ITEM_live", contentDetails: { videoId: "vid_live1" } }, { id: "ITEM_gone", contentDetails: { videoId: "vid_gone2" } }] });
+    };
+    const gone: Route = (c) => (c.method === "DELETE" ? new Response(null, { status: 204 }) : undefined);
+    const { deps, calls } = setup([mine, own, items, gone]);
+    expect(await removeFromYouTubePlaylist(deps, agent(), { ...input, playlist_id: "PLone", video_id: "vid_gone2" })).toMatchObject({ removed: true });
+    expect(calls.find((c) => c.method === "DELETE")!.url.searchParams.get("id")).toBe("ITEM_gone");
+    await expect(removeFromYouTubePlaylist(deps, agent(), { ...input, playlist_id: "PLone", video_id: "vid_none3" })).rejects.toThrow("That video isn't in this playlist.");
+  });
+});
+
 describe("subtitles", () => {
   const SRT = "1\n00:00:01,000 --> 00:00:04,000\nHello and welcome.\n";
   const vid = { ...input, video_id: "a-b_c1" };
@@ -511,13 +528,16 @@ describe("a video in other languages", () => {
     const { video } = await updateYouTubeVideo(deps, agent(), { ...input, video_id: "a-b_c1", translations: { es: { title: "Título", description: "Palabras" } } });
     const sent = calls.find((c) => c.method === "PUT")!;
     expect(sent.url.searchParams.get("part")).toBe("localizations");
-    expect(sent.body!.localizations).toEqual({ fr: { title: "Ancien titre", description: "Vieux mots" }, es: { title: "Título", description: "Palabras" } });
+    // The video's own words go along with the translations.
+    expect(sent.body!.localizations).toEqual({ en: { title: "Old title", description: "Old words" }, fr: { title: "Ancien titre", description: "Vieux mots" }, es: { title: "Título", description: "Palabras" } });
     expect(Object.keys(video.translations)).toEqual(["fr", "es"]);
     expect(JSON.parse(String(writes[0].params[6])).changed).toEqual(["translations"]);
 
     const second = setup([mine, withFrench, put]);
     await updateYouTubeVideo(second.deps, agent(), { ...input, video_id: "a-b_c1", translations: { fr: null } });
-    expect(second.calls.find((c) => c.method === "PUT")!.body!.localizations).toEqual({});
+    // YouTube ignores an empty set: the last translation goes by sending only the video's own words.
+    expect(second.calls.find((c) => c.method === "PUT")!.body!.localizations).toEqual({ en: { title: "Old title", description: "Old words" } });
+    expect((await updateYouTubeVideo(setup([mine, withFrench, put]).deps, agent(), { ...input, video_id: "a-b_c1", translations: { fr: null } })).video.translations).toEqual({});
   });
 
   it("needs the video's own language first, and won't take that language as a translation", async () => {

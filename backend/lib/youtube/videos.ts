@@ -471,7 +471,11 @@ export async function updateYouTubeVideo(deps: YouTubeDeps, caller: Caller, inpu
         else delete all[code];
       }
       parts.push("localizations");
-      body.localizations = all;
+      // The video's own language goes along too. YouTube ignores an empty set, so taking the
+      // last translation away means sending a set that holds only the video's own words.
+      body.localizations = ownLanguage
+        ? { [ownLanguage]: { title: String(body.snippet?.title ?? now.snippet.title ?? ""), description: String(body.snippet?.description ?? now.snippet.description ?? "") }, ...all }
+        : all;
     }
     const updated = await youtube(deps, channel.token, `/videos?part=${parts.join(",")}`, { method: "PUT", body });
     after = { snippet: (updated.snippet ?? body.snippet ?? now.snippet) as Json, status: { ...((updated.status ?? body.status ?? now.status) as Json) } };
