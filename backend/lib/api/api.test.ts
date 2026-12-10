@@ -64,7 +64,7 @@ describe("operations list", () => {
   // be taken back. Only purely additive writes may leave it off, so a new write tool has to
   // be added here on purpose.
   it("labels every write as destructive unless it only adds something", () => {
-    const additive = new Set(["create_automation", "create_profile", "import_media", "start_media_upload", "renew_media_upload", "finish_media_upload", "refresh_analytics", "create_youtube_playlist", "add_youtube_captions"]);
+    const additive = new Set(["create_automation", "create_profile", "import_media", "start_media_upload", "renew_media_upload", "finish_media_upload", "refresh_analytics", "create_youtube_playlist", "add_youtube_captions", "create_youtube_channel_section"]);
     for (const op of operations) {
       if (op.readOnly) {
         expect(op.destructive, op.name).toBeFalsy();
@@ -82,7 +82,7 @@ describe("operations list", () => {
     }
     const openWorld = operations.filter((o) => o.openWorld).map((o) => o.name).sort();
     expect(openWorld).toEqual(
-      [...sends, "create_automation", "update_automation", "hide_comment", "delete_comment", "import_media", "reschedule_post", "create_youtube_playlist", "update_youtube_video", "delete_youtube_video", "update_youtube_playlist", "delete_youtube_playlist", "move_in_youtube_playlist", "remove_from_youtube_playlist", "add_youtube_captions", "delete_youtube_captions"].sort(),
+      [...sends, "create_automation", "update_automation", "hide_comment", "delete_comment", "import_media", "reschedule_post", "create_youtube_playlist", "update_youtube_video", "delete_youtube_video", "update_youtube_playlist", "delete_youtube_playlist", "move_in_youtube_playlist", "remove_from_youtube_playlist", "add_youtube_captions", "delete_youtube_captions", "set_youtube_playlist_cover", "remove_youtube_playlist_cover", "update_youtube_channel", "set_youtube_banner", "set_youtube_watermark", "remove_youtube_watermark", "create_youtube_channel_section", "update_youtube_channel_section", "delete_youtube_channel_section"].sort(),
     );
     for (const op of operations) if (op.readOnly) expect(op.openWorld, op.name).toBeFalsy();
   });
@@ -99,6 +99,7 @@ describe("operations list", () => {
         "create_automation", "update_automation",
         "create_youtube_playlist", "update_youtube_video", "delete_youtube_video",
         "update_youtube_playlist", "delete_youtube_playlist", "move_in_youtube_playlist", "remove_from_youtube_playlist", "add_youtube_captions", "delete_youtube_captions",
+        "set_youtube_playlist_cover", "remove_youtube_playlist_cover", "update_youtube_channel", "set_youtube_banner", "set_youtube_watermark", "remove_youtube_watermark", "create_youtube_channel_section", "update_youtube_channel_section", "delete_youtube_channel_section",
         "disconnect_account", "set_x_monthly_limit", "set_automation_monthly_limit",
       ].sort(),
     );

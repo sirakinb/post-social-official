@@ -182,12 +182,44 @@ type VideoParts = { snippet: Json; status: Json; item: Json };
 async function loadVideo(deps: YouTubeDeps, channel: Channel, id: string): Promise<VideoParts> {
   const [mine, found] = await Promise.all([
     youtube(deps, channel.token, "/channels?part=id&mine=true"),
-    youtube(deps, channel.token, `/videos?part=snippet,status,contentDetails,statistics,recordingDetails,paidProductPlacementDetails&id=${encodeURIComponent(id)}`),
+    youtube(deps, channel.token, `/videos?part=snippet,status,contentDetails,statistics,recordingDetails,paidProductPlacementDetails,localizations&id=${encodeURIComponent(id)}`),
   ]);
   const item = (Array.isArray(found.items) ? (found.items[0] as Json | undefined) : undefined) ?? null;
   const own = typeof mine.items?.[0]?.id === "string" ? (mine.items[0].id as string) : null;
   if (!item || !own || item.snippet?.channelId !== own) throw new ApiError(404, "YouTube couldn't find that video on this channel.");
   return { snippet: (item.snippet ?? {}) as Json, status: (item.status ?? {}) as Json, item };
+}
+
+type Translation = { title: string; description: string };
+// YouTube lists the video's own language among its translations; that one is the video itself.
+function translationsOf(value: unknown, own: string | null): Record<string, Translation> {
+  const out: Record<string, Translation> = {};
+  for (const [code, entry] of Object.entries((value && typeof value === "object" ? value : {}) as Record<string, Json>)) {
+    if (code === own || !entry || typeof entry !== "object") continue;
+    out[code] = { title: String(entry.title ?? ""), description: String(entry.description ?? "") };
+  }
+  return out;
+}
+
+// translations: { "es": { title, description } } adds or replaces one; { "es": null } removes it.
+function translationChanges(value: unknown): Record<string, Translation | null> | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "object" || Array.isArray(value)) throw new ApiError(400, "translations must be an object keyed by language code, like { \"es\": { \"title\": \"…\", \"description\": \"…\" } }.");
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (!entries.length) return undefined;
+  if (entries.length > 50) throw new ApiError(400, "Send at most 50 translations at a time.");
+  const out: Record<string, Translation | null> = {};
+  for (const [code, entry] of entries) {
+    if (!YOUTUBE_LANGUAGE.test(code)) throw new ApiError(400, `"${code.slice(0, 20)}" isn't a language code like es or pt-BR.`);
+    if (entry === null) {
+      out[code] = null;
+      continue;
+    }
+    if (typeof entry !== "object") throw new ApiError(400, `The ${code} translation needs a title.`);
+    const title = words((entry as Json).title, `a title for the ${code} translation`, 100, true)!;
+    out[code] = { title, description: words((entry as Json).description, `the ${code} description`, 5000, false) ?? "" };
+  }
+  return out;
 }
 
 const count = (value: unknown) => (value === undefined || value === null || !Number.isFinite(Number(value)) ? null : Number(value));
@@ -231,6 +263,8 @@ function videoOf(id: string, parts: { snippet: Json; status: Json; item?: Json }
     language: text(parts.snippet.defaultLanguage),
     audio_language: text(parts.snippet.defaultAudioLanguage),
     recording_date: text(parts.item?.recordingDetails?.recordingDate)?.slice(0, 10) ?? null,
+    // The title and description in other languages, by language code.
+    translations: translationsOf(parts.item?.localizations, text(parts.snippet.defaultLanguage)),
     views: count(parts.item?.statistics?.viewCount),
     likes: count(parts.item?.statistics?.likeCount),
     comments: count(parts.item?.statistics?.commentCount),
@@ -271,23 +305,51 @@ export async function listYouTubeVideos(deps: YouTubeDeps, caller: Caller, input
   return { videos, next_cursor: typeof page.nextPageToken === "string" ? page.nextPageToken : null };
 }
 
-const THUMBNAIL_TYPES = ["image/jpeg", "image/png"];
-const THUMBNAIL_MAX_BYTES = 10 * 1024 * 1024;
+const IMAGE_TYPES = ["image/jpeg", "image/png"];
+const mb = (bytes: number) => `${Number((bytes / (1024 * 1024)).toFixed(1))} MB`;
+
+export type LibraryImage = { contentType: string; bytes: ArrayBuffer; width: number | null; height: number | null };
+
+// A JPEG or PNG from the workspace's media library, read from storage: for a thumbnail, a
+// banner, a watermark or a playlist's cover. `what` names it in what the person reads
+// ("A thumbnail"), and `check` refuses a shape YouTube wouldn't take before anything is read.
+export async function libraryImage(deps: YouTubeDeps, channel: Channel, mediaId: string, what: string, maxBytes: number, check?: (width: number | null, height: number | null) => string | null): Promise<LibraryImage> {
+  if (!deps.r2) throw new ApiError(503, OUR_SIDE);
+  const [image] = await deps.sql<{ storage_key: string; mime_type: string; size_bytes: string | number; status: string; media_type: string; width: number | null; height: number | null }>(
+    `SELECT storage_key, mime_type, size_bytes, status, media_type, width, height FROM public.media_assets WHERE id = $1 AND workspace_id = $2`,
+    [mediaId, channel.workspace_id],
+  );
+  const lower = what.replace(/^An? /, "").toLowerCase();
+  if (!image) throw new ApiError(404, `That ${lower} image was not found in this workspace's media.`);
+  if (image.status !== "ready") throw new ApiError(409, `That ${lower} image isn't ready to use yet.`);
+  if (image.media_type !== "image" || !IMAGE_TYPES.includes(image.mime_type)) throw new ApiError(400, `${what} must be a JPEG or PNG image.`);
+  if (Number(image.size_bytes) > maxBytes) throw new ApiError(400, `${what} image can be at most ${mb(maxBytes)}.`);
+  const shape = check?.(image.width ?? null, image.height ?? null);
+  if (shape) throw new ApiError(400, shape);
+  const stored = await (deps.http ?? fetch)(await deps.r2.presignGet(image.storage_key, 300), { signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) }).catch(() => null);
+  if (!stored?.ok) throw new ApiError(502, `The ${lower} image couldn't be read. Try again in a moment.`);
+  return { contentType: image.mime_type, bytes: await stored.arrayBuffer(), width: image.width ?? null, height: image.height ?? null };
+}
+
+// A file sent to YouTube together with its details, as YouTube's uploads take them: the
+// details as JSON, then the file, in one body.
+export function withDetails(details: unknown, file: { contentType: string; bytes: ArrayBuffer | string }) {
+  const boundary = `postsocial-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+  const encoder = new TextEncoder();
+  const head = encoder.encode(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(details)}\r\n--${boundary}\r\nContent-Type: ${file.contentType}\r\n\r\n`);
+  const middle = typeof file.bytes === "string" ? encoder.encode(file.bytes) : new Uint8Array(file.bytes);
+  const tail = encoder.encode(`\r\n--${boundary}--\r\n`);
+  const bytes = new Uint8Array(head.byteLength + middle.byteLength + tail.byteLength);
+  bytes.set(head, 0);
+  bytes.set(middle, head.byteLength);
+  bytes.set(tail, head.byteLength + middle.byteLength);
+  return { contentType: `multipart/related; boundary=${boundary}`, bytes };
+}
 
 // Sets a picture from the media library as the video's thumbnail.
 async function setThumbnail(deps: YouTubeDeps, channel: Channel, id: string, mediaId: string) {
-  if (!deps.r2) throw new ApiError(503, OUR_SIDE);
-  const [image] = await deps.sql<{ storage_key: string; mime_type: string; size_bytes: string | number; status: string; media_type: string }>(
-    `SELECT storage_key, mime_type, size_bytes, status, media_type FROM public.media_assets WHERE id = $1 AND workspace_id = $2`,
-    [mediaId, channel.workspace_id],
-  );
-  if (!image) throw new ApiError(404, "That thumbnail image was not found in this workspace's media.");
-  if (image.status !== "ready") throw new ApiError(409, "That thumbnail image isn't ready to use yet.");
-  if (image.media_type !== "image" || !THUMBNAIL_TYPES.includes(image.mime_type)) throw new ApiError(400, "A thumbnail must be a JPEG or PNG image.");
-  if (Number(image.size_bytes) > THUMBNAIL_MAX_BYTES) throw new ApiError(400, "A thumbnail image can be at most 10 MB.");
-  const stored = await (deps.http ?? fetch)(await deps.r2.presignGet(image.storage_key, 300), { signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) }).catch(() => null);
-  if (!stored?.ok) throw new ApiError(502, "The thumbnail image couldn't be read. Try again in a moment.");
-  await youtube(deps, channel.token, `/thumbnails/set?videoId=${encodeURIComponent(id)}&uploadType=media`, { method: "POST", upload: { contentType: image.mime_type, bytes: await stored.arrayBuffer() }, what: "video" });
+  const image = await libraryImage(deps, channel, mediaId, "A thumbnail", 10 * 1024 * 1024);
+  await youtube(deps, channel.token, `/thumbnails/set?videoId=${encodeURIComponent(id)}&uploadType=media`, { method: "POST", upload: { contentType: image.contentType, bytes: image.bytes }, what: "video" });
 }
 
 const flag = (input: Record<string, unknown>, key: string): boolean | undefined => {
@@ -303,7 +365,7 @@ const language = (input: Record<string, unknown>, key: string): string | undefin
   return value;
 };
 
-const CHANGEABLE = "title, description, tags, category, privacy_status, publish_at, made_for_kids, contains_synthetic_media, paid_promotion, embeddable, public_stats_viewable, license, language, audio_language, recording_date, thumbnail_media_id or playlist_id";
+const CHANGEABLE = "title, description, tags, category, privacy_status, publish_at, made_for_kids, contains_synthetic_media, paid_promotion, embeddable, public_stats_viewable, license, language, audio_language, recording_date, translations, thumbnail_media_id or playlist_id";
 
 // Changes a video that is already up. YouTube replaces a whole part at once, and resets
 // some settings that are left out (embedding, public stats, the license, the spoken
@@ -333,12 +395,13 @@ export async function updateYouTubeVideo(deps: YouTubeDeps, caller: Caller, inpu
   const release = input.publish_at === undefined || input.publish_at === "" ? undefined : input.publish_at === null ? null : youtubePublishAt(input.publish_at, Date.now());
   if (release && "problem" in release) throw new ApiError(400, release.problem);
   if (release && status !== undefined && status !== "private") throw new ApiError(400, "With publish_at the video stays private until YouTube makes it public at that time. Leave privacy_status out, or set it to private.");
+  const translated = translationChanges(input.translations);
   const playlist = input.playlist_id === undefined || input.playlist_id === null || input.playlist_id === "" ? undefined : playlistId(input.playlist_id);
   const thumbnail = input.thumbnail_media_id === undefined || input.thumbnail_media_id === null || input.thumbnail_media_id === "" ? undefined : requireUuid(input.thumbnail_media_id, "Thumbnail image");
 
   const snippetChanges = title !== undefined || description !== undefined || tags !== undefined || category !== undefined || titleLanguage !== undefined || audioLanguage !== undefined;
   const statusChanges = status !== undefined || kids !== undefined || synthetic !== undefined || embeddable !== undefined || publicStats !== undefined || license !== undefined || release !== undefined;
-  const videoChanges = snippetChanges || statusChanges || recorded !== undefined || paid !== undefined;
+  const videoChanges = snippetChanges || statusChanges || recorded !== undefined || paid !== undefined || translated !== undefined;
   if (!videoChanges && !playlist && !thumbnail) throw new ApiError(400, `Say what to change: ${CHANGEABLE}.`);
 
   const channel = await channelFor(deps, caller, input, true);
@@ -346,9 +409,14 @@ export async function updateYouTubeVideo(deps: YouTubeDeps, caller: Caller, inpu
   if (release && now.status.privacyStatus !== "private") {
     throw new ApiError(409, `YouTube can only schedule a video that is private and has never been public. This one is ${String(now.status.privacyStatus ?? "not private")}.`);
   }
+  // A translation is of something: YouTube needs to know the video's own language first.
+  const ownLanguage = titleLanguage ?? text(now.snippet.defaultLanguage);
+  if (translated && Object.values(translated).some(Boolean) && !ownLanguage) throw new ApiError(400, "Say which language the video's own title and description are in (language, e.g. en) before adding translations.");
+  if (translated && ownLanguage && ownLanguage in translated) throw new ApiError(400, `${ownLanguage} is the video's own language: change its title and description, not a translation.`);
   await countChange(deps, channel);
   let after = { snippet: now.snippet, status: now.status };
   let item = now.item;
+  let releaseAt: string | null = pendingRelease(now.status);
   if (videoChanges) {
     const body: Json = { id };
     const parts: string[] = [];
@@ -373,7 +441,7 @@ export async function updateYouTubeVideo(deps: YouTubeDeps, caller: Caller, inpu
       const madeForKids = kids ?? now.status.selfDeclaredMadeForKids;
       // A release planned earlier only stands while the video stays private; one whose time
       // has passed is left out, or YouTube would publish the video at once.
-      const releaseAt = release === null ? null : release ? release.at : privacyStatus === "private" ? pendingRelease(now.status) : null;
+      releaseAt = release === null ? null : release ? release.at : privacyStatus === "private" ? pendingRelease(now.status) : null;
       body.status = {
         ...Object.fromEntries(keep.map((key) => [key, now.status[key]])),
         privacyStatus,
@@ -395,9 +463,30 @@ export async function updateYouTubeVideo(deps: YouTubeDeps, caller: Caller, inpu
       parts.push("paidProductPlacementDetails");
       body.paidProductPlacementDetails = { hasPaidProductPlacement: paid };
     }
+    if (translated) {
+      // YouTube replaces the whole set, so the ones not changing go back with the rest.
+      const all: Record<string, Translation> = { ...translationsOf(now.item.localizations, ownLanguage) };
+      for (const [code, entry] of Object.entries(translated)) {
+        if (entry) all[code] = entry;
+        else delete all[code];
+      }
+      parts.push("localizations");
+      body.localizations = all;
+    }
     const updated = await youtube(deps, channel.token, `/videos?part=${parts.join(",")}`, { method: "PUT", body });
-    after = { snippet: (updated.snippet ?? body.snippet ?? now.snippet) as Json, status: (updated.status ?? body.status ?? now.status) as Json };
-    item = { ...now.item, ...(body.recordingDetails ? { recordingDetails: updated.recordingDetails ?? body.recordingDetails } : {}), ...(body.paidProductPlacementDetails ? { paidProductPlacementDetails: updated.paidProductPlacementDetails ?? body.paidProductPlacementDetails } : {}) };
+    after = { snippet: (updated.snippet ?? body.snippet ?? now.snippet) as Json, status: { ...((updated.status ?? body.status ?? now.status) as Json) } };
+    // YouTube's answer can still carry the release time it had before: the one now in force
+    // is the one that was sent.
+    if (statusChanges) {
+      if (releaseAt) after.status.publishAt = releaseAt;
+      else delete after.status.publishAt;
+    }
+    item = {
+      ...now.item,
+      ...(body.recordingDetails ? { recordingDetails: updated.recordingDetails ?? body.recordingDetails } : {}),
+      ...(body.paidProductPlacementDetails ? { paidProductPlacementDetails: updated.paidProductPlacementDetails ?? body.paidProductPlacementDetails } : {}),
+      ...(body.localizations ? { localizations: updated.localizations ?? body.localizations } : {}),
+    };
   }
   // The video's own changes are made by now. If the thumbnail or the playlist then refuses,
   // they still stand and are still recorded: the answer says what didn't take, instead of
@@ -421,6 +510,7 @@ export async function updateYouTubeVideo(deps: YouTubeDeps, caller: Caller, inpu
     title !== undefined && "title", description !== undefined && "description", tags !== undefined && "tags", category !== undefined && "category", status !== undefined && "privacy_status",
     release !== undefined && "publish_at", kids !== undefined && "made_for_kids", synthetic !== undefined && "contains_synthetic_media", paid !== undefined && "paid_promotion", embeddable !== undefined && "embeddable",
     publicStats !== undefined && "public_stats_viewable", license !== undefined && "license", titleLanguage !== undefined && "language", audioLanguage !== undefined && "audio_language", recorded !== undefined && "recording_date",
+    translated !== undefined && "translations",
     newThumbnail && "thumbnail", added && "playlist",
   ].filter(Boolean);
   await audit(deps, caller, channel, "youtube.video_updated", `Changed the YouTube video ${String(after.snippet.title ?? id)}`, { video_id: id, changed, ...(added ? { playlist_id: playlist } : {}), ...(release ? { publish_at: release.at } : {}) });

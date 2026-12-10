@@ -3,7 +3,7 @@
 // live in videos.ts with the rest of what a post needs. Same permission, same daily count of
 // changes, and every change is audited.
 import { ApiError, type Caller } from "../access";
-import { audit, channelFor, countChange, playlistId, playlistOf, privacy, videoId, words, youtube, type Channel, type Json, type YouTubeDeps } from "./videos";
+import { audit, channelFor, countChange, libraryImage, playlistId, playlistOf, privacy, videoId, withDetails, words, youtube, type Channel, type Json, type YouTubeDeps } from "./videos";
 
 // The playlist as YouTube has it, only when it is this channel's own.
 async function loadPlaylist(deps: YouTubeDeps, channel: Channel, id: string): Promise<Json> {
@@ -113,4 +113,49 @@ export async function moveInYouTubePlaylist(deps: YouTubeDeps, caller: Caller, i
   });
   await audit(deps, caller, channel, "youtube.playlist_video_moved", `Moved a video in a YouTube playlist`, { playlist_id: id, video_id: video, position: place });
   return { playlist_id: id, video_id: video, position: place };
+}
+
+// A playlist's own cover, where YouTube otherwise shows its first video's thumbnail. From a
+// square JPEG or PNG in the media library. A playlist has one: a second replaces the first.
+export async function setYouTubePlaylistCover(deps: YouTubeDeps, caller: Caller, input: Record<string, unknown>) {
+  const id = playlistId(input.playlist_id);
+  const mediaId = typeof input.media_id === "string" ? input.media_id : "";
+  const channel = await channelFor(deps, caller, input, true);
+  await loadPlaylist(deps, channel, id);
+  const image = await libraryImage(deps, channel, mediaId, "A playlist cover", 50 * 1024 * 1024, (width, height) =>
+    width && height && Math.abs(width / height - 1) > 0.05 ? `A playlist cover must be square; this image is ${width} × ${height}.` : null,
+  );
+  await countChange(deps, channel);
+  const file = { contentType: image.contentType, bytes: image.bytes };
+  const added = await youtube(deps, channel.token, "/playlistImages?part=snippet&uploadType=multipart", { method: "POST", upload: withDetails({ snippet: { playlistId: id, type: "hero" } }, file), what: "playlist" }).catch((error) => {
+    // It already has a cover: that one is replaced below.
+    if (error instanceof ApiError && /already ?exists/i.test(error.message)) return null;
+    throw error;
+  });
+  if (!added) {
+    const current = await playlistCover(deps, channel, id);
+    if (!current) throw new ApiError(502, "YouTube says this playlist has a cover but didn't show it. Try again in a moment.");
+    await youtube(deps, channel.token, "/playlistImages?uploadType=multipart", { method: "PUT", upload: withDetails({ id: current }, file), what: "playlist" });
+  }
+  await audit(deps, caller, channel, "youtube.playlist_cover_set", "Set a YouTube playlist's cover", { playlist_id: id, media_id: mediaId });
+  return { playlist_id: id, cover_set: true };
+}
+
+async function playlistCover(deps: YouTubeDeps, channel: Channel, playlist: string): Promise<string | null> {
+  const found = await youtube(deps, channel.token, `/playlistImages?part=snippet&parent=${encodeURIComponent(playlist)}&maxResults=5`, { what: "playlist" });
+  const hero = (Array.isArray(found.items) ? (found.items as Json[]) : []).find((item) => item.snippet?.type === "hero" || item.id);
+  return typeof hero?.id === "string" ? hero.id : null;
+}
+
+// Takes the cover off again; YouTube goes back to the first video's thumbnail.
+export async function removeYouTubePlaylistCover(deps: YouTubeDeps, caller: Caller, input: Record<string, unknown>) {
+  const id = playlistId(input.playlist_id);
+  const channel = await channelFor(deps, caller, input, true);
+  await loadPlaylist(deps, channel, id);
+  const current = await playlistCover(deps, channel, id);
+  if (!current) throw new ApiError(404, "This playlist has no cover of its own.");
+  await countChange(deps, channel);
+  await youtube(deps, channel.token, `/playlistImages?id=${encodeURIComponent(current)}`, { method: "DELETE", what: "playlist cover" });
+  await audit(deps, caller, channel, "youtube.playlist_cover_removed", "Removed a YouTube playlist's cover", { playlist_id: id });
+  return { playlist_id: id, cover_removed: true };
 }

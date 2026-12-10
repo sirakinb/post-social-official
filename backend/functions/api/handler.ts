@@ -45,7 +45,7 @@ import { analyticsDashboard } from "../../lib/analytics-dashboard";
 import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../../lib/inbox/inbox";
 import { automationPosts, createAutomation, deleteAutomation, getAutomation, inboxOn, listAutomations, updateAutomation, type InboxDeps } from "../../lib/inbox/automations";
 import { addYouTubeCaptions, deleteYouTubeCaptions, listYouTubeCaptions } from "../../lib/youtube/captions";
-import { deleteYouTubePlaylist, listYouTubePlaylistVideos, moveInYouTubePlaylist, removeFromYouTubePlaylist, updateYouTubePlaylist } from "../../lib/youtube/playlists";
+import { deleteYouTubePlaylist, listYouTubePlaylistVideos, moveInYouTubePlaylist, removeFromYouTubePlaylist, removeYouTubePlaylistCover, setYouTubePlaylistCover, updateYouTubePlaylist } from "../../lib/youtube/playlists";
 import { createYouTubePlaylist, deleteYouTubeVideo, getYouTubeVideo, listYouTubePlaylists, listYouTubeVideos, updateYouTubeVideo } from "../../lib/youtube/videos";
 import { originAllowed } from "../media/handler";
 import { joinWaitlist } from "../../lib/waitlist";
@@ -496,6 +496,8 @@ async function personRoute(deps: ApiHandlerDeps, request: Request) {
       youtube_playlist_videos: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listYouTubePlaylistVideos(youtube, caller, input),
       move_in_youtube_playlist: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => moveInYouTubePlaylist(youtube, caller, input),
       remove_from_youtube_playlist: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => removeFromYouTubePlaylist(youtube, caller, input),
+      set_youtube_playlist_cover: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => setYouTubePlaylistCover(youtube, caller, input),
+      remove_youtube_playlist_cover: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => removeYouTubePlaylistCover(youtube, caller, input),
       youtube_captions: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listYouTubeCaptions(youtube, caller, input),
       add_youtube_captions: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => addYouTubeCaptions(youtube, caller, input),
       delete_youtube_captions: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => deleteYouTubeCaptions(youtube, caller, input),
