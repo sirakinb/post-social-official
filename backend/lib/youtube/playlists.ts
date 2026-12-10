@@ -77,8 +77,22 @@ export async function listYouTubePlaylistVideos(deps: YouTubeDeps, caller: Calle
 
 // Where a video sits in a playlist (it can be there more than once).
 async function playlistEntries(deps: YouTubeDeps, channel: Channel, playlist: string, video: string): Promise<Json[]> {
-  const found = await youtube(deps, channel.token, `/playlistItems?part=snippet&playlistId=${encodeURIComponent(playlist)}&videoId=${encodeURIComponent(video)}&maxResults=50`, { what: "playlist" });
-  const entries = Array.isArray(found.items) ? (found.items as Json[]).filter((item) => typeof item.id === "string") : [];
+  const byVideo = await youtube(deps, channel.token, `/playlistItems?part=snippet&playlistId=${encodeURIComponent(playlist)}&videoId=${encodeURIComponent(video)}&maxResults=50`, { what: "playlist" }).catch((error) => {
+    // YouTube can't look a deleted video up this way, though its place in the playlist is
+    // still there: the playlist is read through instead.
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  });
+  let entries = Array.isArray(byVideo?.items) ? (byVideo.items as Json[]).filter((item) => typeof item.id === "string") : [];
+  if (!byVideo) {
+    let cursor: string | null = null;
+    for (let page = 0; page < 10; page++) {
+      const found: Json = await youtube(deps, channel.token, `/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(playlist)}&maxResults=50${cursor ? `&pageToken=${cursor}` : ""}`, { what: "playlist" });
+      entries = entries.concat((Array.isArray(found.items) ? (found.items as Json[]) : []).filter((item) => typeof item.id === "string" && item.contentDetails?.videoId === video));
+      cursor = typeof found.nextPageToken === "string" ? found.nextPageToken : null;
+      if (!cursor) break;
+    }
+  }
   if (!entries.length) throw new ApiError(404, "That video isn't in this playlist.");
   return entries;
 }

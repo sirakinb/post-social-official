@@ -118,12 +118,16 @@ const SECTION_TYPES: Record<string, string> = {
   recent_uploads: "recentUploads", popular_uploads: "popularUploads", all_playlists: "allPlaylists", single_playlist: "singlePlaylist", multiple_playlists: "multiplePlaylists",
   live_now: "liveEvents", upcoming_live: "upcomingEvents", past_live: "completedEvents", subscriptions: "subscriptions", channels: "multipleChannels",
 };
-const sectionKind = (type: unknown) => Object.entries(SECTION_TYPES).find(([, google]) => google === type)?.[0] ?? null;
+// YouTube answers with these in lower case ("recentuploads"), whatever its reference says.
+const sectionKind = (type: unknown) => Object.entries(SECTION_TYPES).find(([, google]) => google.toLowerCase() === String(type ?? "").toLowerCase())?.[0] ?? null;
+// A section YouTube shows but doesn't name for apps (Shorts and "For you" are two): it can be
+// listed and removed, not changed.
+const OTHER_SECTION = "other";
 const SECTION_ID = /^[A-Za-z0-9._-]{4,200}$/;
 const CHANNEL_ID = /^UC[A-Za-z0-9_-]{10,40}$/;
 const sectionOf = (item: Json) => ({
   id: String(item.id ?? ""),
-  type: sectionKind(item.snippet?.type) ?? String(item.snippet?.type ?? ""),
+  type: sectionKind(item.snippet?.type) ?? OTHER_SECTION,
   title: typeof item.snippet?.title === "string" ? (item.snippet.title as string) : "",
   position: Number.isInteger(item.snippet?.position) ? (item.snippet.position as number) + 1 : null,
   playlist_ids: Array.isArray(item.contentDetails?.playlists) ? (item.contentDetails.playlists as string[]) : [],
@@ -187,6 +191,7 @@ export async function updateYouTubeChannelSection(deps: YouTubeDeps, caller: Cal
   if (["type", "title", "position", "playlist_ids", "channel_ids"].every((key) => input[key] === undefined || input[key] === null)) throw new ApiError(400, "Say what to change: type, title, position, playlist_ids or channel_ids.");
   const channel = await channelFor(deps, caller, input, true);
   const existing = await ownSection(deps, channel, input.section_id);
+  if (!sectionKind(existing.snippet?.type)) throw new ApiError(409, "YouTube doesn't let apps change this kind of section (Shorts and \"For you\" are two). Move or change it in YouTube Studio.");
   const body = sectionBody(input, existing);
   await countChange(deps, channel);
   await youtube(deps, channel.token, `/channelSections?part=${sectionParts(body)}`, { method: "PUT", body: { id: existing.id, ...body }, what: "section" });

@@ -694,7 +694,7 @@ const youtubeOperations: Operation[] = [
     name: "list_youtube_channel_sections",
     youtube: true,
     title: "The sections on a YouTube channel's home page",
-    description: `Lists the sections on the channel's home page in order: what each shows (recent uploads, a playlist, several playlists and so on), its heading and its playlists. A channel can have ten. ${YOUTUBE_NEEDS}`,
+    description: `Lists the sections on the channel's home page in order: what each shows (recent uploads, a playlist, several playlists and so on), its heading and its playlists. A type of "other" is a section YouTube doesn't name for apps, like Shorts: it can be removed but not changed. A channel can have ten. ${YOUTUBE_NEEDS}`,
     method: "GET",
     path: "/v1/accounts/{account_id}/youtube/channel/sections",
     input: { properties: { account_id: youtubeChannel }, required: ["account_id"] },
