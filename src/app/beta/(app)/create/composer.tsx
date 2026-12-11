@@ -230,6 +230,11 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
       const r = await callPosts<{ status: string }>("submit", { post_id: postId });
       if (!r.ok) return fail(r.error);
       status = r.data.status;
+    } else if (send && status === "awaiting_approval") {
+      // The person has seen everything here and says yes: their approval sends it on.
+      const r = await callPosts<{ status: string }>("approve", { post_id: postId });
+      if (!r.ok) return fail(r.error);
+      status = r.data.status;
     }
     setBusy(null);
     setDone({ status, scheduledAt: scheduled_at, tiktokDirect: Boolean(directTikTok) && send });
@@ -241,12 +246,17 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
 
   if (done) return <Finished done={done} />;
 
+  // A post waiting for the person's approval (one an AI agent prepared for YouTube, say):
+  // the main button approves it as it stands here.
+  const waitingApproval = editing?.status === "awaiting_approval";
   const primaryLabel =
     when === "later"
-      ? at ? `Schedule · ${new Date(at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "Schedule"
-      : editing && editing.status !== "draft"
-        ? "Save changes"
-        : "Publish now";
+      ? at ? `${waitingApproval ? "Approve" : "Schedule"} · ${new Date(at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}` : waitingApproval ? "Approve and schedule" : "Schedule"
+      : waitingApproval
+        ? "Approve and publish"
+        : editing && editing.status !== "draft"
+          ? "Save changes"
+          : "Publish now";
 
   return (
     <div className="flex min-h-screen flex-wrap">
@@ -482,6 +492,11 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
                   {busy === "draft" ? "Saving…" : "Save draft"}
                 </button>
               )}
+              {waitingApproval && (
+                <button type="button" disabled={busy !== null || chosen.length === 0} onClick={() => save(false)} data-attr="save-waiting-post" className="h-[34px] rounded-lg border border-ps-fg/[0.12] px-3.5 text-ps-text hover:border-ps-fg/25 disabled:opacity-50">
+                  {busy === "draft" ? "Saving…" : "Save, approve later"}
+                </button>
+              )}
               {accounts.length === 0 ? (
                 <Link href="/beta/accounts" data-attr="composer-connect-first" className="inline-flex h-[34px] items-center rounded-lg bg-ps-plum px-4 font-medium text-ps-ground hover:bg-ps-plum-hover">
                   Connect an account first
@@ -492,7 +507,7 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
                   disabled={busy !== null}
                   aria-describedby={tried && problems.length > 0 ? "composer-problems" : undefined}
                   onClick={() => (problems.length ? setTried(true) : save(true))}
-                  data-attr={when === "later" ? "schedule-post" : "publish-now"}
+                  data-attr={waitingApproval ? "approve-post" : when === "later" ? "schedule-post" : "publish-now"}
                   className="h-[34px] rounded-lg bg-ps-plum px-4 font-medium text-ps-ground hover:bg-ps-plum-hover disabled:cursor-not-allowed disabled:bg-ps-plum/40 disabled:text-ps-ground/80"
                 >
                   {busy === "send" ? "Sending…" : primaryLabel}
@@ -657,13 +672,16 @@ function MediaPicker({ library, selected, onClose, onToggle, onFiles }: { librar
 
 function Finished({ done }: { done: Done }) {
   const scheduled = done.status === "scheduled";
+  const waiting = done.status === "awaiting_approval";
   return (
     <div className="mx-auto flex max-w-lg flex-col items-center gap-4 px-4 sm:px-8 py-24 text-center">
       <span className="flex h-12 w-12 items-center justify-center rounded-full border border-ps-live/40 bg-ps-live/[0.12] text-xl text-ps-live">✓</span>
-      <h1 className="m-0 text-lg font-medium">{done.status === "draft" ? "Draft saved" : scheduled ? "Scheduled" : "Publishing now"}</h1>
+      <h1 className="m-0 text-lg font-medium">{done.status === "draft" ? "Draft saved" : waiting ? "Saved" : scheduled ? "Scheduled" : "Publishing now"}</h1>
       <p className="m-0 text-ps-muted">
         {done.status === "draft"
           ? "It's in your drafts. You or your AI can finish it any time."
+          : waiting
+            ? "It still needs your approval before it goes out. Approve it in Calendar when you're ready."
           : scheduled && done.scheduledAt
             ? `It goes out ${new Date(done.scheduledAt).toLocaleString("en-US", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}.`
             : "Live links show up in Calendar as each platform confirms."}

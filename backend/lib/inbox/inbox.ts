@@ -184,8 +184,13 @@ async function commentFor(deps: InboxDeps, caller: Caller, commentId: unknown) {
   return { id, comment: row, member };
 }
 
+// YouTube's API policies want each reply and each moderation of a comment made by the channel's
+// owner, not through an API or an AI agent. An agent can read the comments and suggest an answer.
+export const YOUTUBE_COMMENTS_PERSON_ONLY = "On YouTube, a person replies to, hides and deletes comments themselves in Post Social's Inbox (YouTube's rule for apps). You can read the comments and suggest a reply for them to send.";
+
 async function queueForComment(deps: InboxDeps, caller: Caller, kind: string, input: { comment_id?: unknown }, text: string | null) {
   const { id, comment, member } = await commentFor(deps, caller, input.comment_id);
+  if (comment.platform === "youtube" && kind !== "private_reply" && (isAgentCaller(caller) || caller.entryPoint !== "ui")) throw new ApiError(403, YOUTUBE_COMMENTS_PERSON_ONLY);
   if (kind === "delete_comment") {
     if (comment.platform === "threads") throw new ApiError(409, "Threads doesn't let apps delete replies. Hide it instead.");
     const [{ n }] = await deps.sql<{ n: number }>(`SELECT count(*)::int AS n FROM public.inbox_outbox WHERE comment_id = $1 AND kind = 'delete_comment' AND status = 'queued'`, [id]);

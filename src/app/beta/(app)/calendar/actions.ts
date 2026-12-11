@@ -10,6 +10,17 @@ export async function reschedule(postId: string, scheduledAt: string) {
   return r;
 }
 
+// The person's OK for a post that was waiting for it (one an AI agent prepared for YouTube,
+// say): it is scheduled, or goes out now when it has no time or its time has passed.
+export async function approve(postId: string) {
+  const r = await callPosts("approve", { post_id: postId });
+  if (r.ok) {
+    revalidatePath("/beta/calendar");
+    revalidatePath("/beta", "layout");
+  }
+  return r;
+}
+
 export async function cancel(postId: string) {
   const r = await callPosts("cancel", { post_id: postId });
   if (r.ok) revalidatePath("/beta/calendar");

@@ -1,7 +1,8 @@
 const NAMES: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", threads: "Threads", linkedin: "LinkedIn", youtube: "YouTube" };
 
 // Platforms with no DMs for apps: there an automation only replies under the comment.
-export const REPLY_ONLY_PLATFORMS = ["threads", "youtube"];
+// (YouTube has no automations at all: it asks that a person sends each reply.)
+export const REPLY_ONLY_PLATFORMS = ["threads"];
 
 type Named = { platform?: string | null; handle: string | null; display_name: string };
 

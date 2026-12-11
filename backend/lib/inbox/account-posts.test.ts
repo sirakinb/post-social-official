@@ -7,7 +7,7 @@ vi.mock("../../../worker/src/credentials", () => ({ accountToken: vi.fn(async ()
 vi.mock("../access", async (actual) => ({ ...(await actual<object>()), membership: vi.fn(async () => ({ role: "owner", actor_id: "actor" })) }));
 
 const { decodeCursor, encodeCursor, liveAccountPosts, postOnAccount, PAGE_SIZE } = await import("./account-posts");
-const { automationPosts, createAutomation } = await import("./automations");
+const { NO_YOUTUBE_AUTOMATIONS, automationPosts, createAutomation, updateAutomation } = await import("./automations");
 
 const WORKSPACE = "00000000-0000-4000-8000-000000000002";
 const ACCOUNT = "00000000-0000-4000-8000-0000000000aa";
@@ -75,32 +75,6 @@ describe("liveAccountPosts", () => {
     expect(page.posts.map((p) => [p.platform_post_id, p.format])).toEqual([["32", "text"]]);
   });
 
-  it("lists a YouTube channel's videos from its uploads, with the access in a header", async () => {
-    const urls: URL[] = [];
-    const http = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = new URL(String(input));
-      urls.push(url);
-      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer TOKEN");
-      if (url.pathname.endsWith("/channels")) return new Response(JSON.stringify({ items: [{ id: "UCown", contentDetails: { relatedPlaylists: { uploads: "UUown" } } }] }));
-      return new Response(JSON.stringify({
-        items: [
-          { snippet: { title: "How to post", publishedAt: "2026-12-01T10:00:00Z", thumbnails: { medium: { url: "https://i.ytimg.com/vi/a-b_c1/mqdefault.jpg" } } }, contentDetails: { videoId: "a-b_c1", videoPublishedAt: "2026-12-01T09:00:00Z" } },
-          { snippet: { title: "No id" }, contentDetails: {} },
-        ],
-        nextPageToken: "PAGE2",
-      }));
-    }) as unknown as typeof fetch;
-    const page = await liveAccountPosts({ sql: noSql, setting, http }, account("youtube"), encodeCursor("https://x.example/?after=PAGE1"));
-    expect(page.posts).toEqual([
-      { platform_post_id: "a-b_c1", caption: "How to post", published_at: "2026-12-01T09:00:00.000Z", live_url: "https://www.youtube.com/watch?v=a-b_c1", thumbnail_url: "https://i.ytimg.com/vi/a-b_c1/mqdefault.jpg", format: "video" },
-    ]);
-    expect(decodeCursor(page.next_cursor)).toEqual([["after", "PAGE2"]]);
-    expect(urls[1].pathname).toBe("/youtube/v3/playlistItems");
-    expect(urls[1].searchParams.get("playlistId")).toBe("UUown");
-    expect(urls[1].searchParams.get("pageToken")).toBe("PAGE1");
-    expect(urls.every((u) => !u.search.includes("TOKEN"))).toBe(true);
-  });
-
   it("throws when the platform refuses, so the caller can fall back", async () => {
     await expect(liveAccountPosts({ sql: noSql, setting, http: reply({ error: { message: "expired" } }, 400) }, account("instagram"))).rejects.toThrow();
     await expect(liveAccountPosts({ sql: noSql, setting, http: reply({}) }, account("linkedin"))).rejects.toThrow();
@@ -113,18 +87,6 @@ describe("postOnAccount", () => {
     expect(await postOnAccount({ sql: noSql, setting, http }, account("facebook"), "1234_9")).toBe(true);
     expect(await postOnAccount({ sql: noSql, setting, http }, account("facebook"), "9999_9")).toBe(false);
     expect(http).not.toHaveBeenCalled();
-  });
-
-  it("tells a YouTube video by the channel it names", async () => {
-    const http = (owner: string | null, status = 200) => vi.fn(async (input: string | URL | Request) => {
-      const url = new URL(String(input));
-      if (url.pathname.endsWith("/channels")) return new Response(JSON.stringify({ items: [{ id: "UCown", contentDetails: { relatedPlaylists: { uploads: "UUown" } } }] }));
-      return new Response(JSON.stringify(status === 200 ? { items: owner ? [{ snippet: { channelId: owner } }] : [] } : { error: { message: "down" } }), { status });
-    }) as unknown as typeof fetch;
-    expect(await postOnAccount({ sql: noSql, setting, http: http("UCown") }, account("youtube"), "a-b_c1")).toBe(true);
-    expect(await postOnAccount({ sql: noSql, setting, http: http("UCsomeone") }, account("youtube"), "a-b_c1")).toBe(false);
-    expect(await postOnAccount({ sql: noSql, setting, http: http(null) }, account("youtube"), "gone")).toBe(false);
-    expect(await postOnAccount({ sql: noSql, setting, http: http(null, 500) }, account("youtube"), "a-b_c1")).toBeNull();
   });
 
   it("says no only when the platform clearly says the post isn't there", async () => {
@@ -169,34 +131,36 @@ describe("automationPosts", () => {
   });
 });
 
+// YouTube's API policies want the channel's owner to consent to each reply before it is
+// posted, which an automatic reply can't have.
 describe("YouTube automations", () => {
-  const caller: Caller = { userId: "u", displayName: "Owner", entryPoint: "ui" };
   const inbox = { all: true, workspaces: [] };
-  const manage = "https://www.googleapis.com/auth/youtube.force-ssl";
-  function sql(scopes: string[]) {
-    const inserts: unknown[][] = [];
-    const run = (async (text: string, params: unknown[] = []) => {
-      if (text.includes("FROM public.connected_accounts")) return [{ id: ACCOUNT, platform: "youtube", health: "connected", display_name: "YouTube channel", external_account_id: "workspace:w", scopes }];
-      if (text.includes("count(*)")) return [{ count: 0 }];
-      if (text.includes("INSERT INTO public.comment_automations")) {
-        inserts.push(params);
-        return [{ id: "auto-1" }];
-      }
+  const input = { workspace_id: WORKSPACE, account_id: ACCOUNT, name: "Free guide", keywords: ["guide"], comment_reply: "Here it is" };
+  function sql() {
+    const writes: string[] = [];
+    const run = (async (text: string) => {
+      if (text.includes("FROM public.workspace_members")) return [{ role: "owner", actor_id: "actor-1" }];
+      if (text.includes("FROM public.comment_automations")) return [{ id: "auto-1", workspace_id: WORKSPACE, connected_account_id: ACCOUNT, name: "Old", is_active: true }];
+      if (text.includes("FROM public.connected_accounts")) return [{ id: ACCOUNT, platform: "youtube", health: "connected", display_name: "YouTube channel", external_account_id: "workspace:w", scopes: ["https://www.googleapis.com/auth/youtube.force-ssl"] }];
+      if (/^\s*(WITH|INSERT|UPDATE|DELETE)/.test(text)) writes.push(text);
       return [];
     }) as unknown as Sql;
-    return { run, inserts };
+    return { run, writes };
   }
-  const input = { workspace_id: WORKSPACE, account_id: ACCOUNT, name: "Free guide", keywords: ["guide"], platform_post_id: "a-b_c1" };
 
-  it("needs the channel to have allowed managing comments", async () => {
-    await expect(createAutomation({ sql: sql(["https://www.googleapis.com/auth/youtube.upload"]).run, inbox }, caller, { ...input, comment_reply: "Here it is" })).rejects.toThrow("Reconnect YouTube");
+  it("can't be made on a YouTube channel, by a person or an AI agent", async () => {
+    const person: Caller = { userId: "u", displayName: "Owner", entryPoint: "ui" };
+    const agent: Caller = { kind: "key", credentialId: "k", workspaceId: WORKSPACE, actorId: "actor-1", mode: "live", displayName: "Key", entryPoint: "mcp" };
+    for (const caller of [person, agent]) {
+      const db = sql();
+      await expect(createAutomation({ sql: db.run, inbox }, caller, input)).rejects.toMatchObject({ status: 400, message: NO_YOUTUBE_AUTOMATIONS });
+      expect(db.writes.filter((q) => q.includes("comment_automations"))).toHaveLength(0);
+    }
   });
 
-  it("answers with the public reply only, on a video whose id holds a hyphen", async () => {
-    const db = sql([manage]);
-    await expect(createAutomation({ sql: db.run, inbox }, caller, input)).rejects.toThrow("YouTube has no DMs for apps, so a YouTube automation needs the public reply.");
-    await createAutomation({ sql: db.run, inbox }, caller, { ...input, comment_reply: "Here it is", dm_message: "ignored", dm_buttons: [{ label: "Go", url: "https://example.com" }] });
-    // workspace, account, name, video, our post, keywords, match, excluded, DM, DM variations, buttons, reply
-    expect(db.inserts[0].slice(3, 12)).toEqual(["a-b_c1", null, ["guide"], "word", [], "", [], "[]", "Here it is"]);
+  it("can't be changed or switched back on if one was left from before", async () => {
+    const db = sql();
+    await expect(updateAutomation({ sql: db.run, inbox }, { userId: "u", displayName: "Owner", entryPoint: "ui" }, { automation_id: "00000000-0000-4000-8000-0000000000a1", is_active: true })).rejects.toThrow(NO_YOUTUBE_AUTOMATIONS);
+    expect(db.writes.filter((q) => q.includes("UPDATE public.comment_automations"))).toHaveLength(0);
   });
 });

@@ -50,8 +50,10 @@ Never post without a clear instruction for when: now, or a time.
 
 - TikTok posts go out with the audience the person chose (`privacy_level`), never assumed,
   or to their TikTok inbox when the account is set to inbox first.
-- Some accounts are set to wait for the person's approval. The post waits for them; you
-  can't approve it.
+- Some accounts are set to wait for the person's approval, and a post to YouTube always
+  does (YouTube asks that of every app). The post waits for them on Post Social's
+  Calendar; you can't approve it. Tell them it is waiting, and put YouTube in a post of
+  its own when the other accounts should go out right away.
 - X posts are charged per post and need a card on file. `get_billing` shows X spending and
   the monthly limit.
 - For results, use `get_analytics_overview` for a period and `get_post_analytics` for one

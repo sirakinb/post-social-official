@@ -70,6 +70,7 @@ const PLATFORMS: Platform[] = [
       "You choose who can see it: public, unlisted or private.",
       "Optional: tags (500 characters in all), a category, made for kids, and whether subscribers are told.",
       "Cover: an image from your media library or a frame of the video.",
+      "A post your AI agent or the API makes for YouTube waits for your approval. It shows under “Waiting for your approval” on the Calendar, and goes out only after you check it and press Approve. YouTube asks this of every app. Other accounts on the same post wait with it, so ask your AI agent to post to YouTube separately when the rest should go out right away.",
     ],
     connect: "A channel first shows as “YouTube channel”. Its real name appears once Post Social has read its stats or posted to it.",
   },

@@ -29,12 +29,17 @@ export type Json = Record<string, any>; // eslint-disable-line @typescript-eslin
 
 export type Channel = { id: string; workspace_id: string; display_name: string; token: string; member: Membership };
 
+// YouTube's API policies (III.I.15, III.I.2, III.E.3.d) want each change to a channel made by
+// its owner, not through an API or an AI agent acting for them. So an agent can read a channel,
+// and every change to it is made by a person in the web app.
+export const YOUTUBE_PERSON_ONLY = "On YouTube, a person makes this change themselves in Post Social (YouTube's rule for apps). You can read the channel and say what to change; they do it in the web app.";
+
 // The YouTube channel named by account_id, in the caller's workspace, with its access. Writing
-// needs a member who may change things and a live key (a test key never changes a channel).
+// needs a person in the web app who may change things.
 export async function channelFor(deps: YouTubeDeps, caller: Caller, input: Record<string, unknown>, write: boolean): Promise<Channel> {
   const workspaceId = requireUuid(input.workspace_id, "Workspace");
+  if (write && (isAgentCaller(caller) || caller.entryPoint !== "ui")) throw new ApiError(403, YOUTUBE_PERSON_ONLY);
   const member = await membership(deps.sql, caller, workspaceId, write, "Reviewers cannot change YouTube videos.");
-  if (write && isAgentCaller(caller) && caller.mode === "test") throw new ApiError(403, "Test keys cannot change a YouTube channel. Use a live key.");
   const accountId = requireUuid(input.account_id, "Account");
   const [account] = await deps.sql<{ id: string; platform: string; health: string; display_name: string; scopes: string[] | null }>(
     `SELECT id, platform, health, display_name, scopes FROM public.connected_accounts WHERE id = $1 AND workspace_id = $2`,

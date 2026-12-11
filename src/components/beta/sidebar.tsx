@@ -36,7 +36,8 @@ const SETTINGS_ICON = icon(<><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1
 
 const linkClass = "flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors";
 
-function NavLink({ item, path }: { item: Item; path: string }) {
+// count: something on that page is waiting for the person (posts that need their approval).
+function NavLink({ item, path, count = 0 }: { item: Item; path: string; count?: number }) {
   const active = item.match(path);
   return (
     <Link
@@ -49,6 +50,11 @@ function NavLink({ item, path }: { item: Item; path: string }) {
     >
       {item.icon}
       <span>{item.label}</span>
+      {count > 0 && (
+        <span aria-label={`${count} waiting for your approval`} className="ml-auto rounded-full bg-ps-plum px-1.5 font-mono text-[11px] leading-[18px] text-ps-ground">
+          {count > 99 ? "99+" : count}
+        </span>
+      )}
     </Link>
   );
 }
@@ -88,6 +94,7 @@ export function Sidebar(props: {
   signOut: () => Promise<void>;
   analytics?: boolean;
   inbox?: boolean; // comment-to-DM automations are switched on for this workspace
+  waiting?: number; // posts that need the person's approval before they go out (shown on Calendar)
 }) {
   const path = usePathname() ?? "/beta";
   const percent = props.plan && props.plan.limit > 0 ? Math.min(100, (props.plan.used / props.plan.limit) * 100) : 0;
@@ -114,7 +121,7 @@ export function Sidebar(props: {
 
       <div id="main-menu" className={cn("flex-1 flex-col gap-5 md:flex", open ? "flex" : "hidden")}>
         <div className="flex flex-col gap-0.5">
-          {ITEMS.filter((item) => (props.analytics || item.href !== "/beta/analytics") && (props.inbox || !item.href.startsWith("/beta/inbox"))).map((item) => <NavLink key={item.href} item={item} path={path} />)}
+          {ITEMS.filter((item) => (props.analytics || item.href !== "/beta/analytics") && (props.inbox || !item.href.startsWith("/beta/inbox"))).map((item) => <NavLink key={item.href} item={item} path={path} count={item.href === "/beta/calendar" ? props.waiting : 0} />)}
         </div>
 
         {/* Until the three get-started steps are done: how far along, and the way back to them. */}
