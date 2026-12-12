@@ -17,7 +17,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     at: "2026-12-11T10:30:00-05:00",
     kind: "Improved",
     title: "You approve the YouTube posts your AI agent makes",
-    body: "YouTube asks every app to get your OK before it uploads a video for you. So a post your AI agent or the API makes for YouTube now waits for you: it shows under “Waiting for your approval” on the Calendar, where you check it and press Approve. It then goes out at its scheduled time, or right away. Posts you make yourself in Post Social are not affected, and nothing changes for the other platforms.",
+    body: "YouTube asks every app to get your OK before it uploads a video for you. So a post your AI agent or the API makes for YouTube now waits for you: it shows under “Waiting for your approval” on the Calendar, where you check it and press Approve, or Approve all when several are waiting. It then goes out at its scheduled time, or right away. Posts you make yourself in Post Social are not affected, and nothing changes for the other platforms.",
   },
   {
     at: "2026-12-09T22:00:00-05:00",

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("./actions", () => ({ approve: vi.fn(async () => ({ ok: true })), cancel: vi.fn(), reschedule: vi.fn(), retry: vi.fn(), markPublished: vi.fn() }));
+vi.mock("./actions", () => ({ approve: vi.fn(async () => ({ ok: true })), approveAll: vi.fn(async () => ({ ok: true, approved: 2 })), cancel: vi.fn(), reschedule: vi.fn(), retry: vi.fn(), markPublished: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 
 const { monthRange } = await import("./calendar-view");
@@ -125,6 +125,40 @@ describe("posts waiting for approval", () => {
     fireEvent.click(reviews[0]);
     expect(screen.getByRole("button", { name: "Approve and publish" })).toBeInTheDocument();
     unmount();
+  });
+
+  it("approves every listed post only after a second, confirming click, and says when some couldn't be approved", async () => {
+    const { render, fireEvent, waitFor, within } = await import("@testing-library/react");
+    const { CalendarView } = await import("./calendar-view");
+    const { approveAll } = await import("./actions");
+    const view = render(<CalendarView posts={[]} waiting={[waitingPost(), waitingPost({ id: "w2" })]} anchor={new Date().toISOString()} canEdit initialView="month" />);
+    const page = within(view.container);
+    fireEvent.click(await waitFor(() => page.getByRole("button", { name: "Approve all" })));
+    expect(approveAll).not.toHaveBeenCalled();
+    const confirm = page.getByRole("group", { name: "Approve all" });
+    expect(confirm).toHaveTextContent("Approve all 2 posts listed here?");
+    // Backing out approves nothing.
+    fireEvent.click(within(confirm).getByRole("button", { name: "Not yet" }));
+    expect(page.queryByRole("group", { name: "Approve all" })).toBeNull();
+    expect(approveAll).not.toHaveBeenCalled();
+
+    vi.mocked(approveAll).mockResolvedValueOnce({ ok: false, approved: 1, error: "1 approved. 1 couldn't be approved: This post has no video." });
+    fireEvent.click(page.getByRole("button", { name: "Approve all" }));
+    fireEvent.click(page.getByRole("button", { name: "Approve all 2" }));
+    // Exactly the posts on screen.
+    await waitFor(() => expect(approveAll).toHaveBeenCalledWith(["w1", "w2"]));
+    await waitFor(() => expect(page.getByRole("alert")).toHaveTextContent("1 couldn't be approved: This post has no video."));
+    view.unmount();
+
+    // One waiting post has its own Approve; a reviewer gets no Approve all.
+    const one = render(<CalendarView posts={[]} waiting={[waitingPost()]} anchor={new Date().toISOString()} canEdit initialView="month" />);
+    await waitFor(() => within(one.container).getByRole("button", { name: "Review" }));
+    expect(within(one.container).queryByRole("button", { name: "Approve all" })).toBeNull();
+    one.unmount();
+    const reviewer = render(<CalendarView posts={[]} waiting={[waitingPost(), waitingPost({ id: "w2" })]} anchor={new Date().toISOString()} canEdit={false} initialView="month" />);
+    await waitFor(() => within(reviewer.container).getAllByRole("button", { name: "Review" }));
+    expect(within(reviewer.container).queryByRole("button", { name: "Approve all" })).toBeNull();
+    reviewer.unmount();
   });
 
   it("shows a reviewer what is waiting without a way to approve it, and shows nothing when nothing waits", async () => {

@@ -21,6 +21,26 @@ export async function approve(postId: string) {
   return r;
 }
 
+// The person's OK for every waiting post listed on their screen, one after the other. Only the
+// posts they were shown are approved (the ids come from that list), never "whatever is waiting".
+export async function approveAll(postIds: string[]): Promise<{ ok: boolean; approved: number; error?: string }> {
+  const ids = [...new Set(postIds)].slice(0, 50);
+  let approved = 0;
+  let error: string | undefined;
+  for (const id of ids) {
+    const r = await callPosts("approve", { post_id: id });
+    if (r.ok) approved += 1;
+    else error ??= r.error;
+  }
+  if (approved) {
+    revalidatePath("/beta/calendar");
+    revalidatePath("/beta", "layout");
+  }
+  const failed = ids.length - approved;
+  if (!failed) return { ok: true, approved };
+  return { ok: false, approved, error: `${approved ? `${approved} approved. ` : ""}${failed} couldn't be approved${error ? `: ${error}` : "."}` };
+}
+
 export async function cancel(postId: string) {
   const r = await callPosts("cancel", { post_id: postId });
   if (r.ok) revalidatePath("/beta/calendar");

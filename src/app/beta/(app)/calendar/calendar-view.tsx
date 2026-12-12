@@ -7,7 +7,7 @@ import { FailedPostActions } from "@/components/beta/failed-post-actions";
 import { ActorMark, type ActorKind } from "@/components/beta/marks";
 import { Label, PlatformMark, Status, Thumb, type Tone } from "@/components/beta/ui";
 import { cn } from "@/lib/utils";
-import { approve, cancel, reschedule } from "./actions";
+import { approve, approveAll, cancel, reschedule } from "./actions";
 
 // What each account's status means, in plain words.
 const STATUS_LABEL: Record<string, string> = {
@@ -105,6 +105,19 @@ export function CalendarView({ posts, waiting = [], anchor, canEdit, initialView
   // Months from the anchor's month (month and list), or weeks from the anchor's week.
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
+  // Approve all: asked for, then confirmed, so one stray click approves nothing.
+  const [confirmAll, setConfirmAll] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [approveError, setApproveError] = useState<string | null>(null);
+  async function approveEvery() {
+    setApproving(true);
+    setApproveError(null);
+    const r = await approveAll(waiting.map((p) => p.id));
+    setApproving(false);
+    setConfirmAll(false);
+    if (!r.ok) setApproveError(r.error ?? "That didn't work. Try again.");
+    router.refresh();
+  }
   // Days showing every post, after "+N more" was clicked (by the day's start time).
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
   const toggleDay = (day: number) =>
@@ -207,7 +220,18 @@ export function CalendarView({ posts, waiting = [], anchor, canEdit, initialView
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 pb-2 pt-3">
             <h2 id="waiting-heading" className="m-0 text-[13px] font-medium">Waiting for your approval</h2>
             <span className="text-xs text-ps-subtle">These go out only after you approve them.</span>
+            {canEdit && waiting.length > 1 && !confirmAll && (
+              <button type="button" data-attr="approve-all-posts" onClick={() => setConfirmAll(true)} className="ml-auto h-7 flex-none rounded-lg border border-ps-fg/[0.12] px-2.5 text-xs hover:border-ps-fg/25">Approve all</button>
+            )}
           </div>
+          {confirmAll && (
+            <div role="group" aria-label="Approve all" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-ps-fg/[0.04] px-4 py-2.5">
+              <span className="min-w-0 flex-1 text-xs text-ps-muted">Approve all {waiting.length} posts listed here? Each goes out at its time, or right away if it has none or the time has passed.</span>
+              <button type="button" data-attr="confirm-approve-all-posts" disabled={approving} onClick={approveEvery} className="h-8 flex-none rounded-lg bg-ps-plum px-3 font-medium text-ps-ground hover:bg-ps-plum-hover disabled:opacity-60">{approving ? "Approving…" : `Approve all ${waiting.length}`}</button>
+              <button type="button" disabled={approving} onClick={() => setConfirmAll(false)} className="h-8 flex-none rounded-lg border border-ps-fg/[0.12] px-3 hover:border-ps-fg/25 disabled:opacity-60">Not yet</button>
+            </div>
+          )}
+          {approveError && <p role="alert" className="m-0 border-t border-ps-fg/[0.04] px-4 py-2.5 text-xs text-ps-failed-text">{approveError}</p>}
           {waiting.map((p) => (
             <div key={p.id} className="flex items-center gap-3 border-t border-ps-fg/[0.04] px-4 py-2.5">
               <Thumb url={p.thumb?.url ?? null} isVideo={p.thumb?.isVideo ?? false} size={40} />
