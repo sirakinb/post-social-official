@@ -276,6 +276,17 @@ More gotchas:
   using automations. Any later price rise needs the Terms' 30 days' notice.
   `AUTOMATION_CHARGES_FROM` (a setting on the API and worker) overrides the
   date for one environment.
+- **Billing across all customers** (PEN-79): `/beta/billing/all`, for our own
+  admins only. It lists every workspace's plan, card, accounts, X posts and
+  automated DMs this month against their limits, what each has paid (from
+  Stripe) and where revenue comes from (accounts, X posts, automated DMs), plus
+  what X posts cost us next to what they bill (an estimate from `X_COSTS` in
+  `backend/lib/pricing.ts`). The API decides who may read it: the sign-in
+  email must be confirmed and listed in the API's own `ADMIN_EMAILS` setting
+  (`backend/lib/billing-overview.ts`); API keys and AI apps are always refused,
+  and it is not an agent tool, because every customer's agent would be offered
+  it. Workspaces of an admin, or at an admin's company domain, are marked
+  "Ours" and left out of the customer totals.
 - New sign-ups start on Free (2 accounts); a card is needed beyond that.
   Beta workspaces (Aki, Emmanuel) stay on the unbilled Tester plan (up to 50
   accounts). Aki can ask to move a beta user to Free to start billing them.

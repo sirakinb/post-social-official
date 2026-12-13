@@ -12,6 +12,7 @@ import { createKey } from "../lib/api/keys";
 import { accountsPage, activityPage, apiPage, appFrame, calendarPage, composerPage, draftsPage, inboxAccountsList, mediaByIds, mediaPage, myWorkspaces } from "../lib/api/pages";
 import { automationPause, automationThisMonth, releaseAutomationPerson, reserveAutomationPerson } from "../lib/automation-billing";
 import { addUsageToInvoice, handleStripeEvent, recordSubscription, type Stripe } from "../lib/billing";
+import { billingOverview } from "../lib/billing-overview";
 import { assertUtc, DatabaseError, poolConfig, poolSql, userSql } from "../lib/database";
 import { optOut } from "../lib/nudges";
 import { callerForAccessToken, decideAuthorization, exchangeToken, registerClient } from "../lib/oauth/server";
@@ -478,6 +479,50 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       calls.length = 0;
       await expect(addUsageToInvoice(deps, { ...invoice, id: `in_pg_dm_third_${suffix}` })).resolves.toEqual({ added: 0 });
       expect(calls).toEqual([]);
+    });
+
+    // Billing across every workspace (backend/lib/billing-overview.ts), for our admins only.
+    it("shows an admin every workspace's month and what Stripe collected, and nobody else", async () => {
+      const ws = people.ada.workspaceId;
+      const benEmail = `pg-ben-${suffix}@postsocial.test`;
+      const ben: Caller = { userId: people.ben.id, displayName: `ben ${suffix}`, entryPoint: "ui" };
+      const ada: Caller = { userId: people.ada.id, displayName: `ada ${suffix}`, entryPoint: "ui" };
+      const post = "00000000-0000-4000-8000-0000000000b1";
+      await sql(`INSERT INTO public.x_charges (destination_id, workspace_id, cents, with_link) VALUES ($1, $2, 25, true)`, [post, ws]);
+      // Ada's first invoice (the test above added her October and November X posts to it), paid.
+      const [{ cents: xLines }] = await sql<{ cents: number }>(`SELECT coalesce(sum(cents), 0)::int AS cents FROM public.x_invoice_lines WHERE stripe_invoice_id = $1`, [`in_pg_${suffix}`]);
+      const paidAt = Math.floor(Date.now() / 1000);
+      const invoices: Stripe = {
+        async request(_method, _path, params) {
+          const mine = params?.status === "paid" ? [{ id: `in_pg_${suffix}`, customer, amount_paid: 1500 + xLines, created: paidAt, status_transitions: { paid_at: paidAt } }] : [];
+          return { data: mine, has_more: false } as never;
+        },
+      };
+      try {
+        const overview = await billingOverview({ sql, stripe: invoices, admins: [benEmail], automationChargesFrom: "2026-12-04" }, ben);
+        const mine = overview.workspaces.find((w) => w.id === ws)!;
+        expect(mine).toMatchObject({
+          owner_email: `pg-ada-${suffix}@postsocial.test`,
+          // The same company domain as the admin: one of ours.
+          internal: true,
+          plan: "paid",
+          card: "working",
+          accounts: { billed: 3 },
+          x: { posts: 1, link_posts: 1, charged: 0.25, limit: 10, cost: 0.23 },
+          paid: { all_time: { accounts: 15, x: xLines / 100, dms: 0, total: 15 + xLines / 100 }, invoices: 1, unpaid: 0 },
+        });
+        expect(overview.workspaces.find((w) => w.id === people.ben.workspaceId)).toMatchObject({ internal: true, paid: { invoices: 0 } });
+        expect(overview.totals.all.paid_all_time.total).toBeGreaterThanOrEqual(15);
+        expect(overview.by_month[0]).toMatchObject({ month: new Date().toISOString().slice(0, 7) });
+
+        // Anyone else, and an admin whose address was never confirmed: not found.
+        await expect(billingOverview({ sql, stripe: invoices, admins: [benEmail] }, ada)).rejects.toMatchObject({ status: 404 });
+        await sql(`UPDATE auth.users SET email_verified = false WHERE id = $1`, [people.ben.id]);
+        await expect(billingOverview({ sql, stripe: invoices, admins: [benEmail] }, ben)).rejects.toMatchObject({ status: 404 });
+      } finally {
+        await sql(`UPDATE auth.users SET email_verified = true WHERE id = $1`, [people.ben.id]);
+        await sql(`DELETE FROM public.x_charges WHERE destination_id = $1`, [post]);
+      }
     });
   });
 

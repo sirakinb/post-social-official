@@ -93,6 +93,9 @@ website), never in the repo.
   `AUTOMATION_CHARGES_FROM` (optional, API and worker: the first day, `YYYY-MM-DD` UTC, that
   automated DMs are charged for on that environment; it overrides the date in
   `backend/lib/pricing.ts`, so dev can start before prod),
+  `ADMIN_EMAILS` (optional, API: the sign-in emails, comma separated, of the people who can
+  open "Billing, all customers" at `/beta/billing/all`, which reads every workspace's
+  billing; without it nobody can. The website has its own copy, which only shows the link),
   `PUBLISH_ALLOWLIST` (dev only), `WORKER_CONCURRENCY`, `MEDIA_RETENTION_DAYS`,
   `LINK_BASE_URL`, `META_WEBHOOK_FORWARD_URL` and `META_WEBHOOK_FORWARD_IDS` (prod only: passes
   our test accounts' Meta webhooks on to dev)

@@ -18,6 +18,18 @@ export const MONTHLY_CREDIT = FREE_ACCOUNTS * PRICE_BANDS[0].perAccount; // $10
 // X needs a card (comped plans aren't charged).
 export const X_PRICES = { post: 0.05, postWithLink: 0.25, defaultMonthlyCap: 10, freeMonthly: 0 } as const;
 
+// What an X post costs Post Social, as the lines above describe it: X's charge to post, plus
+// the stats reads. An estimate for the owner's billing overview (the real figure is the X
+// console's); nothing is billed from it.
+export const X_COSTS = { post: 0.015, postWithLink: 0.2, statsRead: 0.005, statsReads: 6 } as const;
+
+// What `posts` X posts, `linkPosts` of them with a link, cost us, in dollars.
+export function xCost(posts: number, linkPosts: number) {
+  const plain = Math.max(0, posts - linkPosts);
+  const reads = X_COSTS.statsRead * X_COSTS.statsReads;
+  return Math.round((plain * (X_COSTS.post + reads) + linkPosts * (X_COSTS.postWithLink + reads)) * 1000) / 1000;
+}
+
 const centsText = (dollars: number) => `${Math.round(dollars * 100)} cents`;
 
 // "5 cents each, 25 cents with a link", for docs and the notes AI agents read.
