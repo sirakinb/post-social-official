@@ -76,6 +76,15 @@ async function reelCover(ctx: StepContext): Promise<Record<string, string>> {
   return options.cover_time_ms !== undefined ? { thumb_offset: String(options.cover_time_ms) } : {};
 }
 
+// The person's own "made with AI" disclosure, which makes Meta show its AI info label. Each
+// API has its own name for it. It goes on the post's container only: on a carousel's parent,
+// never on its items (Meta refuses it there).
+function aiLabel(ctx: StepContext, flavor: Flavor): Record<string, string> {
+  const { options } = ctx.bundle;
+  if (!((options.kind === "instagram" || options.kind === "threads") && options.ai_generated)) return {};
+  return flavor.name === "Instagram" ? { is_ai_generated: "true" } : { is_made_with_ai: "true" };
+}
+
 async function createContainer(ctx: StepContext, flavor: Flavor) {
   const { bundle } = ctx;
   const userId = bundle.account.externalId;
@@ -96,13 +105,14 @@ async function createContainer(ctx: StepContext, flavor: Flavor) {
       if (status === "ERROR" || status === "EXPIRED") throw new PublishError("container_failed", `${flavor.name} could not process carousel item ${i + 1}: ${detail || status.toLowerCase()}.`);
       if (status !== "FINISHED") return false;
     }
-    const parent = await call(ctx, flavor, "POST", flavor.containerPath(userId), { media_type: "CAROUSEL", children: children.join(","), [textKey]: caption }, `Preparing the ${flavor.name} carousel`);
+    const parent = await call(ctx, flavor, "POST", flavor.containerPath(userId), { media_type: "CAROUSEL", children: children.join(","), [textKey]: caption, ...aiLabel(ctx, flavor) }, `Preparing the ${flavor.name} carousel`);
     await ctx.save({ container_id: String(parent.id) });
     return true;
   }
 
   const params: Record<string, string> = kind === "text" ? { media_type: "TEXT" } : await mediaParams(ctx, flavor, bundle.media[0], false);
   if (caption) params[textKey] = caption;
+  Object.assign(params, aiLabel(ctx, flavor));
   if (flavor.name === "Instagram" && kind === "reel") {
     Object.assign(params, await reelCover(ctx));
     // A trial reel goes to non-followers first, so it isn't shared to the feed.

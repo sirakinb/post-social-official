@@ -32,6 +32,36 @@ describe("unknown settings", () => {
   });
 });
 
+describe("the AI label on Instagram, Threads and Facebook", () => {
+  it("is on only when the person says so, and left out otherwise", () => {
+    expect(normalizeOptions("instagram", { media_type: "image", ai_generated: true }).options).toMatchObject({ kind: "instagram", ai_generated: true });
+    expect(normalizeOptions("instagram", { media_type: "carousel", ai_generated: true }).options).toMatchObject({ ai_generated: true });
+    expect(normalizeOptions("threads", { media_type: "text", ai_generated: true }).options).toMatchObject({ kind: "threads", ai_generated: true });
+    expect(normalizeOptions("facebook", { media_type: "reel", ai_generated: true }).options).toMatchObject({ kind: "facebook", ai_generated: true });
+    for (const off of [false, null, undefined]) {
+      expect(normalizeOptions("instagram", { media_type: "reel", ai_generated: off })).toMatchObject({ problems: [] });
+      expect(normalizeOptions("instagram", { media_type: "reel", ai_generated: off }).options).not.toHaveProperty("ai_generated");
+      expect(normalizeOptions("threads", { media_type: "text", ai_generated: off }).options).not.toHaveProperty("ai_generated");
+      expect(normalizeOptions("facebook", { media_type: "image", ai_generated: off }).options).not.toHaveProperty("ai_generated");
+    }
+  });
+  it("refuses a value that isn't yes or no rather than guessing", () => {
+    for (const platform of ["instagram", "threads"] as const) {
+      expect(normalizeOptions(platform, { media_type: "image", ai_generated: "yes" }).problems).toEqual(["ai_generated must be true or false."]);
+    }
+    expect(normalizeOptions("facebook", { media_type: "reel", ai_generated: 1 }).problems).toEqual(["ai_generated must be true or false."]);
+  });
+  it("refuses it on Facebook posts that aren't Reels, which Facebook can't label", () => {
+    for (const media_type of ["text", "link", "image", "video"]) {
+      expect(normalizeOptions("facebook", { media_type, ai_generated: true }).problems).toEqual(["Facebook only takes the AI label on Reels. Leave ai_generated out for other Facebook posts."]);
+    }
+  });
+  it("is still refused where the platform has no such setting", () => {
+    expect(normalizeOptions("linkedin", { ai_generated: true }).problems[0]).toMatch(/^LinkedIn doesn't take "ai_generated"/);
+    expect(normalizeOptions("x", { ai_generated: true }).problems[0]).toMatch(/^X doesn't take "ai_generated"/);
+  });
+});
+
 describe("Instagram trial reels", () => {
   it("keeps manual or auto on a Reel and leaves it out otherwise", () => {
     expect(normalizeOptions("instagram", { media_type: "reel", trial_reel: "manual" }).options).toMatchObject({ kind: "instagram", media_type: "reel", trial_reel: "manual" });

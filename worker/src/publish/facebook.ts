@@ -107,8 +107,10 @@ async function videoReady(ctx: StepContext, videoId: string, reel: boolean) {
 // goes live anyway (2026-11-07). So that answer means "not ready yet": the ready check waits
 // for it, and fails with Facebook's own reason if the upload really failed.
 async function finishReel(ctx: StepContext, videoId: string, caption: string) {
+  // The person's own "made with AI" disclosure: Facebook shows its AI info label on the Reel.
+  const aiLabel: Record<string, string> = (ctx.bundle.options as FacebookOptions).ai_generated ? { is_ai_generated: "true" } : {};
   try {
-    await graph(ctx, "POST", `/${ctx.bundle.account.externalId}/video_reels`, { upload_phase: "finish", video_id: videoId, video_state: "PUBLISHED", description: caption }, "Publishing the Facebook Reel");
+    await graph(ctx, "POST", `/${ctx.bundle.account.externalId}/video_reels`, { upload_phase: "finish", video_id: videoId, video_state: "PUBLISHED", description: caption, ...aiLabel }, "Publishing the Facebook Reel");
   } catch (error) {
     if (!(error instanceof PublishError && error.code === "meta_6000")) throw error;
   }

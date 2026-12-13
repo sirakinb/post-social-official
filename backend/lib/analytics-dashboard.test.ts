@@ -172,6 +172,23 @@ describe("whole-account analytics", () => {
     expect(dash.posts.find((p) => p.destination_id === "ig")).toMatchObject({ watch_minutes: null, avg_view_seconds: null, youtube_video_id: null });
   });
 
+  it("carries watch time for posts made outside Post Social too: an Instagram Reel and a YouTube video", () => {
+    const dash = buildDashboard({
+      now: NOW,
+      days: 30,
+      accounts: [],
+      followers: [],
+      history: [],
+      refreshesUsed: 0,
+      posts: [
+        post("outside:reel", { post_id: "", outside: true, source: "official", views: 1200, watch_minutes: "126.90", avg_view_seconds: "8.5", avg_view_percent: null }),
+        post("outside:video", { post_id: "", outside: true, source: "official", platform: "youtube", views: 900, watch_minutes: "640", avg_view_seconds: "43", avg_view_percent: "61.5" }),
+      ],
+    });
+    expect(dash.posts.find((p) => p.destination_id === "outside:reel")).toMatchObject({ outside: true, watch_minutes: 126.9, avg_view_seconds: 8.5, avg_view_percent: null });
+    expect(dash.posts.find((p) => p.destination_id === "outside:video")).toMatchObject({ outside: true, watch_minutes: 640, avg_view_seconds: 43, avg_view_percent: 61.5 });
+  });
+
   it("totals an account's own numbers and averages its reach per day", () => {
     expect(accountInsights([])).toBeNull();
     expect(accountInsights([insight("2026-10-14", {})])).toBeNull();

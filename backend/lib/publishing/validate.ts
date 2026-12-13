@@ -6,9 +6,11 @@ import { STANDARD_FILE_BYTES, sizeLabel } from "../media/rules";
 
 // trial_reel: share a Reel with non-followers first. "manual": you share it with followers from
 // the Instagram app; "auto": Instagram shares it if it does well with non-followers.
-export type InstagramOptions = { kind: "instagram"; media_type: "image" | "reel" | "carousel"; caption?: string; trial_reel?: "manual" | "auto" };
-export type FacebookOptions = { kind: "facebook"; media_type: "text" | "link" | "image" | "reel" | "video"; message?: string; link?: string; title?: string };
-export type ThreadsOptions = { kind: "threads"; media_type: "text" | "image" | "video" | "carousel"; text?: string };
+// ai_generated: the person says the post was made with AI, and Meta shows its "AI info"
+// label. Facebook only takes it for Reels.
+export type InstagramOptions = { kind: "instagram"; media_type: "image" | "reel" | "carousel"; caption?: string; trial_reel?: "manual" | "auto"; ai_generated?: boolean };
+export type FacebookOptions = { kind: "facebook"; media_type: "text" | "link" | "image" | "reel" | "video"; message?: string; link?: string; title?: string; ai_generated?: boolean };
+export type ThreadsOptions = { kind: "threads"; media_type: "text" | "image" | "video" | "carousel"; text?: string; ai_generated?: boolean };
 // YouTube: a Short or a regular video. media_type left out follows the video: vertical or
 // square and up to 3 minutes is a Short, anything else a regular video. category is one of
 // YOUTUBE_CATEGORIES (left out: People & Blogs). playlist_id adds the video to one of the
@@ -179,9 +181,9 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // The settings each platform takes. Anything else is refused rather than quietly dropped, so
 // a setting a server doesn't know yet (an older deploy, a typo) never posts as something else.
 const KNOWN_OPTIONS: Record<Platform, readonly string[]> = {
-  instagram: ["media_type", "caption", "trial_reel"],
-  facebook: ["media_type", "message", "link", "title"],
-  threads: ["media_type", "text"],
+  instagram: ["media_type", "caption", "trial_reel", "ai_generated"],
+  facebook: ["media_type", "message", "link", "title", "ai_generated"],
+  threads: ["media_type", "text", "ai_generated"],
   youtube: ["media_type", "title", "description", "privacy_status", "tags", "category", "made_for_kids", "notify_subscribers", "playlist_id", "publish_at", "contains_synthetic_media", "paid_promotion", "embeddable", "public_stats_viewable", "license", "language", "audio_language", "recording_date"],
   tiktok: ["delivery_mode", "media_type", "title", "privacy_level", "comments_enabled", "duet_enabled", "stitch_enabled", "disclose_your_brand", "disclose_branded_content", "ai_generated"],
   linkedin: ["media_type", "visibility", "text", "title"],
@@ -251,24 +253,36 @@ function normalizeKind(platform: Platform, raw: unknown): { options?: Destinatio
     return value && (allowed as readonly string[]).includes(value) ? (value as T) : undefined;
   };
 
+  // Meta's "AI info" label: on only when the person says so, and never guessed from a
+  // value that isn't a plain yes or no.
+  const aiLabel = (): { ai_generated?: true } | { problem: string } =>
+    input.ai_generated === undefined || input.ai_generated === null || input.ai_generated === false ? {} : input.ai_generated === true ? { ai_generated: true } : { problem: "ai_generated must be true or false." };
+
   switch (platform) {
     case "instagram": {
       const media_type = pick("media_type", ["image", "reel", "carousel"] as const);
       if (!media_type) return { problems: ["Choose an Instagram post type: image, reel or carousel."] };
+      const ai = aiLabel();
+      if ("problem" in ai) return { problems: [ai.problem] };
       const trial_reel = pick("trial_reel", ["manual", "auto"] as const);
       if (input.trial_reel !== undefined && input.trial_reel !== null && !trial_reel) return { problems: ["trial_reel must be manual or auto, or left out for a normal Reel."] };
       if (trial_reel && media_type !== "reel") return { problems: ["Trial reels apply to Instagram Reels only."] };
-      return { options: { kind: "instagram", media_type, caption: str("caption"), ...(trial_reel ? { trial_reel } : {}) }, problems: [] };
+      return { options: { kind: "instagram", media_type, caption: str("caption"), ...(trial_reel ? { trial_reel } : {}), ...ai }, problems: [] };
     }
     case "facebook": {
       const media_type = pick("media_type", ["text", "link", "image", "reel", "video"] as const);
       if (!media_type) return { problems: ["Choose a Facebook post type: text, link, image, reel or video."] };
-      return { options: { kind: "facebook", media_type, message: str("message"), link: str("link"), title: str("title") }, problems: [] };
+      const ai = aiLabel();
+      if ("problem" in ai) return { problems: [ai.problem] };
+      if (ai.ai_generated && media_type !== "reel") return { problems: ["Facebook only takes the AI label on Reels. Leave ai_generated out for other Facebook posts."] };
+      return { options: { kind: "facebook", media_type, message: str("message"), link: str("link"), title: str("title"), ...ai }, problems: [] };
     }
     case "threads": {
       const media_type = pick("media_type", ["text", "image", "video", "carousel"] as const);
       if (!media_type) return { problems: ["Choose a Threads post type: text, image, video or carousel."] };
-      return { options: { kind: "threads", media_type, text: str("text") }, problems: [] };
+      const ai = aiLabel();
+      if ("problem" in ai) return { problems: [ai.problem] };
+      return { options: { kind: "threads", media_type, text: str("text"), ...ai }, problems: [] };
     }
     case "youtube": {
       const given = (key: string) => input[key] !== undefined && input[key] !== null && input[key] !== "";

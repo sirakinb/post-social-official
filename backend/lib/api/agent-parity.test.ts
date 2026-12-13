@@ -175,6 +175,8 @@ describe("agent tools for app features", () => {
     await runOperation(op("list_analytics"), deps(sql), caller, {});
     const listCall = (sql as unknown as ReturnType<typeof vi.fn>).mock.calls.find(([text]) => String(text).includes("account_posts"));
     expect(listCall?.[1]?.[4]).toBe(true);
+    // Those posts carry their watch time too, not only the ones sent through Post Social.
+    expect(String(listCall?.[0])).toContain("'watch_minutes', o.watch_minutes, 'avg_view_seconds', o.avg_view_seconds, 'avg_view_percent', o.avg_view_percent");
     (sql as unknown as ReturnType<typeof vi.fn>).mockClear();
     await runOperation(op("list_analytics"), deps(sql), caller, { include_outside: false });
     const withoutCall = (sql as unknown as ReturnType<typeof vi.fn>).mock.calls.find(([text]) => String(text).includes("account_posts"));
