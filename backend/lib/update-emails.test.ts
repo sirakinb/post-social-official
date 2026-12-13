@@ -13,7 +13,7 @@ const update: UpdateEmail = {
   subject: "New in Post Social: a thing",
   preheader: "And another thing.",
   headline: "New in Post Social",
-  intro: "Here's what shipped this week:",
+  intro: "Here's what's new this week:",
   items: [
     { title: "A thing", line: "It does <b>this</b> & that." },
     { title: "Another thing", line: "It does the other." },
@@ -66,7 +66,7 @@ describe("a what's-new email", () => {
   it("is written by first name, lists each change, links the changelog, and is signed by Aki", () => {
     const email = composeUpdateEmail(update, nia, APP, UNSUBSCRIBE);
     expect(email).toMatchObject({ to: "nia@example.com", subject: "New in Post Social: a thing", user_id: nia.user_id, kind: "2026-12-05", type: "update", unsubscribeUrl: UNSUBSCRIBE });
-    expect(email.text.startsWith("Hi Nia,\n\nHere's what shipped this week:")).toBe(true);
+    expect(email.text.startsWith("Hi Nia,\n\nHere's what's new this week:")).toBe(true);
     expect(email.text).toContain("- A thing. It does <b>this</b> & that.\n- Another thing. It does the other.");
     expect(email.text).toContain(`Read the changelog: ${APP}/changelog`);
     expect(email.text).toContain("Aki\nPost Social");
