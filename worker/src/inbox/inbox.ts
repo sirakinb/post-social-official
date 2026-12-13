@@ -102,21 +102,22 @@ export async function recordComment(deps: InboxDeps, entryId: string, comment: C
 }
 
 // A DM, either way: from a person (inbound), or from the account itself in the platform's app
-// (an "echo"; ours are already recorded, so only unknown ones are added).
-export async function recordMessage(deps: InboxDeps, entryId: string, event: MessagingEvent, platform: InboxPlatform = "instagram") {
+// (an "echo"; ours are already recorded, so only unknown ones are added). Returns "in" or
+// "out" for a message seen for the first time, null otherwise.
+export async function recordMessage(deps: InboxDeps, entryId: string, event: MessagingEvent, platform: InboxPlatform = "instagram"): Promise<"in" | "out" | null> {
   const account = await accountFor(deps, entryId, platform);
-  if (!account) return;
+  if (!account) return null;
   const message = event.message;
   const postback = event.postback;
-  if (!message && !postback) return; // reads, reactions and typing aren't kept
-  if (message?.is_deleted) return;
+  if (!message && !postback) return null; // reads, reactions and typing aren't kept
+  if (message?.is_deleted) return null;
   const outgoing = Boolean(message?.is_echo) || isOwn(account, event.sender?.id);
   const other = outgoing ? event.recipient?.id : event.sender?.id;
-  if (!other) return;
+  if (!other) return null;
   const contactId = await upsertContact(deps, account, other, null, "message");
   const conversationId = await upsertConversation(deps, account, contactId);
   const attachments = (message?.attachments ?? []).map((a) => ({ type: a.type ?? "file", url: a.payload?.url ?? null }));
-  await addMessage(deps, account, conversationId, {
+  const added = await addMessage(deps, account, conversationId, {
     direction: outgoing ? "out" : "in",
     mid: message?.mid ?? postback?.mid ?? null,
     text: message?.text ?? (postback?.title ? `Tapped “${postback.title}”` : null),
@@ -125,6 +126,7 @@ export async function recordMessage(deps: InboxDeps, entryId: string, event: Mes
     actorId: null,
     at: event.timestamp ? new Date(event.timestamp) : new Date(),
   });
+  return added ? (outgoing ? "out" : "in") : null;
 }
 
 // An automation's or a person's DM to a commenter, shown in that person's conversation.

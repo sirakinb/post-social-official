@@ -43,7 +43,9 @@ import { mediaLinks } from "../../lib/media/links";
 import { tiktokCreatorInfo } from "../../lib/connections/tiktok-creator";
 import { listAnalytics, postAnalytics, refreshAnalytics } from "../../lib/analytics";
 import { analyticsDashboard } from "../../lib/analytics-dashboard";
-import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../../lib/inbox/inbox";
+import { deleteComment, dmCommenter, getConversation, hideComment, listComments, exportContactEmails, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../../lib/inbox/inbox";
+import { beehiivAutomations, beehiivPublications, connectBeehiiv, createWebhook, deleteIntegration, integrationDeliveries, listIntegrations, testIntegration, updateIntegration } from "../../lib/integrations/integrations";
+import { mailchimpAudiences, mailchimpFinish, mailchimpStart, setMailchimpAudience } from "../../lib/integrations/mailchimp";
 import { automationPosts, createAutomation, deleteAutomation, getAutomation, inboxOn, listAutomations, updateAutomation, type InboxDeps } from "../../lib/inbox/automations";
 import { addYouTubeCaptions, deleteYouTubeCaptions, listYouTubeCaptions } from "../../lib/youtube/captions";
 import { deleteYouTubePlaylist, listYouTubePlaylistVideos, moveInYouTubePlaylist, removeFromYouTubePlaylist, removeYouTubePlaylistCover, setYouTubePlaylistCover, updateYouTubePlaylist } from "../../lib/youtube/playlists";
@@ -470,6 +472,8 @@ async function personRoute(deps: ApiHandlerDeps, request: Request) {
       billing_overview: (_sql: Sql, caller: Caller) => billingOverview({ sql: deps.sql, stripe: deps.stripe ?? null, admins: deps.adminEmails ?? [], automationChargesFrom: chargesFromSetting(deps.setting) }, caller),
     };
     const inbox: InboxDeps = { sql: deps.sql, inbox: deps.inbox ?? { all: false, workspaces: [] }, setting: deps.setting };
+    // The service's own database access: integrations are server-only tables, like automations.
+    const integrations = { sql: deps.sql, setting: deps.setting, webAppUrl: deps.webAppUrl };
     const inboxActions = {
       inbox_status: async (_sql: Sql, _caller: Caller, input: Record<string, unknown>) => ({ enabled: typeof input.workspace_id === "string" && inboxOn(inbox.inbox, input.workspace_id) }),
       automations: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listAutomations(inbox, caller, input),
@@ -477,6 +481,21 @@ async function personRoute(deps: ApiHandlerDeps, request: Request) {
       create_automation: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => createAutomation(inbox, caller, input),
       update_automation: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => updateAutomation(inbox, caller, input),
       delete_automation: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => deleteAutomation(inbox, caller, input),
+      // Integrations (backend/lib/integrations): where automations send the emails they collect.
+      integrations: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listIntegrations(integrations, caller, input),
+      beehiiv_publications: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => beehiivPublications(integrations, caller, input),
+      connect_beehiiv: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => connectBeehiiv(integrations, caller, input),
+      beehiiv_automations: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => beehiivAutomations(integrations, caller, input),
+      create_webhook: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => createWebhook(integrations, caller, input),
+      update_integration: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => updateIntegration(integrations, caller, input),
+      delete_integration: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => deleteIntegration(integrations, caller, input),
+      test_integration: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => testIntegration(integrations, caller, input),
+      integration_deliveries: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => integrationDeliveries(integrations, caller, input),
+      // Mailchimp is connected by signing in at Mailchimp (backend/lib/integrations/mailchimp.ts).
+      mailchimp_start: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => mailchimpStart(integrations, caller, input),
+      mailchimp_finish: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => mailchimpFinish(integrations, caller, input),
+      mailchimp_audiences: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => mailchimpAudiences(integrations, caller, input),
+      set_mailchimp_audience: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => setMailchimpAudience(integrations, caller, input),
       automation_posts: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => automationPosts(inbox, caller, input),
       conversations: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listConversations(inbox, caller, input),
       conversation: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => getConversation(inbox, caller, input),
@@ -488,6 +507,7 @@ async function personRoute(deps: ApiHandlerDeps, request: Request) {
       hide_comment: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => hideComment(inbox, caller, input),
       delete_comment: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => deleteComment(inbox, caller, input),
       contacts: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listContacts(inbox, caller, input),
+      export_contact_emails: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => exportContactEmails(inbox, caller, input),
       update_contact: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => updateContact(inbox, caller, input),
     };
     // A YouTube channel's playlists and its videos after posting (channels that allowed managing them).

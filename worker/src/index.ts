@@ -27,6 +27,7 @@ import { PLATFORMS, statsPreview, type Platform } from "../../backend/lib/connec
 import { createTelemetry } from "../../backend/lib/telemetry";
 import { importRelay } from "./publish/relay";
 import { runInboxSweep, subscribeAccounts } from "./inbox/runner";
+import { runLeadDeliveries } from "./leads/deliver";
 import { catchUpThreadsReplies, fillContactProfiles, runOutbox } from "./inbox/inbox";
 import { catchUpLinkedInComments, purgeLinkedInComments } from "./inbox/linkedin";
 import { catchUpYouTubeComments, purgeYouTubeComments } from "./inbox/youtube";
@@ -214,6 +215,8 @@ if (inboxOnHere && linkBase) {
   // Webhook events first, then replies people queued in the inbox.
   void every(4 * 1000, "inbox sweep", async () => (await runInboxSweep(inboxDeps)) + (await runOutbox(inboxDeps)));
   void every(60 * 1000, "inbox subscribe", async () => (await subscribeAccounts(inboxDeps)) + (await fillContactProfiles(inboxDeps)));
+  // Emails an automation collected, on their way to the workspace's integrations (beehiiv, webhooks).
+  void every(10 * 1000, "lead deliveries", () => runLeadDeliveries({ sql, setting: (name: string) => setting(name), log }));
   void every(6 * 3600 * 1000, "threads replies catch-up", () => catchUpThreadsReplies(inboxDeps));
   // LinkedIn Pages send no webhooks: their comments are read every 5 minutes, and leave the
   // inbox after 48 hours (LinkedIn's storage rule).
