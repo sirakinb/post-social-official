@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Card, Label, PlatformMark, Status } from "@/components/beta/ui";
 import { callServer, loadViewer } from "@/lib/beta/workspace";
 import type { AutomationRow } from "./types";
+import { TRIGGER_UI, triggerOf } from "./triggers";
 import { accountName } from "../account-label";
 import { InboxNav, inboxAccounts, inboxQuery } from "../inbox-nav";
 
@@ -10,7 +11,7 @@ export const metadata = { title: "Automations · Post Social" };
 
 const count = (n: number) => n.toLocaleString("en-US");
 
-// Inbox → Automations: every comment-to-DM automation with its numbers.
+// Inbox → Automations: every automation with its numbers.
 export default async function AutomationsPage({ searchParams }: { searchParams: Promise<{ workspace?: string; account?: string }> }) {
   const params = await searchParams;
   const { workspace, client } = await loadViewer("/beta/inbox/automations", params.workspace);
@@ -28,7 +29,7 @@ export default async function AutomationsPage({ searchParams }: { searchParams: 
       <div className="mt-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="m-0 text-lg font-medium">Automations</h1>
-          <p className="mt-1 text-ps-muted">Someone comments your keyword, and they get your DM.</p>
+          <p className="mt-1 text-ps-muted">Someone comments your keyword, DMs it or replies to your story, and they get your DM.</p>
         </div>
         {canEdit && (
           <Link href={`/beta/inbox/automations/new${q}`} className="flex h-9 items-center rounded-lg bg-ps-plum px-3.5 text-[13px] font-medium text-ps-ground hover:bg-ps-plum-hover">
@@ -79,7 +80,7 @@ export default async function AutomationsPage({ searchParams }: { searchParams: 
                 <th className="px-4 py-2.5 font-normal">On</th>
                 <th className="px-4 py-2.5 font-normal">Keywords</th>
                 <th className="px-4 py-2.5 font-normal">Status</th>
-                <th className="px-4 py-2.5 text-right font-normal">Comments</th>
+                <th className="px-4 py-2.5 text-right font-normal">Matched</th>
                 <th className="px-4 py-2.5 text-right font-normal">Sent</th>
                 <th className="px-4 py-2.5 text-right font-normal">Clicks</th>
               </tr>
@@ -96,9 +97,9 @@ export default async function AutomationsPage({ searchParams }: { searchParams: 
                       </span>
                     </Link>
                   </td>
-                  <td className="px-4 py-3 text-ps-muted">{a.platform_post_id ? "One post" : "Every post"}</td>
+                  <td className="px-4 py-3 text-ps-muted">{TRIGGER_UI[triggerOf(a)].on || (a.platform_post_id ? "One post" : "Every post")}</td>
                   <td className="px-4 py-3">
-                    {a.keywords.length ? <span className="font-mono text-xs tracking-wide text-ps-text">{a.keywords.map((k) => k.toUpperCase()).join(", ")}</span> : <span className="text-ps-muted">Any comment</span>}
+                    {a.keywords.length ? <span className="font-mono text-xs tracking-wide text-ps-text">{a.keywords.map((k) => k.toUpperCase()).join(", ")}</span> : <span className="text-ps-muted">{TRIGGER_UI[triggerOf(a)].any}</span>}
                   </td>
                   <td className="px-4 py-3">{a.is_active ? <Status tone="live" label="On" /> : <Status tone="quiet" label="Paused" />}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{count(a.triggered)}</td>

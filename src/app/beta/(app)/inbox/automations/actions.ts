@@ -2,11 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { sessionToken } from "@/lib/sign-in/session";
+import type { Trigger } from "../../../../../../backend/lib/inbox/match";
 import { OUR_SIDE, UNREACHABLE, requestError } from "../../../../../../backend/lib/support";
 
 export type AutomationInput = {
   account_id?: string;
   name: string;
+  trigger?: Trigger;
   platform_post_id: string | null;
   keywords: string[];
   match_mode: "word" | "contains" | "exact";

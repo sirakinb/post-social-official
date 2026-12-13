@@ -18,6 +18,7 @@ import { PERIODS, usageReport } from "../usage";
 import { automationNote, xPriceText } from "../pricing";
 import { deleteComment, dmCommenter, getConversation, hideComment, listComments, exportContactEmails, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../inbox/inbox";
 import { FLOW_DEFAULTS, FLOW_LIMITS } from "../inbox/flow";
+import { TRIGGERS } from "../inbox/match";
 import { mailchimpAudiences, setMailchimpAudience } from "../integrations/mailchimp";
 import { INTEGRATION_LIMITS, beehiivAutomations, deleteIntegration, integrationDeliveries, listIntegrations, updateIntegration } from "../integrations/integrations";
 import { LIMITS, MATCH_MODES, automationPosts, createAutomation, deleteAutomation, getAutomation, listAutomations, updateAutomation, type InboxSwitch } from "../inbox/automations";
@@ -132,27 +133,34 @@ const createPostInput = {
 // Comment-to-DM automations (backend/lib/inbox/automations.ts).
 const automationFields = {
   name: { type: "string", maxLength: LIMITS.name, description: "A label, e.g. \"Free guide\"." },
+  trigger: {
+    type: "string",
+    enum: TRIGGERS,
+    default: "comment",
+    description:
+      "What starts it. comment: someone comments on a post. dm: someone sends the account a DM containing a keyword (Instagram and Facebook Pages; at least one keyword is required). story_reply: someone replies to the account's story (Instagram; keywords optional, matched against their reply). story_mention: someone mentions the account in their own story (Instagram; no keywords, a mention has no text). The last three arrive as messages, so the DM goes to the person in the same chat, and there is no post and no public reply: leave platform_post_id and comment_reply out.",
+  },
   platform_post_id: {
     type: "string",
-    description: "The post (Instagram media id or Facebook post id) it answers comments on, e.g. a post's platform id from get_post. Leave out to answer comments on every post.",
+    description: "trigger comment only. The post (Instagram media id or Facebook post id) it answers comments on, e.g. a post's platform id from get_post. Leave out to answer comments on every post.",
   },
   keywords: {
     type: "array",
     maxItems: LIMITS.keywords,
     items: { type: "string", maxLength: LIMITS.keyword },
-    description: "Words that trigger it, e.g. [\"guide\"]. Case doesn't matter. Empty: any comment triggers it.",
+    description: "Words that trigger it, e.g. [\"guide\"]. Case doesn't matter. Empty: any comment (or any story reply) triggers it. Required for trigger dm; not used for story_mention.",
   },
   match_mode: {
     type: "string",
     enum: MATCH_MODES,
     default: "word",
-    description: "word: the keyword as a whole word (\"guide\" fires on \"send the guide\", not \"guidebook\"); contains: anywhere, even inside a word; exact: the whole comment.",
+    description: "word: the keyword as a whole word (\"guide\" fires on \"send the guide\", not \"guidebook\"); contains: anywhere, even inside a word; exact: the whole comment or message.",
   },
-  exclude_keywords: { type: "array", maxItems: LIMITS.keywords, items: { type: "string", maxLength: LIMITS.keyword }, description: "Comments with any of these never trigger it." },
+  exclude_keywords: { type: "array", maxItems: LIMITS.keywords, items: { type: "string", maxLength: LIMITS.keyword }, description: "Comments (or messages) with any of these never trigger it." },
   dm_message: {
     type: "string",
     maxLength: LIMITS.dm,
-    description: "The DM sent to the commenter (Meta allows one DM per comment, within 7 days). {username} becomes their @handle (their name on Facebook).",
+    description: "The DM sent to the person. For a comment Meta allows one DM per comment, within 7 days; for a DM or story trigger it is sent in the chat their message opened. {username} becomes their @handle (their name on Facebook).",
   },
   dm_variations: { type: "array", maxItems: LIMITS.variations, items: { type: "string", maxLength: LIMITS.dm }, description: "Other versions of the DM, picked at random so repeat DMs aren't identical." },
   dm_buttons: {
@@ -181,13 +189,13 @@ const automationFields = {
   email_prompt: { type: "string", maxLength: FLOW_LIMITS.message, description: `With collect_email: the question asking for their email. Default "${FLOW_DEFAULTS.email_prompt}"` },
   email_retry_message: { type: "string", maxLength: FLOW_LIMITS.message, description: `With collect_email: sent when their reply holds no email address (up to twice). Default "${FLOW_DEFAULTS.email_retry_message}"` },
   reward_message: { type: "string", maxLength: FLOW_LIMITS.message, description: `With require_follow or collect_email: the last message, sent with dm_buttons once the steps are passed. Default "${FLOW_DEFAULTS.reward_message}" {username} works here too.` },
-  comment_reply: { type: "string", maxLength: LIMITS.reply, description: "A public reply to the comment. Optional on Instagram and Facebook, where it is posted after the DM; required on Threads, where it is the automation's whole answer. {username} becomes the person's @handle." },
+  comment_reply: { type: "string", maxLength: LIMITS.reply, description: "trigger comment only. A public reply to the comment. Optional on Instagram and Facebook, where it is posted after the DM; required on Threads, where it is the automation's whole answer. {username} becomes the person's @handle." },
   comment_reply_variations: { type: "array", maxItems: LIMITS.variations, items: { type: "string", maxLength: LIMITS.reply }, description: "Other versions of the public reply, picked at random." },
   repeat_mode: {
     type: "string",
     enum: ["once", "every_comment"],
     default: "once",
-    description: "once: each person gets the DM once, however often they comment; every_comment: every matching comment gets one.",
+    description: "once: each person gets the DM once, however often they comment or message; every_comment: every matching comment (or message) gets one.",
   },
   lead_destinations: {
     type: "array",
@@ -206,7 +214,7 @@ const automationFields = {
   is_active: { type: "boolean", default: true, description: "false saves it paused." },
 };
 const AUTOMATION_STATS =
-  "Each automation comes with its stats: triggered (comments it matched), sent, failed, skipped (e.g. the person already got the DM), clicks and people_clicked (on its link buttons). One with steps (require_follow or collect_email) also has tapped (people who tapped the first DM's button or replied), followed (passed the follow check), emails (addresses collected) and completed (got the reward message).";
+  "Each automation comes with its stats: triggered (comments or messages it matched), sent, failed, skipped (e.g. the person already got the DM), clicks and people_clicked (on its link buttons). One with steps (require_follow or collect_email) also has tapped (people who tapped the first DM's button or replied), followed (passed the follow check), emails (addresses collected) and completed (got the reward message).";
 const INBOX_OFF: InboxSwitch = { all: false, workspaces: [] };
 
 // Integrations: where automations send the emails they collect (backend/lib/integrations).
@@ -310,8 +318,8 @@ const automationOperations: Operation[] = [
   {
     name: "list_automations",
     inbox: true,
-    title: "Comment-to-DM automations",
-    description: `Lists the workspace's comment-to-DM automations: when someone comments a keyword on an Instagram or Facebook Page post, they get a DM; on Threads, which has no DMs for apps, a public reply. (YouTube has no automations: a person answers its comments in the Inbox.) ${AUTOMATION_STATS} paused is set when automations have stopped messaging new people this month (the free people are used up without a card, or the monthly limit for automated DMs is reached), with what to do about it.`,
+    title: "Automations",
+    description: `Lists the workspace's automations: when someone comments a keyword on an Instagram or Facebook Page post, they get a DM; on Threads, which has no DMs for apps, a public reply. An automation can also start from a DM with a keyword, a reply to the account's story or a mention in someone's story (trigger). (YouTube has no automations: a person answers its comments in the Inbox.) ${AUTOMATION_STATS} paused is set when automations have stopped messaging new people this month (the free people are used up without a card, or the monthly limit for automated DMs is reached), with what to do about it.`,
     method: "GET",
     path: "/v1/automations",
     input: { properties: { account_id: id("connected Instagram account, Facebook Page or Threads account") } },
@@ -322,7 +330,7 @@ const automationOperations: Operation[] = [
     name: "get_automation",
     inbox: true,
     title: "One automation and its activity",
-    description: `Shows one automation, its stats and its recent activity: each comment it matched (who, what they wrote), whether the DM went out (or why not), the public reply, and link clicks, and deliveries (whether the collected email reached each integration in lead_destinations, or why not). For an automation with steps each row also has stage (opened: waiting for the tap; follow: asked to follow; email: asked for their email; done), when each step was passed, and the email collected. ${AUTOMATION_STATS}`,
+    description: `Shows one automation, its stats and its recent activity: each comment or message it matched (who, what they wrote; comment_text is empty for a story mention), whether the DM went out (or why not), the public reply, and link clicks, and deliveries (whether the collected email reached each integration in lead_destinations, or why not). For an automation with steps each row also has stage (opened: waiting for the tap; follow: asked to follow; email: asked for their email; done), when each step was passed, and the email collected. ${AUTOMATION_STATS}`,
     method: "GET",
     path: "/v1/automations/{automation_id}",
     input: { properties: { automation_id: id("automation"), limit: { type: "integer", minimum: 1, maximum: 100, default: 50, description: "How much recent activity to return." } }, required: ["automation_id"] },
@@ -332,9 +340,9 @@ const automationOperations: Operation[] = [
   {
     name: "create_automation",
     inbox: true,
-    title: "Set up comment-to-DM",
+    title: "Set up an automation",
     description:
-      "Creates an automation on an Instagram account or Facebook Page: when someone comments one of the keywords (on one post, or every post), Post Social DMs them, with optional link buttons and an optional public reply. dm_message is required there. To grow followers or collect emails, turn on require_follow (Instagram) and/or collect_email: dm_message then goes out with one button to tap, the tap opens Meta's 24-hour window, and Post Social checks the follow, asks for the email, then sends reward_message with the link buttons. Threads has no DMs for apps: on a Threads account the automation answers with comment_reply only (required; the DM fields are ignored). Automations don't work on a YouTube channel: YouTube asks that a person sends each reply. Only use it when the person asked for it; it messages real people.",
+      "Creates an automation on an Instagram account or Facebook Page: when someone comments one of the keywords (on one post, or every post), Post Social DMs them, with optional link buttons and an optional public reply. dm_message is required there. With trigger it starts from a message instead: a DM containing a keyword (\"DM me LINK\"), a reply to the account's story, or a mention of the account in someone's story (stories: Instagram only). To grow followers or collect emails, turn on require_follow (Instagram) and/or collect_email: dm_message then goes out with one button to tap, the tap opens Meta's 24-hour window, and Post Social checks the follow, asks for the email, then sends reward_message with the link buttons. Threads has no DMs for apps: on a Threads account the automation answers with comment_reply only (required; the DM fields are ignored). Automations don't work on a YouTube channel: YouTube asks that a person sends each reply. Only use it when the person asked for it; it messages real people.",
     method: "POST",
     path: "/v1/automations",
     input: { properties: { account_id: id("connected Instagram account, Facebook Page or Threads account"), ...automationFields }, required: ["account_id", "name"] },
