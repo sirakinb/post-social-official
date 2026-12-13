@@ -159,6 +159,11 @@ export default async function AllBillingPage({ searchParams }: { searchParams: P
             Includes {money(overview.removed_workspaces.paid_all_time.total)} from {count(overview.removed_workspaces.customers)} Stripe {overview.removed_workspaces.customers === 1 ? "customer" : "customers"} whose workspace no longer exists.
           </p>
         )}
+        {overview.other_payments.invoices > 0 && (
+          <p className="mt-2 text-xs text-ps-subtle">
+            Leaves out {money(overview.other_payments.paid)} from {count(overview.other_payments.invoices)} {overview.other_payments.invoices === 1 ? "payment" : "payments"} in the same Stripe account that {overview.other_payments.invoices === 1 ? "isn't" : "aren't"} for Post Social.
+          </p>
+        )}
       </section>
 
       <section aria-label="Workspaces">
@@ -167,12 +172,13 @@ export default async function AllBillingPage({ searchParams }: { searchParams: P
           <p className="mt-3 rounded-xl border border-ps-line bg-ps-surface p-6 text-center text-sm text-ps-muted">No customers yet.</p>
         ) : (
           <div className="mt-3 overflow-x-auto rounded-xl border border-ps-line bg-ps-surface">
-            <table className="w-full min-w-[920px] text-sm">
+            <table className="w-full min-w-[1000px] text-sm">
               <thead>
                 <tr className="text-left text-xs text-ps-subtle">
                   <th className={th}>Workspace</th>
                   <th className={th}>Plan</th>
                   <th className={`${th} text-right`}>Accounts</th>
+                  <th className={`${th} text-right`}>Posts</th>
                   <th className={`${th} text-right`}>X posts</th>
                   <th className={`${th} text-right`}>Automated DMs</th>
                   <th className={`${th} text-right`}>Expected</th>
@@ -199,13 +205,16 @@ export default async function AllBillingPage({ searchParams }: { searchParams: P
                       <p className={`${amount} text-ps-text`}>{count(w.accounts.connected)}</p>
                       <p className={`${amount} mt-0.5 text-xs text-ps-subtle`}>{money(w.accounts.monthly)} a month</p>
                     </td>
+                    <td className={`${td} ${amount} text-right text-ps-text`}>{count(w.posts)}</td>
                     <td className={`${td} text-right`}>
                       <p className={`${amount} text-ps-text`}>{count(w.x.posts)}</p>
                       <p className={`${amount} mt-0.5 text-xs text-ps-subtle`}>{w.x.limit ? `${money(w.x.charged)} of ${money(w.x.limit)}` : money(w.x.charged)}</p>
                     </td>
                     <td className={`${td} text-right`}>
-                      <p className={`${amount} text-ps-text`}>{count(w.dms.people)}</p>
-                      <p className={`${amount} mt-0.5 text-xs text-ps-subtle`}>{w.dms.people_limit !== null ? `${money(w.dms.charged)} · limit ${count(w.dms.people_limit)} people` : money(w.dms.charged)}</p>
+                      <p className={`${amount} text-ps-text`}>{count(w.dms.sent)}</p>
+                      <p className={`${amount} mt-0.5 text-xs text-ps-subtle`}>
+                        {w.dms.people_limit !== null ? `${count(w.dms.people)} of ${count(w.dms.people_limit)} people` : `${count(w.dms.people)} ${w.dms.people === 1 ? "person" : "people"}`} · {money(w.dms.charged)}
+                      </p>
                     </td>
                     <td className={`${td} ${amount} text-right text-ps-text`}>{money(w.expected.total)}</td>
                     <td className={`${td} ${amount} text-right text-ps-text`}>{w.paid ? money(w.paid.this_month.total) : "–"}</td>
@@ -220,7 +229,7 @@ export default async function AllBillingPage({ searchParams }: { searchParams: P
           </div>
         )}
         <p className="mt-2 text-xs text-ps-subtle">
-          X posts and automated DMs are this month so far (UTC); automated DMs count people, each once a month. Expected is what the month is on course to bill. Paid is what Stripe collected.
+          Posts, X posts and automated DMs are this month so far (UTC). Posts are everything published, on every platform. Automated DMs are the DMs sent, with the people who got one below (each counted once a month, which is what is billed). Expected is what the month is on course to bill. Paid is what Stripe collected for Post Social.
         </p>
       </section>
     </div>
