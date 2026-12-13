@@ -1070,6 +1070,8 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       expect(await saved()).toEqual([{ platform_post_id: "pg_12" }, { platform_post_id: "pg_13" }]);
       expect(await sql(`SELECT views::int AS views, watch_minutes::float8 AS watch_minutes FROM public.account_posts WHERE connected_account_id = $1 AND platform_post_id = 'pg_12'`, [page.id])).toEqual([{ views: 120, watch_minutes: 4.1 }]);
     } finally {
+      // An account with posts can't be deleted on its own: its posts go first.
+      await sql(`DELETE FROM public.posts WHERE workspace_id = $1 AND id IN (SELECT post_id FROM public.destinations WHERE connected_account_id = $2)`, [ws, page.id]);
       await sql(`DELETE FROM public.connected_accounts WHERE id = $1`, [page.id]);
     }
   }, 60_000);
