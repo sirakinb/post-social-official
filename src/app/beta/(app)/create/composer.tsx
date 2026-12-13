@@ -246,7 +246,7 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
 
   if (done) return <Finished done={done} />;
 
-  // A post waiting for the person's approval (one an AI agent prepared for YouTube, say):
+  // A post waiting for the person's approval (an AI agent's, on an account set to ask first):
   // the main button approves it as it stands here.
   const waitingApproval = editing?.status === "awaiting_approval";
   const primaryLabel =

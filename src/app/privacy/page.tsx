@@ -182,18 +182,15 @@ export default function PrivacyPage() {
               </h2>
               <p className="mt-2 text-sm leading-relaxed">
                 Post Social uses YouTube API Services to publish videos to your
-                YouTube channel, to show you how your channel and its videos
-                are doing, and, where you allow it, to manage comments,
-                playlists and videos for you. When you connect YouTube, we
-                request these Google permissions:
+                YouTube channel and to show you how your channel and its videos
+                are doing. When you connect YouTube, we request these Google
+                permissions:
               </p>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed">
                 <li>
                   <strong className="text-ink">youtube.upload:</strong> uploads
-                  videos to your own channel when you publish or schedule them
-                  in Post Social. A video that an AI app or an API key you
-                  connected prepares for YouTube is not uploaded until you
-                  have looked at it in Post Social and approved it.
+                  videos to your own channel when you, or an AI app or API key
+                  you connected, publish or schedule them in Post Social.
                 </li>
                 <li>
                   <strong className="text-ink">youtube.readonly:</strong> reads
@@ -208,20 +205,6 @@ export default function PrivacyPage() {
                   your watch history or your subscriptions, and YouTube
                   Analytics never tells us who an individual viewer is.
                 </li>
-                <li>
-                  <strong className="text-ink">youtube.force-ssl:</strong>{" "}
-                  requested only where YouTube&apos;s channel tools are switched
-                  on for your workspace. It lets us read the comments on your
-                  channel&apos;s videos and the list of your playlists. When
-                  you ask for it yourself in the Post Social web app, it also
-                  lets us post your reply to a comment, hide a comment, show
-                  it again or remove it, create or change a playlist, add or
-                  remove subtitles, and change or delete one of your videos.
-                  You make each of these changes yourself, one at a time.
-                  Post Social sends no automatic replies on YouTube, and an
-                  AI app or API key you connected cannot change, reply to or
-                  delete anything on your channel.
-                </li>
               </ul>
               <p className="mt-2 text-sm leading-relaxed">
                 The Google user data we store are your OAuth access and refresh
@@ -235,12 +218,8 @@ export default function PrivacyPage() {
                 refreshed for 90 days after it is published and kept with the
                 record of that post. Your channel&apos;s video list, daily
                 numbers and viewer breakdowns are refreshed about twice a day,
-                and whatever has not been refreshed for 30 days is deleted. Where
-                YouTube comments are switched on, we also store comments on
-                your channel&apos;s videos (the text, the commenter&apos;s
-                channel name and ID, and the video ID) for no more than 30
-                days.
-                Your channel&apos;s comments, video list, daily numbers,
+                and whatever has not been refreshed for 30 days is deleted.
+                Your channel&apos;s video list, daily numbers,
                 subscriber counts and viewer breakdowns are deleted when you
                 disconnect YouTube.
                 Everything is deleted when you delete your workspace, and the
@@ -392,17 +371,6 @@ export default function PrivacyPage() {
                 under the app provider&apos;s own terms and privacy policy, not
                 this one. A connected app never receives your password or the
                 access tokens of your social accounts.
-              </p>
-              <p className="mt-2 text-sm leading-relaxed">
-                YouTube is handled differently, to follow the YouTube API
-                Services policies. A connected app or API key can prepare a
-                video post for your YouTube channel, but nothing is uploaded
-                until you approve that post yourself in Post Social. It can
-                read your channel&apos;s videos, playlists, subtitles and
-                comments so it can help you, but it cannot reply to, hide or
-                delete a comment, or change or delete a video, playlist or
-                anything else on your channel: you do those yourself in the
-                web app.
               </p>
               <p className="mt-2 text-sm leading-relaxed">
                 We keep a record of each app or key (its name, when you

@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-13T00:30:00-05:00",
+    kind: "Improved",
+    title: "Your AI agent posts to YouTube on its own again",
+    body: "For a few hours, a post your AI agent or the API made for YouTube waited for your approval on the Calendar. That step is gone: Shorts and regular videos go out as you direct, now or at the time you set, like every other platform.",
+  },
+  {
     at: "2026-12-12T22:20:00-05:00",
     kind: "New",
     title: "Download your collected emails as a file",
@@ -36,12 +42,6 @@ export const CHANGELOG: ChangelogEntry[] = [
     kind: "New",
     title: "Automations can check follows and collect emails",
     body: "A comment-to-DM automation can now do more than send one message. Turn on “Only people who follow you” (Instagram) and the first DM carries a button: when they tap it, Post Social checks they follow you, and asks them to if they don't yet. Turn on “Ask for their email” and their reply is saved in Contacts before the links go out. Each automation's page shows how many people tapped, followed, gave an email and got the links. Your AI agent can set all of this up too: “when someone comments GUIDE, make sure they follow me, get their email, then send the link.”",
-  },
-  {
-    at: "2026-12-12T21:05:00-05:00",
-    kind: "Improved",
-    title: "You approve the YouTube posts your AI agent makes",
-    body: "YouTube asks every app to get your OK before it uploads a video for you. So a post your AI agent or the API makes for YouTube now waits for you: it shows under “Waiting for your approval” on the Calendar, where you check it and press Approve, or Approve all when several are waiting. It then goes out at its scheduled time, or right away. Posts you make yourself in Post Social are not affected, and nothing changes for the other platforms.",
   },
   {
     at: "2026-12-12T21:04:00-05:00",

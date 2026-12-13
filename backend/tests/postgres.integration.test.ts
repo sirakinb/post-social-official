@@ -822,9 +822,9 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
     }
   });
 
-  // Google's review of 2026-12-11 (YouTube API policies III.I.2, III.C.3, III.E.3.d): the person
-  // consents to each upload an AI agent or the API prepares, and has the last word on it.
-  it("YouTube: an AI agent's post waits for the person's approval, and so does every change the agent makes to it", async () => {
+  // YouTube follows the same rule as every platform (Aki, 2026-12-12, PEN-86): an AI agent's
+  // post goes out as directed, and waits for the person only on an account set to ask first.
+  it("YouTube: an AI agent's post goes out on its own, and waits for the person only on an account set to ask first", async () => {
     const ws = people.ada.workspaceId;
     const person: Caller = { userId: people.ada.id, displayName: `ada ${suffix}`, entryPoint: "ui" };
     const [account] = await sql<{ id: string }>(
@@ -844,12 +844,24 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
     const deps = { sql };
     const queued = async (postId: string) => (await sql<{ n: number }>(`SELECT count(*)::int AS n FROM public.publish_jobs WHERE post_id = $1 AND state = 'queued'`, [postId]))[0].n;
     const hour = (n: number) => new Date(Date.now() + n * 3600_000).toISOString();
+    const video = (title: string, at: string) => ({
+      workspace_id: ws, caption: "", media_ids: [media.id], scheduled_at: at,
+      destinations: [{ account_id: account.id, options: { title, privacy_status: "public" } }],
+    });
     try {
-      // The account is set to let an AI post on its own, and YouTube still waits.
-      const draft = await postActions.create(deps, agent, {
-        workspace_id: ws, caption: "", media_ids: [media.id], scheduled_at: hour(2),
-        destinations: [{ account_id: account.id, options: { title: "How we ship", privacy_status: "public" } }],
-      });
+      // The account lets an AI post on its own: the video is scheduled without anyone's click,
+      // and the agent can move it.
+      const direct = await postActions.create(deps, agent, video("Goes out as directed", hour(2)));
+      expect(direct.check).toMatchObject({ ok: true });
+      expect((await postActions.submit(deps, agent, { post_id: direct.id })).status).toBe("scheduled");
+      expect(await queued(direct.id)).toBe(1);
+      expect((await postActions.reschedule(deps, agent, { post_id: direct.id, scheduled_at: hour(3) })).status).toBe("scheduled");
+      expect(await queued(direct.id)).toBe(1);
+      expect((await calendarPage(sql, person, { workspace_id: ws, from: hour(-24), to: hour(24) })).waiting as Array<{ id: string }>).not.toContainEqual(expect.objectContaining({ id: direct.id }));
+
+      // The person sets the account to ask first: now the agent's post waits.
+      await sql(`UPDATE public.connected_accounts SET approval_policy_override = 'confirm_each' WHERE id = $1`, [account.id]);
+      const draft = await postActions.create(deps, agent, video("How we ship", hour(4)));
       expect(draft.check).toMatchObject({ ok: true });
       const submitted = await postActions.submit(deps, agent, { post_id: draft.id });
       expect(submitted.status).toBe("awaiting_approval");
@@ -868,14 +880,7 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       expect(approved.status).toBe("scheduled");
       expect(await queued(draft.id)).toBe(1);
 
-      // The agent moves it: that is a change to what was approved, so it waits again.
-      const moved = await postActions.reschedule(deps, agent, { post_id: draft.id, scheduled_at: hour(5) });
-      expect(moved.status).toBe("awaiting_approval");
-      expect(await queued(draft.id)).toBe(0);
-      await postActions.approve(deps, person, { post_id: draft.id });
-      expect(await queued(draft.id)).toBe(1);
-
-      // The agent edits it: the same. The person's own move or edit goes straight through.
+      // The agent edits what was approved: it waits again. The person's own move goes straight through.
       const edited = await postActions.update(deps, agent, { post_id: draft.id, destinations: [{ account_id: account.id, options: { title: "A different title", privacy_status: "public" } }] });
       expect(edited.status).toBe("awaiting_approval");
       expect(await queued(draft.id)).toBe(0);
@@ -886,7 +891,7 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
 
       // Every step is on the record, with who took it.
       const trail = await sql<{ entry_point: string; event_type: string }>(`SELECT entry_point, event_type FROM public.audit_events WHERE entity_id = $1 ORDER BY occurred_at`, [draft.id]);
-      expect(trail.filter((e) => e.event_type === "post.approved").map((e) => e.entry_point)).toEqual(["ui", "ui", "ui"]);
+      expect(trail.filter((e) => e.event_type === "post.approved").map((e) => e.entry_point)).toEqual(["ui", "ui"]);
       expect(trail.find((e) => e.event_type === "post.submitted")?.entry_point).toBe("mcp");
     } finally {
       await sql(`DELETE FROM public.posts WHERE workspace_id = $1 AND id IN (SELECT post_id FROM public.destinations WHERE connected_account_id = $2)`, [ws, account.id]);

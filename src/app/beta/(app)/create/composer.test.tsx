@@ -65,7 +65,7 @@ describe("Composer", () => {
     }
   });
 
-  // A post an AI agent prepared for YouTube waits for the person: here they see all of it,
+  // A post an AI agent prepared on an account set to ask first waits for the person: here they see all of it,
   // and the main button is their approval.
   it("approves a waiting post with the main button, after saving what is on screen", async () => {
     const posts = vi.mocked(callPosts);

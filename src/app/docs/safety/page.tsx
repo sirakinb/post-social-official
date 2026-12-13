@@ -47,7 +47,6 @@ export default function SafetyPage() {
           <li>A draft is saved but nothing is sent. Your AI can show you the caption and the accounts, and you can ask for changes.</li>
           <li>When you say go, your AI publishes the draft, either right away or at a time you give.</li>
           <li>Approving is always a person&apos;s decision: an AI cannot approve a post on its own behalf.</li>
-          <li>YouTube always works this way, whatever you tell your AI agent. A post it makes for a YouTube channel waits under “Waiting for your approval” on the <Link href="/beta/calendar" className="text-accent hover:underline">Calendar</Link>, and goes out only after you check it there and press Approve. YouTube asks this of every app that posts for you.</li>
         </ul>
       </Section>
     </div>

@@ -83,7 +83,7 @@ export default function ConceptsPage() {
       </Section>
 
       <Section id="approvals" title="Approvals">
-        <p>You can have your AI check in with you before anything goes out: it saves the post as a draft, shows it to you and publishes only when you say so. Approving is always a person&apos;s decision; an AI cannot approve a post itself. Posts your AI agent makes for YouTube always wait for your approval on the Calendar, because YouTube asks that of every app. See <Link href="/docs/safety#approvals" className="text-accent hover:underline">permissions and safety</Link>.</p>
+        <p>You can have your AI check in with you before anything goes out: it saves the post as a draft, shows it to you and publishes only when you say so. Approving is always a person&apos;s decision; an AI cannot approve a post itself. See <Link href="/docs/safety#approvals" className="text-accent hover:underline">permissions and safety</Link>.</p>
       </Section>
     </div>
   );

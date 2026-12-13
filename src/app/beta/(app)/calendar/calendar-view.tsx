@@ -451,9 +451,7 @@ function PostCard({ post, canEdit, now, onClose }: { post: CalendarPost; canEdit
       )}
       {waiting && (
         <p className="m-0 border-t border-ps-fg/[0.06] px-4 py-3 text-xs text-ps-muted">
-          {post.destinations.some((d) => d.platform === "youtube")
-            ? "This post goes to YouTube, which asks that you approve each post your AI agent or the API prepares. Nothing goes out until you do."
-            : "This post is waiting for your approval. Nothing goes out until you approve it."}
+          This post is waiting for your approval. Nothing goes out until you approve it.
           {canEdit ? " Open Edit to see or change everything first." : ""}
         </p>
       )}
