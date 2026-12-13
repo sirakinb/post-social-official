@@ -343,19 +343,20 @@ More gotchas:
   channel in Analytics (every video, subscribers, and YouTube Analytics reports:
   watch time, audience, traffic sources), which needs the "YouTube Analytics API"
   switched on in the Google Cloud project.
-- **YouTube and AI agents (Google's review, 2026-12-11, PEN-62 and PEN-78).** Google
-  refused the first request because agents could act on YouTube without the person
-  approving each action (YouTube API policies III.I.15, III.I.2, III.C.3, III.E.3.d). So:
-  a post to YouTube from an agent or the API always waits for the person's approval on
-  the Calendar (`needsApproval` in `backend/lib/publishing/service.ts`); YouTube has no
-  keyword auto-replies; and agents can read a channel (videos, playlists, subtitles,
-  comments) but every change to it is made by a person in the web app (`channelFor` in
-  `backend/lib/youtube/videos.ts`, `queueForComment` in `backend/lib/inbox/inbox.ts`).
-  Don't add an agent tool that changes YouTube without an approval step in front of it.
+- **YouTube and AI agents (PEN-62, PEN-78, PEN-86).** Google refused the request for
+  `youtube.force-ssl` on 2026-12-11 because agents could act on YouTube without the
+  person approving each action (YouTube API policies III.I.15, III.I.2, III.C.3,
+  III.E.3.d), and its email names uploads too. An approval step for agent posts to
+  YouTube was live for a few hours on 2026-12-12. Aki then dropped the request and went
+  back to automatic posting, knowing the risk to the verified `youtube.upload`: a post
+  to YouTube follows the same rule as every platform (`needsApproval` in
+  `backend/lib/publishing/service.ts`). YouTube has no keyword auto-replies. Don't
+  apply for `youtube.force-ssl` again, or change this, without Aki's word.
 - **YouTube's channel tools** (comments in the Inbox, playlists, "Edit on YouTube")
-  need `youtube.force-ssl`, which Google has not approved yet (PEN-62). Until it has, the permission is asked for only in the
+  need `youtube.force-ssl`, which Google has not approved and Post Social no longer
+  asks for (PEN-86). They stay off for customers: the permission is asked for only in the
   workspaces named in the API setting `YOUTUBE_FULL_WORKSPACES`; those people
-  click past Google's "unverified" screen. After approval: set it to `all`, add
+  click past Google's "unverified" screen. Only if Google approves a later request: set it to `all`, add
   "Inbox" to the YouTube reconnect card (`backend/lib/connections/upgrades.ts`),
   and list the five YouTube tools in the README (`src/lib/readme.test.ts` says how).
   Everything but uploads shares Google's 10,000 daily units, so each channel has
