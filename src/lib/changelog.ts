@@ -14,37 +14,37 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    at: "2026-12-11T10:30:00-05:00",
+    at: "2026-12-12T21:05:00-05:00",
     kind: "Improved",
     title: "You approve the YouTube posts your AI agent makes",
     body: "YouTube asks every app to get your OK before it uploads a video for you. So a post your AI agent or the API makes for YouTube now waits for you: it shows under “Waiting for your approval” on the Calendar, where you check it and press Approve, or Approve all when several are waiting. It then goes out at its scheduled time, or right away. Posts you make yourself in Post Social are not affected, and nothing changes for the other platforms.",
   },
   {
-    at: "2026-12-09T22:00:00-05:00",
+    at: "2026-12-12T21:04:00-05:00",
     kind: "New",
     title: "Let YouTube release your video at a set time",
     body: "A YouTube post has a new visibility, Scheduled. The video goes up as private and YouTube makes it public at the time you pick. By then it has finished processing, so viewers get full quality from the first minute, and you can add an end screen and cards in YouTube Studio beforehand. You can also declare altered or AI-made content and paid promotion when you post. Your AI agent can do the same.",
   },
   {
-    at: "2026-12-09T20:05:00-05:00",
+    at: "2026-12-12T21:03:00-05:00",
     kind: "New",
     title: "Hand your AI agent a file from your computer",
     body: "A chat app like Claude or ChatGPT can't pass a file you drop into the chat on to Post Social. Now your AI agent can give you a link instead: open it, drop the photo or video into your library, and tell your agent it's uploaded. You can also drag files straight onto the Media page.",
   },
   {
-    at: "2026-12-09T20:00:00-05:00",
+    at: "2026-12-12T21:02:00-05:00",
     kind: "New",
     title: "Long YouTube videos, up to 20 GB",
     body: "A video can now be up to 20 GB once a card is on file, up from 1 GB, so full-length YouTube videos fit. Large uploads carry on where they left off if your connection drops, however long they take. The Free plan stays at 1 GB a file, and the other platforms still take files up to 1 GB.",
   },
   {
-    at: "2026-12-08T20:05:00-05:00",
+    at: "2026-12-12T21:01:00-05:00",
     kind: "New",
     title: "Your whole YouTube channel in Analytics",
     body: "Analytics now covers your whole YouTube channel, not only the videos you posted through Post Social: every video from the last 90 days with its views, likes, comments and shares, your subscriber count, watch time, new subscribers, who watches (age, gender and country) and where views come from. Videos posted through Post Social also show how long people watched. Your channel now appears under its real name. If your YouTube numbers don't show, reconnect YouTube from Accounts.",
   },
   {
-    at: "2026-12-08T20:00:00-05:00",
+    at: "2026-12-12T21:00:00-05:00",
     kind: "New",
     title: "Regular YouTube videos",
     body: "YouTube posts are no longer Shorts only. A wide video, or one longer than 3 minutes, now posts as a regular YouTube video, and you can choose Short or Video yourself. You can also add tags, pick a category, mark a video as made for kids and choose whether subscribers are told. Your AI agent can do the same.",
