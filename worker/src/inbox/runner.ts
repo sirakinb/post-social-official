@@ -4,12 +4,15 @@
 // public reply, and logs what happened. A comment is answered at most once per automation,
 // even when an event is retried. Each person DMed counts once a month toward the bill
 // (backend/lib/automation-billing.ts); past the workspace's limit the DM is skipped.
+// An automation can also start from a message (answerMessage): a DM with a keyword, a reply
+// to the account's story, or a mention of the account in someone's story. The person's own
+// message opens Meta's 24-hour window, so the DM goes to them directly.
 import type { Sql } from "../../../backend/lib/access";
 import { AUTOMATION_NEEDS_CARD_REASON, AUTOMATION_OVER_CAP_REASON, chargesFromSetting, releaseAutomationPerson, reserveAutomationPerson, type Reservation } from "../../../backend/lib/automation-billing";
 import type { Settings } from "../../../backend/lib/connections/platforms";
 import { inboxSwitch } from "../../../backend/lib/inbox/automations";
 import { FLOW_PLATFORMS, flowOn, type FlowSettings } from "../../../backend/lib/inbox/flow";
-import { personalize, pickAutomation, pickVariation, type AutomationRule } from "../../../backend/lib/inbox/match";
+import { STORY_TRIGGER_PLATFORMS, personalize, pickAutomation, pickVariation, type AutomationRule, type Trigger } from "../../../backend/lib/inbox/match";
 import { accountToken } from "../credentials";
 import { continueFlow, openingMessage } from "./flow";
 import { recordComment, recordMessage, recordOutgoing, type MessagingEvent } from "./inbox";
@@ -271,32 +274,56 @@ export async function answerComment(deps: InboxDeps, entryId: string, comment: C
   if (!account) return "no account";
   // The account's own comments (including our public replies) never trigger anything.
   if (fromAccount(account, comment.from)) return "own comment";
+  const rule = await ruleFor(deps, account, "comment", { text: comment.text ?? "", postId: comment.media?.id ?? null });
+  if (!rule) return "no match";
+  return answer(deps, account, rule, { kind: "comment", id: commentId, text: comment.text ?? "", postId: comment.media?.id ?? null, personId: commenterId, username: comment.from?.username ?? null, name: comment.from?.name ?? null }, platform);
+}
+
+// The account's active automations that start this way, and the one that answers this text.
+async function ruleFor(deps: InboxDeps, account: Account, trigger: Trigger, incoming: { text: string; postId: string | null }) {
   const rules = await deps.sql<Rule>(
     `SELECT id, workspace_id, connected_account_id, platform_post_id, keywords, match_mode, exclude_keywords, created_at,
             dm_message, dm_variations, dm_buttons, comment_reply, comment_reply_variations, repeat_mode,
             require_follow, collect_email, opening_button, follow_message, follow_button, email_prompt, email_retry_message, reward_message
-     FROM public.comment_automations WHERE connected_account_id = $1 AND is_active`,
-    [account.id],
+     FROM public.comment_automations WHERE connected_account_id = $1 AND is_active AND trigger = $2`,
+    [account.id, trigger],
   );
-  const rule = pickAutomation(rules.map((r) => ({ ...r, created_at: String(r.created_at) })), { text: comment.text ?? "", postId: comment.media?.id ?? null });
-  if (!rule) return "no match";
+  return pickAutomation(rules.map((r) => ({ ...r, created_at: String(r.created_at) })), incoming);
+}
 
-  const already = rule.repeat_mode === "once" && commenterId
-    ? (await deps.sql<{ n: number }>(`SELECT count(*)::int AS n FROM public.automation_runs WHERE automation_id = $1 AND commenter_id = $2 AND status = 'sent'`, [rule.id, commenterId]))[0]?.n
+// An automation set to answer every time still stops at this many DMs to one person in an
+// hour when it starts from a message: two accounts that both auto-reply would otherwise
+// keep each other going.
+const MESSAGE_REPEATS_PER_HOUR = 5;
+
+// What set an automation off: a comment, or a message (a DM, a story reply or a story
+// mention). id is the comment's or the message's; a run is claimed by it.
+type Incoming = { kind: "comment" | "message"; id: string; text: string; postId: string | null; personId: string | null; username: string | null; name: string | null };
+
+// Claims what came in (so a retry can't send twice), then sends the DM (and, for a comment,
+// the public reply) and records the outcome. A comment's DM is Meta's "private reply" to the
+// comment; a message's goes to the person, whose message opened the 24-hour window.
+async function answer(deps: InboxDeps, account: Account, rule: Rule, incoming: Incoming, platform: InboxPlatform): Promise<string> {
+  const { id: commentId, personId: commenterId, username, name } = incoming;
+  const once = rule.repeat_mode === "once";
+  const sentBefore = commenterId && (once || incoming.kind === "message")
+    ? (await deps.sql<{ n: number }>(
+        `SELECT count(*)::int AS n FROM public.automation_runs WHERE automation_id = $1 AND commenter_id = $2 AND status = 'sent'${once ? "" : " AND created_at > now() - interval '1 hour'"}`,
+        [rule.id, commenterId],
+      ))[0]?.n ?? 0
     : 0;
+  const already = once ? sentBefore > 0 : sentBefore >= MESSAGE_REPEATS_PER_HOUR;
   const [run] = await deps.sql<{ id: string }>(
     `INSERT INTO public.automation_runs (workspace_id, automation_id, connected_account_id, platform_comment_id, platform_post_id, commenter_id, commenter_username, comment_text, status, reason)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'skipped', $9)
      ON CONFLICT (automation_id, platform_comment_id) DO NOTHING RETURNING id`,
-    [rule.workspace_id, rule.id, account.id, commentId, comment.media?.id ?? null, commenterId, comment.from?.username ?? comment.from?.name ?? null, (comment.text ?? "").slice(0, 2000),
-      already ? "Already sent this person the DM" : "Sending"],
+    [rule.workspace_id, rule.id, account.id, commentId, incoming.postId, commenterId, username ?? name ?? null, incoming.text.slice(0, 2000),
+      !already ? "Sending" : once ? "Already sent this person the DM" : `Already sent this person the DM ${MESSAGE_REPEATS_PER_HOUR} times in the last hour`],
   );
   if (!run) return "already handled";
   if (already) return "skipped";
 
   const random = deps.random ?? Math.random;
-  const username = comment.from?.username ?? null;
-  const name = comment.from?.name ?? null;
   const dmText = personalize(pickVariation(rule.dm_message, rule.dm_variations, random), username, name);
   let status: "sent" | "failed" = "sent";
   let reason: string | null = null;
@@ -324,9 +351,10 @@ export async function answerComment(deps: InboxDeps, entryId: string, comment: C
   try {
     const token = await tokenFor(deps, account);
     const message = steps ? openingMessage(rule, run.id, dmText) : await buildMessage(deps, rule, run.id, dmText);
-    const sent = await graph(deps, token, "me/messages", { method: "POST", body: { recipient: { comment_id: commentId }, message }, platform });
+    const recipient = incoming.kind === "comment" ? { comment_id: commentId } : { id: commenterId };
+    const sent = await graph(deps, token, "me/messages", { method: "POST", body: { recipient, message }, platform });
     messageId = sent.message_id ?? null;
-    if (rule.comment_reply) {
+    if (incoming.kind === "comment" && rule.comment_reply) {
       try {
         const reply = personalize(pickVariation(rule.comment_reply, rule.comment_reply_variations, random), username, name);
         await graph(deps, token, META[platform].reply(encodeURIComponent(commentId)), { method: "POST", body: { message: reply }, platform });
@@ -346,8 +374,60 @@ export async function answerComment(deps: InboxDeps, entryId: string, comment: C
     `UPDATE public.automation_runs SET status = $2, reason = $3, dm_text = $4, reply_status = $5${steps ? ", stage = CASE WHEN $2 = 'sent' THEN 'opened' END, stage_at = now()" : ""} WHERE id = $1`,
     [run.id, status, reason, dmText, replyStatus],
   );
-  if (status === "sent" && commenterId) await recordOutgoing(deps, account, commenterId, username, dmText, "automation", null, { commentId, replied: replyStatus === "sent" }, messageId, name);
+  if (status === "sent" && commenterId) {
+    await recordOutgoing(deps, account, commenterId, username, dmText, "automation", null, incoming.kind === "comment" ? { commentId, replied: replyStatus === "sent" } : undefined, messageId, name);
+  }
   return status;
+}
+
+// Which trigger a person's message is, with the text keywords are matched against: a mention
+// of the account in their story, a reply to the account's story, or a typed DM. Button taps,
+// quick replies, our own sends, deleted or unsupported messages and bare attachments (a
+// photo, a shared post, a voice note) start nothing.
+export function messageTrigger(event: MessagingEvent, platform: InboxPlatform): { trigger: Exclude<Trigger, "comment">; text: string } | null {
+  const message = event.message;
+  if (!message || event.postback || message.is_echo || message.is_deleted || message.is_unsupported || message.quick_reply) return null;
+  const text = typeof message.text === "string" ? message.text : "";
+  if (STORY_TRIGGER_PLATFORMS.includes(platform)) {
+    if (message.attachments?.some((a) => a.type === "story_mention")) return { trigger: "story_mention", text: "" };
+    if (message.reply_to?.story) return { trigger: "story_reply", text };
+  }
+  return text.trim() ? { trigger: "dm", text } : null;
+}
+
+// A message's sender, by the handle and name on their contact; read from the platform when
+// this is the first we hear of them (Meta's message events carry only an id).
+async function senderProfile(deps: InboxDeps, account: Account, userId: string): Promise<{ username: string | null; name: string | null }> {
+  const [known] = await deps.sql<{ username: string | null; name: string | null }>(`SELECT username, name FROM public.contacts WHERE connected_account_id = $1 AND platform_user_id = $2`, [account.id, userId]);
+  if (known?.username || known?.name) return { username: known.username ?? null, name: known.name ?? null };
+  try {
+    const profile = await graph(deps, await tokenFor(deps, account), `${encodeURIComponent(userId)}?fields=${META[account.platform].profile}`, { platform: account.platform });
+    return { username: typeof profile.username === "string" ? profile.username : null, name: typeof profile.name === "string" ? profile.name : null };
+  } catch {
+    return { username: null, name: null };
+  }
+}
+
+// One message from a person that no automation's step was waiting for: starts the automation
+// set up for it, if there is one. Claimed by the message's id, so a message Meta delivers
+// twice is answered once. Never throws: like a step, a failure is logged and left.
+export async function answerMessage(deps: InboxDeps, entryId: string, event: MessagingEvent, platform: InboxPlatform = "instagram"): Promise<string> {
+  const sender = event.sender?.id;
+  const messageId = event.message?.mid;
+  const found = platform === "threads" ? null : messageTrigger(event, platform);
+  if (!found || !sender || !messageId) return "not a trigger";
+  try {
+    const account = await accountFor(deps, entryId, platform);
+    if (!account) return "no account";
+    if (sender === account.webhook_id || sender === account.external_account_id) return "own message";
+    const rule = await ruleFor(deps, account, found.trigger, { text: found.text, postId: null });
+    if (!rule) return "no match";
+    const who = await senderProfile(deps, account, sender);
+    return await answer(deps, account, rule, { kind: "message", id: messageId, text: found.text, postId: null, personId: sender, ...who }, platform);
+  } catch (error) {
+    deps.log?.("inbox message trigger failed", { error: (error as Error).message });
+    return "failed";
+  }
 }
 
 // Threads has no DMs: the automation answers with its public reply only.
@@ -398,9 +478,12 @@ export async function runInboxSweep(deps: InboxDeps) {
         await answerComment(deps, entryId, comment, platform);
       }
       if (event.field === "messages" && platform !== "threads") {
-        // A message seen for the first time from a person may be their tap or reply to an automation's step.
+        // A message seen for the first time from a person may be their tap or reply to an
+        // automation's step. When no step was waiting for it, it may start an automation itself.
         const added = await recordMessage(deps, event.entry_id, event.payload as MessagingEvent, platform);
-        if (added === "in") await continueFlow(deps, event.entry_id, event.payload as MessagingEvent, platform);
+        if (added === "in" && (await continueFlow(deps, event.entry_id, event.payload as MessagingEvent, platform)) === "no run") {
+          await answerMessage(deps, event.entry_id, event.payload as MessagingEvent, platform);
+        }
       }
       await deps.sql(`UPDATE public.inbox_webhook_events SET processed_at = now(), error = NULL WHERE id = $1`, [event.id]);
       handled++;

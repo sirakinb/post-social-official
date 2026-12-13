@@ -6,6 +6,7 @@ import { callServer, loadViewer } from "@/lib/beta/workspace";
 import { accountName, REPLY_ONLY_PLATFORMS } from "../../account-label";
 import { AutomationForm } from "../automation-form";
 import type { ActivityRow, AutomationRow } from "../types";
+import { TRIGGER_UI, triggerOf } from "../triggers";
 import type { IntegrationRow } from "../../../integrations/types";
 import { AutomationControls } from "./controls";
 
@@ -36,7 +37,7 @@ const sending = (r: ActivityRow) => r.status === "skipped" && r.reason === "Send
 // Where a person is in an automation's steps (backend/lib/inbox/flow.ts).
 const STAGE: Record<NonNullable<ActivityRow["stage"]>, string> = { opened: "Waiting for their tap", follow: "Asked to follow", email: "Asked for their email", done: "Got the links" };
 
-// One automation: its numbers, every comment it answered, and editing.
+// One automation: its numbers, every comment (or message) it answered, and editing.
 export default async function AutomationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ workspace?: string; edit?: string }> }) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const { workspace } = await loadViewer(`/beta/inbox/automations/${id}`, query.workspace);
@@ -54,6 +55,15 @@ export default async function AutomationPage({ params, searchParams }: { params:
   const rate = a.sent && a.dm_buttons.length ? `${Math.round((a.people_clicked / a.sent) * 100)}% of people who got the DM` : undefined;
   const steps = !replyOnly && (a.require_follow || a.collect_email);
   const share = (n: number) => (a.sent ? `${Math.round((n / a.sent) * 100)}% of people who got the DM` : undefined);
+  // What starts it: a comment, or a message (a DM, a story reply, a story mention), which has no post and no public reply.
+  const trigger = triggerOf(a);
+  const fromMessage = trigger !== "comment";
+  const ui = TRIGGER_UI[trigger];
+  const summary = [
+    a.account ? accountName(a.account) : null,
+    fromMessage ? ui.on : a.platform_post_id ? "One post" : "Every post",
+    trigger === "story_mention" ? null : a.keywords.length ? `Keywords: ${a.keywords.map((k) => k.toUpperCase()).join(", ")}` : ui.any,
+  ].filter(Boolean).join(" · ");
 
   return (
     <div className="flex w-full max-w-[1180px] flex-col px-4 sm:px-8 pb-12 pt-6">
@@ -63,10 +73,7 @@ export default async function AutomationPage({ params, searchParams }: { params:
           <h1 className="m-0 flex items-center gap-2.5 text-lg font-medium">
             {a.name} {a.is_active ? <Status tone="live" label="On" /> : <Status tone="quiet" label="Paused" />}
           </h1>
-          <p className="mt-1 text-ps-muted">
-            {a.account ? accountName(a.account) : null} · {a.platform_post_id ? "One post" : "Every post"} ·{" "}
-            {a.keywords.length ? `Keywords: ${a.keywords.map((k) => k.toUpperCase()).join(", ")}` : "Any comment"}
-          </p>
+          <p className="mt-1 text-ps-muted">{summary}</p>
         </div>
         {canEdit && !editing && (
           <div className="flex flex-wrap items-center gap-2">
@@ -81,7 +88,7 @@ export default async function AutomationPage({ params, searchParams }: { params:
       ) : (
         <>
           <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Tile label="Comments matched" value={count(a.triggered)} />
+            <Tile label={ui.matched} value={count(a.triggered)} />
             <Tile label={replyOnly ? "Replies sent" : "DMs sent"} value={count(a.sent)} note={a.failed ? `${count(a.failed)} didn't send` : undefined} />
             <Tile label="Link clicks" value={a.dm_buttons.length ? count(a.clicks) : "—"} note={a.dm_buttons.length ? undefined : "No link buttons"} />
             <Tile label="People who clicked" value={a.dm_buttons.length ? count(a.people_clicked) : "—"} note={rate} />
@@ -103,16 +110,16 @@ export default async function AutomationPage({ params, searchParams }: { params:
               )}
             </div>
             {activity.length === 0 ? (
-              <p className="m-0 px-4 py-8 text-center text-ps-muted">Nothing yet. Comments that match show up here within seconds.</p>
+              <p className="m-0 px-4 py-8 text-center text-ps-muted">Nothing yet. {ui.waiting}</p>
             ) : (
               <table className="w-full min-w-[720px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-ps-line text-xs text-ps-subtle">
                     <th className="px-4 py-2.5 font-normal">When</th>
-                    <th className="px-4 py-2.5 font-normal">Comment</th>
+                    <th className="px-4 py-2.5 font-normal">{ui.column}</th>
                     <th className="px-4 py-2.5 font-normal">{replyOnly ? "Answer" : "DM"}</th>
                     {steps && <th className="px-4 py-2.5 font-normal">Step</th>}
-                    <th className="px-4 py-2.5 font-normal">Public reply</th>
+                    {!fromMessage && <th className="px-4 py-2.5 font-normal">Public reply</th>}
                     <th className="px-4 py-2.5 text-right font-normal">Clicks</th>
                   </tr>
                 </thead>
@@ -122,7 +129,7 @@ export default async function AutomationPage({ params, searchParams }: { params:
                       <td className="whitespace-nowrap px-4 py-3 text-ps-subtle"><LocalTime iso={r.created_at} /></td>
                       <td className="px-4 py-3">
                         <span className="font-medium">{r.commenter_username ? (a.account?.platform === "facebook" ? r.commenter_username : `@${r.commenter_username}`) : "Someone"}</span>{" "}
-                        <span className="text-ps-muted">{r.comment_text}</span>
+                        <span className="text-ps-muted">{r.comment_text || (trigger === "story_mention" ? "mentioned you in their story" : "")}</span>
                       </td>
                       <td className="px-4 py-3">
                         {sending(r) ? (
@@ -145,7 +152,7 @@ export default async function AutomationPage({ params, searchParams }: { params:
                           ))}
                         </td>
                       )}
-                      <td className="px-4 py-3 text-ps-muted">{r.reply_status === "sent" ? "Posted" : r.reply_status === "failed" ? "Didn't post" : "—"}</td>
+                      {!fromMessage && <td className="px-4 py-3 text-ps-muted">{r.reply_status === "sent" ? "Posted" : r.reply_status === "failed" ? "Didn't post" : "—"}</td>}
                       <td className="px-4 py-3 text-right tabular-nums">{r.clicks}</td>
                     </tr>
                   ))}

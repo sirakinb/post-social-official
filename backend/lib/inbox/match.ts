@@ -3,6 +3,16 @@
 
 export type MatchMode = "word" | "contains" | "exact";
 
+// What starts an automation: a comment on a post, a DM with a keyword, a reply to the
+// account's story, or a mention of the account in someone's own story. The last three arrive
+// as messages, so they need a platform with DMs; stories reach apps on Instagram only.
+export type Trigger = "comment" | "dm" | "story_reply" | "story_mention";
+export const TRIGGERS: Trigger[] = ["comment", "dm", "story_reply", "story_mention"];
+export const MESSAGE_TRIGGER_PLATFORMS = ["instagram", "facebook"];
+export const STORY_TRIGGER_PLATFORMS = ["instagram"];
+export const triggersFor = (platform: string): Trigger[] =>
+  TRIGGERS.filter((t) => t === "comment" || (MESSAGE_TRIGGER_PLATFORMS.includes(platform) && (t === "dm" || STORY_TRIGGER_PLATFORMS.includes(platform))));
+
 export type AutomationRule = {
   id: string;
   platform_post_id: string | null;

@@ -1,6 +1,9 @@
 import { Label, PlatformMark } from "@/components/beta/ui";
+import type { Trigger } from "../../../../../../backend/lib/inbox/match";
+import { TRIGGER_UI } from "./triggers";
 
-// The follower's side of an automation, step by step: their comment, the DM they get (with its
+// The follower's side of an automation, step by step: their comment (or the DM, story reply
+// or story mention that starts it), the DM they get (with its
 // link buttons), and the public reply under their comment. Threads and YouTube have no DMs for apps, so
 // there it's the comment and the reply. With steps, the first DM carries one button, and the
 // follow ask, the email question and the last message (with the links) follow the tap.
@@ -9,6 +12,7 @@ export type PreviewSteps = { requireFollow: boolean; collectEmail: boolean; open
 export function AutomationPreview(props: {
   platform: string;
   account: string;
+  trigger?: Trigger;
   keyword: string;
   dm: string;
   buttons: Array<{ label: string; url: string }>;
@@ -24,6 +28,7 @@ export function AutomationPreview(props: {
     );
   const buttons = props.buttons.filter((b) => b.label.trim());
   const flow = props.publicOnly ? undefined : props.steps;
+  const start = TRIGGER_UI[props.trigger ?? "comment"];
   const bubble = (text: React.ReactNode, under: string[] = []) => (
     <div className="flex flex-col gap-1.5">
       <div className="rounded-2xl rounded-tl-md bg-ps-segment px-3 py-2 text-[13px] leading-snug whitespace-pre-wrap break-words">{text}</div>
@@ -34,15 +39,15 @@ export function AutomationPreview(props: {
   );
   const steps: Array<{ title: string; body: React.ReactNode }> = [
     {
-      title: "They comment",
+      title: start.previewTitle,
       body: (
         <div className="flex items-start gap-2.5">
           <span aria-hidden="true" className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-ps-segment text-ps-subtle">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0 2c-4 0-7 2-7 4.5V20h14v-1.5C19 16 16 14 12 14Z" /></svg>
           </span>
           <div className="min-w-0 text-[13px] leading-snug">
-            <p className="m-0 text-xs text-ps-subtle">Someone on your post</p>
-            <p className="m-0 mt-0.5 break-words">{props.keyword ? props.keyword : <span className="text-ps-subtle">Any comment</span>}</p>
+            <p className="m-0 text-xs text-ps-subtle">{start.previewWho}</p>
+            <p className="m-0 mt-0.5 break-words">{props.keyword ? props.keyword : <span className="text-ps-subtle">{start.any}</span>}</p>
           </div>
         </div>
       ),

@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-13T13:30:00-05:00",
+    kind: "New",
+    title: "Automations can start from a DM, a story reply or a story mention",
+    body: "An automation no longer needs a comment to start. Pick what sets it off: someone sends you a DM with your keyword (the \"DM me LINK\" call to action), replies to your story, or mentions you in their own story. They get your DM in the same chat, with your link buttons, and the follow check and email question work the same way. DM keywords work on Instagram and Facebook Pages; story replies and mentions on Instagram. Your AI agent can set these up too.",
+  },
+  {
     at: "2026-12-13T12:05:00-05:00",
     kind: "New",
     title: "Watch time for Facebook Reels and videos",

@@ -8,13 +8,16 @@
 // person in the Inbox.
 // With require_follow or collect_email on, the first DM carries a button and the automation
 // carries on after the tap (./flow.ts, worker/src/inbox/flow.ts).
+// An automation can also start from a message instead of a comment (trigger: a DM with a
+// keyword, a reply to the account's story, a mention in someone's story): the DM then goes
+// to the person directly, and there is no post and no public reply.
 import { ApiError, membership, requireUuid, type Caller, type Sql } from "../access";
 import { automationPause, chargesFromSetting } from "../automation-billing";
 import type { Settings } from "../connections/platforms";
 import { DESTINATIONS_SQL, cleanDestinations, saveDestinations } from "../integrations/integrations";
 import { liveAccountPosts, postOnAccount, type LiveAccount, type LivePost } from "./account-posts";
 import { FLOW_LIMITS, FLOW_PLATFORMS, FOLLOW_CHECK_PLATFORMS, type FlowSettings } from "./flow";
-import type { MatchMode } from "./match";
+import { STORY_TRIGGER_PLATFORMS, TRIGGERS, type MatchMode, type Trigger } from "./match";
 
 // Where automations are switched on: INBOX_WORKSPACES lists workspace ids, or "all".
 // INBOX_HUMAN_AGENT lists the platforms whose Human Agent permission is approved: there a
@@ -49,6 +52,7 @@ export type Automation = {
   workspace_id: string;
   connected_account_id: string;
   name: string;
+  trigger: Trigger;
   platform_post_id: string | null;
   post_id: string | null;
   keywords: string[];
@@ -66,10 +70,10 @@ export type Automation = {
 } & FlowSettings;
 const FLOW_COLUMNS = ["require_follow", "collect_email", "opening_button", "follow_message", "follow_button", "email_prompt", "email_retry_message", "reward_message"] as const;
 const COLUMNS =
-  `id, workspace_id, connected_account_id, name, platform_post_id, post_id, keywords, match_mode, exclude_keywords, dm_message, dm_variations, dm_buttons, comment_reply, comment_reply_variations, repeat_mode, is_active, created_at, updated_at, ${FLOW_COLUMNS.join(", ")}`;
+  `id, workspace_id, connected_account_id, name, trigger, platform_post_id, post_id, keywords, match_mode, exclude_keywords, dm_message, dm_variations, dm_buttons, comment_reply, comment_reply_variations, repeat_mode, is_active, created_at, updated_at, ${FLOW_COLUMNS.join(", ")}`;
 const prefixed = (alias: string) => COLUMNS.split(", ").map((c) => `${alias}.${c}`).join(", ");
 
-// Per automation: comments it matched, DMs sent, failed and skipped, link clicks and the
+// Per automation: comments (or messages) it matched, DMs sent, failed and skipped, link clicks and the
 // people who clicked; and for one with steps, how far people got (tapped the first DM's
 // button, passed the follow check, gave an email, got the reward message).
 const STATS_SQL = (alias: string) => `
@@ -144,6 +148,12 @@ function matchMode(value: unknown): MatchMode {
   return value as MatchMode;
 }
 
+function trigger(value: unknown): Trigger {
+  if (value === undefined || value === null || value === "") return "comment";
+  if (!TRIGGERS.includes(value as Trigger)) throw new ApiError(400, `trigger must be one of: ${TRIGGERS.join(", ")}.`);
+  return value as Trigger;
+}
+
 function flag(value: unknown, label: string) {
   if (value === undefined || value === null || value === "") return false;
   if (typeof value !== "boolean") throw new ApiError(400, `${label} must be true or false.`);
@@ -167,20 +177,35 @@ type Values = Omit<Automation, "id" | "workspace_id" | "connected_account_id" | 
 // Platforms with no DMs for apps: there an automation answers with the public reply only.
 export const REPLY_ONLY: Record<string, string> = { threads: "Threads has no DMs" };
 export const NO_YOUTUBE_AUTOMATIONS = "YouTube asks that a person sends each reply, so automations don't work on a YouTube channel. Its comments are answered in Post Social's Inbox.";
-function cleanValues(input: Record<string, unknown>, platform: string, before?: Automation): Values {
+export function cleanValues(input: Record<string, unknown>, platform: string, before?: Automation): Values {
   const publicOnly = platform in REPLY_ONLY;
   const pick = <K extends keyof Values>(key: K, clean: (v: unknown) => Values[K]) => (input[key] === undefined && before ? before[key] : clean(input[key]));
+  // What starts it. From a message (a DM or a story) there is no post to pick and no comment
+  // to reply under: sending either is refused, and one left from before a change of trigger
+  // is dropped. A story mention has no text, so it has no keywords either.
+  const on = pick("trigger", trigger);
+  const fromMessage = on !== "comment";
+  const noWords = on === "story_mention";
+  if (fromMessage) {
+    const given = (key: string) => input[key] !== undefined && input[key] !== null && input[key] !== "" && !(Array.isArray(input[key]) && !(input[key] as unknown[]).length);
+    if (publicOnly) throw new ApiError(400, `${REPLY_ONLY[platform]}, so a Threads automation can only start from a comment.`);
+    if (on !== "dm" && !STORY_TRIGGER_PLATFORMS.includes(platform)) throw new ApiError(400, "Story replies and story mentions reach apps on Instagram only. On a Facebook Page, start from a comment or a DM.");
+    if (given("platform_post_id")) throw new ApiError(400, "An automation that starts from a DM or a story isn't tied to a post, so leave platform_post_id out.");
+    if (given("comment_reply") || given("comment_reply_variations")) throw new ApiError(400, "An automation that starts from a DM or a story has no comment to reply under, so leave comment_reply out.");
+    if (noWords && (given("keywords") || given("exclude_keywords"))) throw new ApiError(400, "A story mention arrives without any text, so it can't have keywords.");
+  }
   const values: Values = {
     name: pick("name", (v) => text(v, "a name", LIMITS.name, true)!),
-    platform_post_id: pick("platform_post_id", postId),
-    keywords: pick("keywords", (v) => words(v, "Keywords", LIMITS.keywords)),
+    trigger: on,
+    platform_post_id: fromMessage ? null : pick("platform_post_id", postId),
+    keywords: noWords ? [] : pick("keywords", (v) => words(v, "Keywords", LIMITS.keywords)),
     match_mode: pick("match_mode", matchMode),
-    exclude_keywords: pick("exclude_keywords", (v) => words(v, "Excluded words", LIMITS.keywords)),
+    exclude_keywords: noWords ? [] : pick("exclude_keywords", (v) => words(v, "Excluded words", LIMITS.keywords)),
     dm_message: publicOnly ? "" : pick("dm_message", (v) => text(v, "the DM", LIMITS.dm, true)!),
     dm_variations: publicOnly ? [] : pick("dm_variations", (v) => variations(v, "DM variations", LIMITS.dm)),
     dm_buttons: publicOnly ? [] : pick("dm_buttons", cleanButtons),
-    comment_reply: pick("comment_reply", (v) => text(v, "the public reply", LIMITS.reply, false)),
-    comment_reply_variations: pick("comment_reply_variations", (v) => variations(v, "Reply variations", LIMITS.reply)),
+    comment_reply: fromMessage ? null : pick("comment_reply", (v) => text(v, "the public reply", LIMITS.reply, false)),
+    comment_reply_variations: fromMessage ? [] : pick("comment_reply_variations", (v) => variations(v, "Reply variations", LIMITS.reply)),
     repeat_mode: pick("repeat_mode", repeatMode),
     // The steps after the first DM need DMs, so there are none on Threads and YouTube.
     require_follow: publicOnly ? false : pick("require_follow", (v) => flag(v, "require_follow")),
@@ -197,6 +222,8 @@ function cleanValues(input: Record<string, unknown>, platform: string, before?: 
   }
   if (values.comment_reply_variations.length && !values.comment_reply) throw new ApiError(400, "Add the public reply before its variations.");
   if (publicOnly && !values.comment_reply) throw new ApiError(400, `${REPLY_ONLY[platform]}, so a Threads automation needs the public reply.`);
+  // Without a keyword it would answer every DM the account gets, a person's own chats included.
+  if (on === "dm" && !values.keywords.length) throw new ApiError(400, "Add at least one keyword: an automation that starts from a DM answers the DMs that contain it.");
   return values;
 }
 
@@ -299,8 +326,8 @@ export async function createAutomation(deps: InboxDeps, caller: Caller, input: R
   const [automation] = await deps.sql<Automation>(
     `WITH created AS (
        INSERT INTO public.comment_automations (workspace_id, connected_account_id, name, platform_post_id, post_id, keywords, match_mode, exclude_keywords,
-         dm_message, dm_variations, dm_buttons, comment_reply, comment_reply_variations, repeat_mode, is_active, created_by_actor_id, ${FLOW_COLUMNS.join(", ")})
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15, $16, ${FLOW_COLUMNS.map((_, i) => `$${18 + i}`).join(", ")})
+         dm_message, dm_variations, dm_buttons, comment_reply, comment_reply_variations, repeat_mode, is_active, created_by_actor_id, ${FLOW_COLUMNS.join(", ")}, trigger)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15, $16, ${FLOW_COLUMNS.map((_, i) => `$${18 + i}`).join(", ")}, $${18 + FLOW_COLUMNS.length})
        RETURNING ${COLUMNS}
      ), subscribe AS (
        INSERT INTO public.inbox_accounts (connected_account_id, workspace_id) SELECT connected_account_id, workspace_id FROM created
@@ -308,12 +335,12 @@ export async function createAutomation(deps: InboxDeps, caller: Caller, input: R
      ), audit AS (
        INSERT INTO public.audit_events (workspace_id, actor_id, entry_point, event_type, entity_type, entity_id, summary, after_values)
        SELECT $1, $16, $17, 'automation.created', 'automation', id, 'Created the automation ' || name,
-              jsonb_build_object('keywords', keywords, 'platform_post_id', platform_post_id, 'is_active', is_active) FROM created
+              jsonb_build_object('trigger', trigger, 'keywords', keywords, 'platform_post_id', platform_post_id, 'is_active', is_active) FROM created
      )
      SELECT * FROM created`,
     [workspaceId, account.id, values.name, values.platform_post_id, post, values.keywords, values.match_mode, values.exclude_keywords,
       values.dm_message, values.dm_variations, JSON.stringify(values.dm_buttons), values.comment_reply, values.comment_reply_variations, values.repeat_mode, active,
-      member.actor_id, caller.entryPoint, ...FLOW_COLUMNS.map((column) => values[column])],
+      member.actor_id, caller.entryPoint, ...FLOW_COLUMNS.map((column) => values[column]), values.trigger],
   );
   if (destinations.length) await saveDestinations(deps.sql, automation.id, workspaceId, destinations);
   return { automation: await withDestinations(deps.sql, automation) };
@@ -340,7 +367,7 @@ export async function updateAutomation(deps: InboxDeps, caller: Caller, input: R
     `WITH updated AS (
        UPDATE public.comment_automations SET name = $2, platform_post_id = $3, post_id = $4, keywords = $5, match_mode = $6, exclude_keywords = $7,
          dm_message = $8, dm_variations = $9, dm_buttons = $10::jsonb, comment_reply = $11, comment_reply_variations = $12, repeat_mode = $13, is_active = $14,
-         ${FLOW_COLUMNS.map((column, i) => `${column} = $${18 + i}`).join(", ")}
+         ${FLOW_COLUMNS.map((column, i) => `${column} = $${18 + i}`).join(", ")}, trigger = $${18 + FLOW_COLUMNS.length}
        WHERE id = $1
        RETURNING ${COLUMNS}
      ), subscribe AS (
@@ -350,12 +377,12 @@ export async function updateAutomation(deps: InboxDeps, caller: Caller, input: R
        INSERT INTO public.audit_events (workspace_id, actor_id, entry_point, event_type, entity_type, entity_id, summary, after_values)
        SELECT workspace_id, $15, $16, 'automation.updated', 'automation', id,
               CASE WHEN is_active <> $17 THEN (CASE WHEN is_active THEN 'Turned on the automation ' ELSE 'Paused the automation ' END) || name ELSE 'Edited the automation ' || name END,
-              jsonb_build_object('keywords', keywords, 'platform_post_id', platform_post_id, 'is_active', is_active) FROM updated
+              jsonb_build_object('trigger', trigger, 'keywords', keywords, 'platform_post_id', platform_post_id, 'is_active', is_active) FROM updated
      )
      SELECT * FROM updated`,
     [before.id, values.name, values.platform_post_id, post, values.keywords, values.match_mode, values.exclude_keywords, values.dm_message, values.dm_variations,
       JSON.stringify(values.dm_buttons), values.comment_reply, values.comment_reply_variations, values.repeat_mode, active, member.actor_id, caller.entryPoint, before.is_active,
-      ...FLOW_COLUMNS.map((column) => values[column])],
+      ...FLOW_COLUMNS.map((column) => values[column]), values.trigger],
   );
   if (destinations) await saveDestinations(deps.sql, automation.id, before.workspace_id, destinations);
   return { automation: await withDestinations(deps.sql, automation) };

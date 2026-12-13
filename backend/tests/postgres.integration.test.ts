@@ -1147,6 +1147,121 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
     }
   }, 60_000);
 
+  // Automations that start from a message (migration 20261213160000_automation-triggers.sql,
+  // worker/src/inbox/runner.ts answerMessage): a DM with a keyword, a story reply and a story
+  // mention, through the same stored webhook events the worker handles.
+  it("an automation can start from a DM with a keyword, a story reply or a story mention", async () => {
+    const ws = people.ada.workspaceId;
+    const caller: Caller = { userId: people.ada.id, displayName: `ada ${suffix}`, entryPoint: "ui" };
+    const digits = suffix.replace(/\D/g, "");
+    const igId = `1786${digits}`;
+    const fan = `dmfan${digits}`;
+    const other = `dmother${digits}`;
+    const connect = async (platform: string, externalId: string) =>
+      (await sql<{ id: string }>(
+        `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, capabilities) VALUES ($1, $2, $3, 'maker', 'Maker', '{}') RETURNING id`,
+        [ws, platform, externalId],
+      ))[0];
+    const account = await connect("instagram", `ig-trigger-${suffix}`);
+    const page = await connect("facebook", `page-trigger-${suffix}`);
+    await sql(`INSERT INTO public.inbox_accounts (connected_account_id, workspace_id, webhook_id, subscribed_at, subscribed_fields) VALUES ($1, $2, $3, now(), '{comments,messages,messaging_postbacks}')`, [account.id, ws, igId]);
+    try {
+      const inbox = { sql, inbox: { all: true, workspaces: [] } };
+      const make = (input: Record<string, unknown>) => createAutomation(inbox, caller, { workspace_id: ws, account_id: account.id, dm_message: "Hi", ...input });
+      // What may be saved: a DM needs a keyword, stories are Instagram's, and neither has a post or a public reply.
+      await expect(make({ name: "No word", trigger: "dm" })).rejects.toThrow(/at least one keyword/);
+      await expect(make({ name: "Post", trigger: "dm", keywords: ["link"], platform_post_id: "179_1" })).rejects.toThrow(/isn't tied to a post/);
+      await expect(make({ name: "Page story", trigger: "story_reply", account_id: page.id })).rejects.toThrow(/Instagram only/);
+      await expect(make({ name: "Unknown", trigger: "reel_view" })).rejects.toThrow(/trigger must be one of/);
+      expect((await make({ name: "Page DM", trigger: "dm", keywords: ["link"], account_id: page.id })).automation).toMatchObject({ trigger: "dm" });
+
+      const { automation: dm } = await make({ name: "Link", trigger: "dm", keywords: ["link"], dm_message: "Here you go {username}", dm_buttons: [{ label: "Get it", url: "https://example.com/g" }] });
+      expect(dm).toMatchObject({ trigger: "dm", platform_post_id: null, comment_reply: null, keywords: ["link"] });
+      const { automation: mention } = await make({ name: "Mention", trigger: "story_mention", dm_message: "Thanks for the mention!" });
+      expect(mention).toMatchObject({ trigger: "story_mention", keywords: [] });
+      // A comment automation with the same keyword (what every automation was before) never answers a DM.
+      const { automation: comments } = await make({ name: "Comments", keywords: ["link"], dm_message: "From a comment" });
+      expect(comments).toMatchObject({ trigger: "comment" });
+      await expect(sql(`UPDATE public.comment_automations SET trigger = 'reel_view' WHERE id = $1`, [dm.id])).rejects.toThrow();
+
+      const sent: Array<{ recipient: Record<string, string>; message: any }> = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const http = (async (url: string, init: RequestInit = {}) => {
+        // A person's handle is read from Instagram the first time they message.
+        if (String(url).includes("?fields=name,username")) return new Response(JSON.stringify({ username: String(url).includes(other) ? "sam" : "jay" }));
+        if (String(url).endsWith("/me/messages")) sent.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ message_id: `out-${suffix}-${sent.length}`, id: "r1" }));
+      }) as typeof fetch;
+      const deps = { sql, http, setting: () => "", token: async () => "tok", linkBase: "https://www.postsocial.xyz" };
+      const deliver = async (event: Record<string, unknown>) => {
+        await storeEvents(sql, [{ platform: "instagram", entryId: igId, field: "messages", payload: { recipient: { id: igId }, timestamp: Date.now(), ...event } }]);
+        await runInboxSweep(deps);
+      };
+      const runs = (automationId: string) =>
+        sql<{ platform_comment_id: string; platform_post_id: string | null; commenter_id: string; commenter_username: string | null; comment_text: string; status: string; reason: string | null; reply_status: string | null }>(
+          `SELECT platform_comment_id, platform_post_id, commenter_id, commenter_username, comment_text, status, reason, reply_status FROM public.automation_runs WHERE automation_id = $1 ORDER BY created_at`,
+          [automationId],
+        );
+
+      // A DM without the keyword starts nothing; one with it gets the DM, in the same chat.
+      await deliver({ sender: { id: fan }, message: { mid: `dm0-${suffix}`, text: "hey, love your work" } });
+      expect(sent).toHaveLength(0);
+      await deliver({ sender: { id: fan }, message: { mid: `dm1-${suffix}`, text: "can I get the LINK?" } });
+      expect(sent).toHaveLength(1);
+      expect(sent[0].recipient).toEqual({ id: fan });
+      expect(sent[0].message.attachment.payload.text).toBe("Here you go @jay");
+      expect(sent[0].message.attachment.payload.buttons[0]).toMatchObject({ type: "web_url", title: "Get it" });
+      expect(await runs(dm.id)).toEqual([
+        { platform_comment_id: `dm1-${suffix}`, platform_post_id: null, commenter_id: fan, commenter_username: "jay", comment_text: "can I get the LINK?", status: "sent", reason: null, reply_status: "none" },
+      ]);
+      // Both sides are in their conversation: what they wrote, and the automation's DM.
+      expect(
+        await sql(
+          `SELECT m.direction, m.sent_by FROM public.messages m JOIN public.conversations cv ON cv.id = m.conversation_id JOIN public.contacts ct ON ct.id = cv.contact_id
+           WHERE ct.connected_account_id = $1 AND ct.platform_user_id = $2 ORDER BY m.created_at, m.direction`,
+          [account.id, fan],
+        ),
+      ).toEqual([{ direction: "in", sent_by: "contact" }, { direction: "in", sent_by: "contact" }, { direction: "out", sent_by: "automation" }]);
+
+      // Meta delivering that message again changes nothing, and asking again is answered once only.
+      await deliver({ sender: { id: fan }, message: { mid: `dm1-${suffix}`, text: "can I get the LINK?" } });
+      await deliver({ sender: { id: fan }, message: { mid: `dm2-${suffix}`, text: "link" } });
+      expect(sent).toHaveLength(1);
+      expect((await runs(dm.id)).map((r) => [r.platform_comment_id, r.status, r.reason])).toEqual([
+        [`dm1-${suffix}`, "sent", null],
+        [`dm2-${suffix}`, "skipped", "Already sent this person the DM"],
+      ]);
+      // Our own send echoed back, and a photo with no words, start nothing.
+      await deliver({ sender: { id: igId }, recipient: { id: fan }, message: { mid: `echo-${suffix}`, text: "link", is_echo: true } });
+      await deliver({ sender: { id: other }, message: { mid: `pic-${suffix}`, attachments: [{ type: "image", payload: { url: "https://cdn.example/p.jpg" } }] } });
+      expect(sent).toHaveLength(1);
+
+      // A mention in their story: no words, so every mention is answered.
+      await deliver({ sender: { id: fan }, message: { mid: `sm1-${suffix}`, attachments: [{ type: "story_mention", payload: { url: "https://cdn.example/story" } }] } });
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toMatchObject({ recipient: { id: fan }, message: { text: "Thanks for the mention!" } });
+      expect((await runs(mention.id)).map((r) => [r.platform_comment_id, r.comment_text, r.status])).toEqual([[`sm1-${suffix}`, "", "sent"]]);
+
+      // Changed to start from a story reply: its keyword stays, and a reply to a story sets it off.
+      const { automation: changed } = await updateAutomation(inbox, caller, { automation_id: dm.id, trigger: "story_reply" });
+      expect(changed).toMatchObject({ trigger: "story_reply", keywords: ["link"] });
+      await deliver({ sender: { id: other }, message: { mid: `dm3-${suffix}`, text: "link" } }); // a plain DM no longer does
+      expect(sent).toHaveLength(2);
+      await deliver({ sender: { id: other }, message: { mid: `sr1-${suffix}`, text: "link please!", reply_to: { story: { id: "story1", url: "https://cdn.example/story1" } } } });
+      expect(sent).toHaveLength(3);
+      expect(sent[2].recipient).toEqual({ id: other });
+      expect(sent[2].message.attachment.payload.text).toBe("Here you go @sam");
+
+      // The activity an agent or the web app reads, and the comment automation stayed out of all of it.
+      const shown = await getAutomation(inbox, caller, { automation_id: dm.id });
+      expect(shown.automation).toMatchObject({ trigger: "story_reply", triggered: 3, sent: 2, skipped: 1 });
+      expect((shown.activity as Array<{ comment_text: string }>).map((r) => r.comment_text).sort()).toEqual(["can I get the LINK?", "link", "link please!"]);
+      expect(await runs(comments.id)).toEqual([]);
+    } finally {
+      await sql(`DELETE FROM public.connected_accounts WHERE id = ANY($1::uuid[])`, [[account.id, page.id]]);
+      await sql(`DELETE FROM public.automation_people WHERE workspace_id = $1 AND person_id = ANY($2::text[])`, [ws, [fan, other]]);
+    }
+  }, 60_000);
+
   // Integrations (migration 20261212130000_lead-integrations.sql, backend/lib/integrations,
   // worker/src/leads): an email an automation collects reaches beehiiv and a webhook.
   it("integrations: beehiiv and a webhook receive the emails an automation collects", async () => {
