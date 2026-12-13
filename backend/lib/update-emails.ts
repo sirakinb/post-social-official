@@ -34,7 +34,7 @@ export const UPDATE_EMAILS: UpdateEmail[] = [
     subject: "New in Post Social: Continue with Google and official YouTube stats",
     preheader: "Plus a move to new servers.",
     headline: "New in Post Social",
-    intro: "Here's what shipped this week:",
+    intro: "Here's what's new this week:",
     items: [
       { title: "Continue with Google", line: "Sign in or start an account with Google. We ask for your name and email only." },
       { title: "Official YouTube stats", line: "Views, likes and comments now come straight from YouTube. Channels connected earlier reconnect once from Accounts." },
@@ -47,7 +47,7 @@ export const UPDATE_EMAILS: UpdateEmail[] = [
     subject: "New in Post Social: collect emails from your comments",
     preheader: "Follow checks, beehiiv and Mailchimp, and a file of every email you collect.",
     headline: "New in Post Social",
-    intro: "Here's what shipped this past week:",
+    intro: "Here's what's new this week:",
     items: [
       { title: "Automations can check follows and collect emails", line: "A comment-to-DM automation can now check that someone follows you and ask for their email before it sends your link. Your first 100 people each month are still free." },
       { title: "Integrations: send collected emails to beehiiv", line: "Connect beehiiv under Settings, Integrations, and each email you collect becomes a subscriber." },
