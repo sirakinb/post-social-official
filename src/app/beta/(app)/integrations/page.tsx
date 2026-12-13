@@ -1,6 +1,6 @@
 import { Card } from "@/components/beta/ui";
 import { callServer, loadViewer } from "@/lib/beta/workspace";
-import { AddWebhook, ConnectBeehiiv, ConnectMailchimp } from "./connect";
+import { ConnectBeehiiv, ConnectMailchimp } from "./connect";
 import { IntegrationList } from "./integration-list";
 import type { IntegrationRow } from "./types";
 
@@ -43,7 +43,6 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
             <div className="mt-6 grid gap-4 md:grid-cols-2">
               <ConnectBeehiiv workspaceId={workspace.id} />
               {data.available?.mailchimp && <ConnectMailchimp workspaceId={workspace.id} />}
-              <AddWebhook workspaceId={workspace.id} />
             </div>
           )}
           <p className="mt-6 text-xs leading-relaxed text-ps-subtle">
