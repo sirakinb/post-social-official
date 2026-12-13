@@ -25,7 +25,7 @@ export default function PrivacyPage() {
           <h1 className="font-display text-3xl font-semibold text-ink">
             Privacy Policy
           </h1>
-          <p className="mt-2 text-sm text-ink-subtle">Effective July 21, 2026 · Updated December 8, 2026</p>
+          <p className="mt-2 text-sm text-ink-subtle">Effective July 21, 2026 · Updated December 12, 2026</p>
 
           <div className="mt-8 space-y-6 text-ink-muted">
             <p className="text-sm leading-relaxed">
@@ -190,7 +190,10 @@ export default function PrivacyPage() {
               <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed">
                 <li>
                   <strong className="text-ink">youtube.upload:</strong> uploads
-                  videos you compose in Post Social to your own channel.
+                  videos to your own channel when you publish or schedule them
+                  in Post Social. A video that an AI app or an API key you
+                  connected prepares for YouTube is not uploaded until you
+                  have looked at it in Post Social and approved it.
                 </li>
                 <li>
                   <strong className="text-ink">youtube.readonly:</strong> reads
@@ -210,12 +213,14 @@ export default function PrivacyPage() {
                   requested only where YouTube&apos;s channel tools are switched
                   on for your workspace. It lets us read the comments on your
                   channel&apos;s videos and the list of your playlists. When
-                  you, an automation you set up, or an AI app you connected
-                  asks, it also lets us post your reply to a comment, hide a
-                  comment, show it again or remove it, create a playlist, add
-                  a video to a playlist, and change or delete one of your
-                  videos. Nothing on your channel is changed or deleted unless
-                  you ask for it.
+                  you ask for it yourself in the Post Social web app, it also
+                  lets us post your reply to a comment, hide a comment, show
+                  it again or remove it, create or change a playlist, add or
+                  remove subtitles, and change or delete one of your videos.
+                  You make each of these changes yourself, one at a time.
+                  Post Social sends no automatic replies on YouTube, and an
+                  AI app or API key you connected cannot change, reply to or
+                  delete anything on your channel.
                 </li>
               </ul>
               <p className="mt-2 text-sm leading-relaxed">
@@ -234,7 +239,7 @@ export default function PrivacyPage() {
                 YouTube comments are switched on, we also store comments on
                 your channel&apos;s videos (the text, the commenter&apos;s
                 channel name and ID, and the video ID) for no more than 30
-                days, including in the record of what an automation answered.
+                days.
                 Your channel&apos;s comments, video list, daily numbers,
                 subscriber counts and viewer breakdowns are deleted when you
                 disconnect YouTube.
@@ -387,6 +392,17 @@ export default function PrivacyPage() {
                 under the app provider&apos;s own terms and privacy policy, not
                 this one. A connected app never receives your password or the
                 access tokens of your social accounts.
+              </p>
+              <p className="mt-2 text-sm leading-relaxed">
+                YouTube is handled differently, to follow the YouTube API
+                Services policies. A connected app or API key can prepare a
+                video post for your YouTube channel, but nothing is uploaded
+                until you approve that post yourself in Post Social. It can
+                read your channel&apos;s videos, playlists, subtitles and
+                comments so it can help you, but it cannot reply to, hide or
+                delete a comment, or change or delete a video, playlist or
+                anything else on your channel: you do those yourself in the
+                web app.
               </p>
               <p className="mt-2 text-sm leading-relaxed">
                 We keep a record of each app or key (its name, when you

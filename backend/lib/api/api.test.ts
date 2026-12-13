@@ -64,7 +64,7 @@ describe("operations list", () => {
   // be taken back. Only purely additive writes may leave it off, so a new write tool has to
   // be added here on purpose.
   it("labels every write as destructive unless it only adds something", () => {
-    const additive = new Set(["create_automation", "create_profile", "import_media", "start_media_upload", "finish_media_upload", "refresh_analytics"]);
+    const additive = new Set(["create_automation", "create_profile", "import_media", "start_media_upload", "renew_media_upload", "finish_media_upload", "refresh_analytics"]);
     for (const op of operations) {
       if (op.readOnly) {
         expect(op.destructive, op.name).toBeFalsy();
@@ -105,6 +105,26 @@ describe("operations list", () => {
       if (op.readOnly) expect(op.sensitive, op.name).toBeFalsy();
       if (op.destructive && op.openWorld) expect(op.sensitive, op.name).toBe(true);
     }
+  });
+
+  // YouTube's API policies (III.I.15, III.I.2, III.E.3.d; Google's review of 2026-12-11): an AI
+  // agent or the API may read a channel, and every change to it is made by a person in the web
+  // app. The list is pinned so a tool that changes YouTube can't be added without meaning to.
+  it("offers only tools that read a YouTube channel, never one that changes it", () => {
+    const youtube = operations.filter((o) => o.youtube || /youtube/.test(o.name));
+    expect(youtube.map((o) => o.name).sort()).toEqual(
+      ["get_youtube_channel", "get_youtube_video", "list_youtube_captions", "list_youtube_channel_sections", "list_youtube_playlist_videos", "list_youtube_playlists", "list_youtube_videos"],
+    );
+    for (const op of youtube) {
+      expect(op.readOnly, op.name).toBe(true);
+      expect(op.method, op.name).toBe("GET");
+      expect(op.description, op.name).toContain("a person changes the channel themselves");
+    }
+    // The comment and automation tools say YouTube is off limits, so an agent doesn't try.
+    for (const name of ["reply_to_comment", "hide_comment", "delete_comment"]) expect(operations.find((o) => o.name === name)!.description, name).toContain("Not for YouTube comments");
+    expect(operations.find((o) => o.name === "create_automation")!.description).toContain("Automations don't work on a YouTube channel");
+    // And the post tools say a YouTube post waits for the person.
+    expect(operations.find((o) => o.name === "create_post")!.description).toContain("waits for the person to approve it in Post Social");
   });
 
   it("gives every tool one of the three levels", () => {
@@ -274,6 +294,21 @@ describe("create_post: when it goes out", () => {
     s = spies();
     expect(await createPost.run(deps(), caller(), { destinations, draft: true, scheduled_at: at })).toMatchObject({ status: "draft", next_step: expect.stringMatching(/^Saved as a draft\. Call publish_post/) });
     expect(s.submit).not.toHaveBeenCalled();
+    s.restore();
+  });
+
+  // YouTube's rule for apps: the person approves each post an AI agent or the API prepares.
+  it("tells the agent a YouTube post is waiting for the person, and that nothing has gone out", async () => {
+    const s = spies();
+    s.submit.mockResolvedValue({ ...saved, status: "awaiting_approval", destinations: [{ platform: "youtube", status: "awaiting_approval" }, { platform: "instagram", status: "awaiting_approval" }] } as never);
+    const result = (await createPost.run(deps(), caller(), { destinations, publish: "now" })) as { status: string; next_step: string };
+    expect(result.status).toBe("awaiting_approval");
+    expect(result.next_step).toMatch(/^Nothing has gone out yet\. A post to YouTube waits for the person's approval/);
+    expect(result.next_step).toMatch(/press Approve/);
+    expect(result.next_step).toMatch(/Any other accounts on this post wait with it/);
+    // An account set to ask first, on another platform, keeps its own wording.
+    s.submit.mockResolvedValue({ ...saved, status: "awaiting_approval", destinations: [{ platform: "facebook", status: "awaiting_approval" }] } as never);
+    expect(await createPost.run(deps(), caller(), { destinations, publish: "now" })).toMatchObject({ next_step: expect.stringMatching(/this account is set to ask first/) });
     s.restore();
   });
 
@@ -630,6 +665,14 @@ describe("read-only connections", () => {
     const reply = (await handleMcp(deps(), readOnly(), { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "request_connect_link", arguments: { platform: "bluesky" } } })) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
     expect(reply.result.isError).toBe(false);
     expect(reply.result.structuredContent.url).toContain("/beta/accounts?connect=bluesky");
+  });
+
+  // A chat app can't pass on a file dropped into the chat; the person opens this link instead.
+  it("hands over a link to drop a file into the library, also to a read-only app", async () => {
+    const reply = (await handleMcp(deps(), readOnly(), { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "request_upload_link", arguments: {} } })) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(reply.result.isError).toBe(false);
+    expect(reply.result.structuredContent.url).toBe("https://www.postsocial.xyz/beta/media?upload=1");
+    expect(reply.result.structuredContent.message).toContain("say it's uploaded");
   });
 
   it("is refused by the workspace write check as well", async () => {

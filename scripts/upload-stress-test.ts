@@ -140,8 +140,8 @@ try {
   expect(many.every((r) => r.media.status === "ready"), `B  ${COUNT} x ${SMALL / MB} MB at once are all ready`);
 
   // C: refusals.
-  const tooBig = await api(keys[0], "POST", "/v1/media/uploads", { file_name: "huge.mp4", mime_type: "video/mp4", size_bytes: 1024 * MB + 1 });
-  expect(tooBig.status === 400, `C  over 1 GB refused before any upload (${tooBig.status})`);
+  const tooBig = await api(keys[0], "POST", "/v1/media/uploads", { file_name: "huge.mp4", mime_type: "video/mp4", size_bytes: 20 * 1024 * MB + 1 });
+  expect(tooBig.status === 400, `C  over 20 GB refused before any upload (${tooBig.status})`);
   const fake = await upload(keys[0], "not-a-video.mp4", noise(20 * MB));
   console.log(line(fake, 20 * MB));
   if (fake.media.status === "processing") {

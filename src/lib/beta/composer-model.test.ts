@@ -22,8 +22,28 @@ describe("composer defaults", () => {
   it("sends per-platform caption overrides in each platform's own field", () => {
     expect(destinationOptions(account("instagram"), { caption: "IG only" }, "Shared", [image])).toEqual({ media_type: "image", caption: "IG only" });
     expect(destinationOptions(account("threads"), { caption: "Short" }, "Shared", [])).toEqual({ media_type: "text", text: "Short" });
-    expect(destinationOptions(account("youtube"), {}, "Hello\nworld", [video])).toEqual({ title: "Hello", privacy_status: "public" });
+    expect(destinationOptions(account("youtube"), {}, "Hello\nworld", [video])).toEqual({ media_type: "short", title: "Hello", privacy_status: "public" });
     expect(destinationOptions(account("facebook"), { mediaType: "link" }, "Read https://x.example/a now", [])).toEqual({ media_type: "link", link: "https://x.example/a" });
+  });
+
+  it("posts a wide or long YouTube video as a regular video, with its tags, category and playlist", () => {
+    const wide: ComposerMedia = { ...video, width: 1920, height: 1080, duration: 600 };
+    expect(defaultMediaType("youtube", [video])).toBe("short");
+    expect(defaultMediaType("youtube", [wide])).toBe("video");
+    expect(defaultMediaType("youtube", [{ ...video, duration: 200 }])).toBe("video");
+    const choice = { title: "How to post", tags: "#how to, posting,posting", category: "education", madeForKids: true, notifySubscribers: false, playlistId: "PLabc123" };
+    const options = destinationOptions({ ...account("youtube"), youtubeManage: true }, choice, "Shared", [wide]);
+    expect(options).toEqual({ media_type: "video", title: "How to post", privacy_status: "public", tags: ["how to", "posting"], category: "education", made_for_kids: true, notify_subscribers: false, playlist_id: "PLabc123" });
+    expect(normalizeOptions("youtube", options).problems).toEqual([]);
+    // YouTube's own scheduling: private until YouTube makes it public, whatever visibility was picked before.
+    const at = new Date(Date.now() + 86400_000).toISOString();
+    const planned = destinationOptions(account("youtube"), { title: "Episode", privacy: "public", publishAt: at, syntheticMedia: true, paidPromotion: true }, "Shared", [wide]);
+    expect(planned).toEqual({ media_type: "video", title: "Episode", privacy_status: "private", publish_at: at, contains_synthetic_media: true, paid_promotion: true });
+    expect(normalizeOptions("youtube", planned).problems).toEqual([]);
+    // A channel that hasn't allowed managing it can't use a playlist: the choice isn't sent.
+    expect(destinationOptions(account("youtube"), choice, "Shared", [wide])).not.toHaveProperty("playlist_id");
+    // The person's own choice wins over what the video suggests.
+    expect(destinationOptions(account("youtube"), { mediaType: "short" }, "Shared", [wide])).toMatchObject({ media_type: "short" });
   });
 
   it("counts characters per platform", () => {

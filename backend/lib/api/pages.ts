@@ -6,6 +6,7 @@
 // One action per page (or per piece several pages share), each answered with as few
 // statements as it can: on InsForge every statement is a round trip.
 import { ApiError, isAgentCaller, membership, requireUuid, type Caller, type Sql } from "../access";
+import { YOUTUBE_MANAGE_SCOPE } from "../connections/youtube-access";
 
 // Sent, scheduled or on its way: everything except drafts, cancelled and failed posts.
 const SENT = ["awaiting_approval", "approved", "scheduled", "processing", "published", "partially_published"];
@@ -38,13 +39,15 @@ export type AppFrame = {
   posts_published: number;
   // The three steps from sign-up to a first post.
   steps: { account: boolean; ai: boolean; post: boolean };
+  // Posts waiting for the person's approval (the sidebar counts them on Calendar).
+  waiting: number;
 };
 
 // What every page of the signed-in app shows around the page itself.
 export async function appFrame(sql: Sql, caller: Caller, input: { workspace_id?: unknown }): Promise<AppFrame> {
   const workspaceId = requireUuid(input.workspace_id, "Workspace");
   await membership(sql, personOnly(caller), workspaceId, false);
-  const [row] = await sql<{ plan: AppFrame["plan"]; posts_published: string | number; account: boolean; app: boolean; key: boolean; post: boolean }>(
+  const [row] = await sql<{ plan: AppFrame["plan"]; posts_published: string | number; account: boolean; app: boolean; key: boolean; post: boolean; waiting: number }>(
     `SELECT
        (SELECT json_build_object('name', p.name, 'max_posts_per_month', p.max_posts_per_month)
         FROM public.workspace_plans wp JOIN public.plans p ON p.id = wp.plan_id WHERE wp.workspace_id = $1) AS plan,
@@ -55,13 +58,15 @@ export async function appFrame(sql: Sql, caller: Caller, input: { workspace_id?:
        EXISTS (SELECT 1 FROM public.oauth_grants g WHERE g.workspace_id = $1 AND g.revoked_at IS NULL) AS app,
        -- A key counts once an AI has used it, not just for being created.
        EXISTS (SELECT 1 FROM public.api_keys k WHERE k.workspace_id = $1 AND k.revoked_at IS NULL AND k.last_used_at IS NOT NULL) AS key,
-       EXISTS (SELECT 1 FROM public.posts o WHERE o.workspace_id = $1 AND o.status = ANY($2::text[])) AS post`,
+       EXISTS (SELECT 1 FROM public.posts o WHERE o.workspace_id = $1 AND o.status = ANY($2::text[])) AS post,
+       (SELECT count(*)::int FROM public.posts o WHERE o.workspace_id = $1 AND o.status = 'awaiting_approval') AS waiting`,
     [workspaceId, SENT],
   );
   return {
     plan: row?.plan ?? null,
     posts_published: Number(row?.posts_published ?? 0),
     steps: { account: Boolean(row?.account), ai: Boolean(row?.app || row?.key), post: Boolean(row?.post) },
+    waiting: Number(row?.waiting ?? 0),
   };
 }
 
@@ -105,7 +110,8 @@ export async function composerPage(sql: Sql, caller: Caller, input: { workspace_
   const [row] = await sql<{ accounts: unknown[]; media: unknown[]; profiles: unknown[]; post: unknown; pending_media: unknown }>(
     `SELECT
        (SELECT coalesce(json_agg(a ORDER BY a.platform), '[]') FROM (
-          SELECT id, platform, handle, display_name, avatar_url, health, capabilities, profile_id
+          SELECT id, platform, handle, display_name, avatar_url, health, capabilities, profile_id,
+                 (platform = 'youtube' AND $4 = ANY(scopes)) AS youtube_manage
           FROM public.connected_accounts WHERE workspace_id = $1 AND health <> 'disconnected') a) AS accounts,
        (SELECT coalesce(json_agg(m ORDER BY m.created_at DESC), '[]') FROM (
           SELECT ${MEDIA_COLUMNS}, created_at FROM public.media_assets
@@ -121,7 +127,7 @@ export async function composerPage(sql: Sql, caller: Caller, input: { workspace_
         FROM public.posts o WHERE o.id = $2::uuid AND o.workspace_id = $1) AS post,
        (SELECT json_build_object('id', w.id, 'display_name', w.display_name, 'file_name', w.file_name)
         FROM public.media_assets w WHERE w.id = $3::uuid AND w.workspace_id = $1 AND w.status IN ('uploading', 'processing')) AS pending_media`,
-    [workspaceId, postId, mediaId],
+    [workspaceId, postId, mediaId, YOUTUBE_MANAGE_SCOPE],
   );
   return { accounts: row?.accounts ?? [], media: row?.media ?? [], profiles: row?.profiles ?? [], post: row?.post ?? null, pending_media: row?.pending_media ?? null };
 }
@@ -138,14 +144,17 @@ export async function mediaByIds(sql: Sql, caller: Caller, input: { workspace_id
 }
 
 // The accounts the Inbox works with: Instagram, Facebook Pages, Threads and LinkedIn that
-// are still connected. (The page keeps LinkedIn Company Pages only.)
+// are still connected (the page keeps LinkedIn Company Pages only), and YouTube channels
+// that allowed managing comments.
 export async function inboxAccountsList(sql: Sql, caller: Caller, input: { workspace_id?: unknown }) {
   const workspaceId = await memberOf(sql, caller, input);
   const accounts = await sql(
     `SELECT id, platform, handle, display_name, external_account_id FROM public.connected_accounts
-     WHERE workspace_id = $1 AND platform IN ('instagram', 'facebook', 'threads', 'linkedin') AND health <> 'disconnected'
+     WHERE workspace_id = $1 AND health <> 'disconnected'
+       AND (platform IN ('instagram', 'facebook', 'threads', 'linkedin')
+            OR (platform = 'youtube' AND $2 = ANY(scopes)))
      ORDER BY display_name`,
-    [workspaceId],
+    [workspaceId, YOUTUBE_MANAGE_SCOPE],
   );
   return { accounts };
 }
@@ -175,7 +184,8 @@ function instant(value: unknown, label: string): string {
 }
 
 // The calendar: every post that isn't a draft, scheduled inside the window, or sent
-// straight away (no scheduled time) and created inside it.
+// straight away (no scheduled time) and created inside it. waiting: the posts that need the
+// person's approval before they go out, whatever their date (the oldest request first).
 export async function calendarPage(sql: Sql, caller: Caller, input: { workspace_id?: unknown; from?: unknown; to?: unknown }) {
   const workspaceId = await memberOf(sql, caller, input);
   const from = instant(input.from, "from");
@@ -188,7 +198,8 @@ export async function calendarPage(sql: Sql, caller: Caller, input: { workspace_
      (${window("o.created_at")} AND o.scheduled_at IS NULL LIMIT 800)`,
     [workspaceId, from, to],
   );
-  return { posts };
+  const waiting = await sql(`SELECT ${POST_COLUMNS} FROM public.posts o WHERE o.workspace_id = $1 AND o.status = 'awaiting_approval' ORDER BY o.requested_at NULLS LAST, o.created_at LIMIT 50`, [workspaceId]);
+  return { posts, waiting };
 }
 
 // Drafts, newest first. Asked for one more than is shown, so the page knows there are more.

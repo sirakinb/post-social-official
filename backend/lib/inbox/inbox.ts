@@ -131,6 +131,12 @@ export async function setConversationStatus(deps: InboxDeps, caller: Caller, inp
 
 // --- Comments -------------------------------------------------------------------------
 
+// Our replies to the comment `c` that are stored as their own rows (YouTube's are).
+const OWN_REPLIES = `public.inbox_comments r WHERE r.connected_account_id = c.connected_account_id AND r.parent_comment_id = c.platform_comment_id AND r.from_account`;
+// The reply was deleted and no other stands: the comment no longer reads as replied. The
+// stored replied_at stays, because automations use it to never answer a comment twice.
+const REPLY_DELETED = `(EXISTS (SELECT 1 FROM ${OWN_REPLIES} AND r.deleted_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM ${OWN_REPLIES} AND r.deleted_at IS NULL))`;
+
 export async function listComments(deps: InboxDeps, caller: Caller, input: { workspace_id?: unknown; filter?: unknown; account_id?: unknown; platform_post_id?: unknown; limit?: unknown; offset?: unknown }) {
   const workspaceId = requireUuid(input.workspace_id, "Workspace");
   await membership(deps.sql, caller, workspaceId, false);
@@ -140,8 +146,9 @@ export async function listComments(deps: InboxDeps, caller: Caller, input: { wor
   const postId = typeof input.platform_post_id === "string" && input.platform_post_id ? input.platform_post_id : null;
   const { limit, offset } = page(input);
   const comments = await deps.sql(
-    `SELECT c.id, c.platform_comment_id, c.platform_post_id, c.commenter_username, c.text, c.hidden, c.replied_at, c.dm_sent_at, c.created_at, c.contact_id,
-            (a.platform NOT IN ('threads', 'linkedin') AND c.dm_sent_at IS NULL AND c.created_at > now() - interval '${PRIVATE_REPLY_DAYS} days') AS can_dm,
+    `SELECT c.id, c.platform_comment_id, c.platform_post_id, c.commenter_username, c.text, c.hidden,
+            CASE WHEN ${REPLY_DELETED} THEN NULL ELSE c.replied_at END AS replied_at, c.dm_sent_at, c.created_at, c.contact_id,
+            (a.platform NOT IN ('threads', 'linkedin', 'youtube') AND c.dm_sent_at IS NULL AND c.created_at > now() - interval '${PRIVATE_REPLY_DAYS} days') AS can_dm,
             (a.platform <> 'threads') AS can_delete,
             -- LinkedIn has no hiding for apps; its comments can be deleted instead.
             (a.platform <> 'linkedin') AS can_hide,
@@ -151,14 +158,16 @@ export async function listComments(deps: InboxDeps, caller: Caller, input: { wor
             ${ACCOUNT_JSON} AS account,
             (SELECT left(p.caption, 120) FROM public.destinations d JOIN public.posts p ON p.id = d.post_id
              WHERE d.connected_account_id = c.connected_account_id AND d.platform_request_id = c.platform_post_id LIMIT 1) AS post_caption,
-            (SELECT d.live_url FROM public.destinations d WHERE d.connected_account_id = c.connected_account_id AND d.platform_request_id = c.platform_post_id LIMIT 1) AS post_url,
+            -- A YouTube comment can be on any of the channel's videos, posted from here or not.
+            coalesce((SELECT d.live_url FROM public.destinations d WHERE d.connected_account_id = c.connected_account_id AND d.platform_request_id = c.platform_post_id LIMIT 1),
+                     CASE WHEN a.platform = 'youtube' AND c.platform_post_id IS NOT NULL THEN 'https://www.youtube.com/watch?v=' || c.platform_post_id END) AS post_url,
             (SELECT jsonb_agg(jsonb_build_object('kind', o.kind, 'status', o.status, 'error', o.error) ORDER BY o.created_at)
              FROM (SELECT DISTINCT ON (kind) kind, status, error, created_at FROM public.inbox_outbox
                    WHERE comment_id = c.id ORDER BY kind, created_at DESC) o
              WHERE o.status <> 'sent') AS pending
      FROM public.inbox_comments c JOIN public.connected_accounts a ON a.id = c.connected_account_id
      WHERE c.workspace_id = $1 AND NOT c.from_account AND c.deleted_at IS NULL
-       AND ($2 = 'all' OR ($2 = 'unreplied' AND c.replied_at IS NULL AND c.dm_sent_at IS NULL AND NOT c.hidden) OR ($2 = 'hidden' AND c.hidden))
+       AND ($2 = 'all' OR ($2 = 'unreplied' AND (c.replied_at IS NULL OR ${REPLY_DELETED}) AND c.dm_sent_at IS NULL AND NOT c.hidden) OR ($2 = 'hidden' AND c.hidden))
        AND ($3::uuid IS NULL OR c.connected_account_id = $3) AND ($4::text IS NULL OR c.platform_post_id = $4)
      ORDER BY c.created_at DESC LIMIT $5 OFFSET $6`,
     [workspaceId, filter, accountId, postId, limit, offset],
@@ -175,8 +184,13 @@ async function commentFor(deps: InboxDeps, caller: Caller, commentId: unknown) {
   return { id, comment: row, member };
 }
 
+// YouTube's API policies want each reply and each moderation of a comment made by the channel's
+// owner, not through an API or an AI agent. An agent can read the comments and suggest an answer.
+export const YOUTUBE_COMMENTS_PERSON_ONLY = "On YouTube, a person replies to, hides and deletes comments themselves in Post Social's Inbox (YouTube's rule for apps). You can read the comments and suggest a reply for them to send.";
+
 async function queueForComment(deps: InboxDeps, caller: Caller, kind: string, input: { comment_id?: unknown }, text: string | null) {
   const { id, comment, member } = await commentFor(deps, caller, input.comment_id);
+  if (comment.platform === "youtube" && kind !== "private_reply" && (isAgentCaller(caller) || caller.entryPoint !== "ui")) throw new ApiError(403, YOUTUBE_COMMENTS_PERSON_ONLY);
   if (kind === "delete_comment") {
     if (comment.platform === "threads") throw new ApiError(409, "Threads doesn't let apps delete replies. Hide it instead.");
     const [{ n }] = await deps.sql<{ n: number }>(`SELECT count(*)::int AS n FROM public.inbox_outbox WHERE comment_id = $1 AND kind = 'delete_comment' AND status = 'queued'`, [id]);
@@ -188,6 +202,7 @@ async function queueForComment(deps: InboxDeps, caller: Caller, kind: string, in
   if (kind === "private_reply") {
     if (comment.platform === "threads") throw new ApiError(409, "Threads has no DMs. Reply publicly instead.");
     if (comment.platform === "linkedin") throw new ApiError(409, "LinkedIn doesn't let apps send DMs from a Page. Reply publicly instead.");
+    if (comment.platform === "youtube") throw new ApiError(409, "YouTube has no DMs for apps. Reply publicly instead.");
     if (comment.dm_sent_at) throw new ApiError(409, "This commenter already got a DM for this comment. Meta allows one per comment.");
     if (Date.now() - Date.parse(comment.created_at) > PRIVATE_REPLY_DAYS * 86_400_000) throw new ApiError(409, `Meta only allows a DM to a commenter within ${PRIVATE_REPLY_DAYS} days of the comment.`);
     const [{ n }] = await deps.sql<{ n: number }>(`SELECT count(*)::int AS n FROM public.inbox_outbox WHERE comment_id = $1 AND kind = 'private_reply' AND status = 'queued'`, [id]);
@@ -205,7 +220,7 @@ export const replyToComment = (deps: InboxDeps, caller: Caller, input: { comment
 export const dmCommenter = (deps: InboxDeps, caller: Caller, input: { comment_id?: unknown; text?: unknown }) => queueForComment(deps, caller, "private_reply", input, message(input.text));
 export const hideComment = (deps: InboxDeps, caller: Caller, input: { comment_id?: unknown; hidden?: unknown }) =>
   queueForComment(deps, caller, input.hidden === false ? "unhide_comment" : "hide_comment", input, null);
-// Deletes a comment on Instagram or Facebook for good: someone's comment, or the account's own reply.
+// Deletes a comment for good (Instagram, Facebook, LinkedIn Pages, YouTube): someone's comment, or the account's own reply.
 export const deleteComment = (deps: InboxDeps, caller: Caller, input: { comment_id?: unknown }) => queueForComment(deps, caller, "delete_comment", input, null);
 
 // --- Contacts -------------------------------------------------------------------------

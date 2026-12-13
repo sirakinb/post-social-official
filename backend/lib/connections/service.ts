@@ -8,6 +8,7 @@ import { importKey, open, randomToken, seal, sha256Hex } from "./crypto";
 import { AtprotoError, finishSignIn, publicProfile, startSignIn, type PendingSignIn } from "./atproto";
 import { XError, finishXSignIn, startXSignIn, type PendingX } from "./x";
 import { CAPABILITIES, DISPLAY_NAMES, PLATFORMS, PlatformError, authorizeUrl, exchangeCode, revokeTokens, type Identity, type Platform, type Settings } from "./platforms";
+import { purgeYouTubeComments, purgeYouTubeStats } from "../youtube/stored";
 
 export type ConnectionDeps = {
   sql: Sql;
@@ -511,6 +512,13 @@ export async function disconnectAccount(deps: ConnectionDeps, caller: Caller, in
      SELECT cancelled FROM done`,
     [accountId, account.workspace_id, member.actor_id, caller.entryPoint, `Disconnected ${DISPLAY_NAMES[account.platform]} account ${account.display_name}`, revoked],
   );
+  // What was stored from a YouTube channel (its comments, video list, daily numbers and
+  // audience) goes at once, as the privacy policy says; the worker's clean-up would only get
+  // to it later. A failure here is left to that clean-up.
+  if (account.platform === "youtube") {
+    await purgeYouTubeComments(deps.sql).catch(() => null);
+    await purgeYouTubeStats(deps.sql).catch(() => null);
+  }
   await deps.afterAccountsChanged?.(account.workspace_id).catch(() => null);
   return { account_id: accountId, status: "disconnected", revoked, cancelled_destinations: Number(result?.cancelled ?? 0) };
 }

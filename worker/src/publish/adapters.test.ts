@@ -196,6 +196,77 @@ describe("Instagram", () => {
     ], { checkpoint: { container_id: "c1" } });
     await expect(publishInstagram(h.ctx)).rejects.toThrow("Instagram could not process the media: Image aspect ratio unsupported.");
   });
+
+  describe("media not ready for publishing (9007)", () => {
+    // What Instagram sent on Dec 9, 2026 for a Reel whose container already said FINISHED.
+    const notReady = (message = "The media is not ready for publishing, please wait for a moment.") =>
+      json({ error: { message, type: "OAuthException", code: 9007, error_subcode: 2207027, is_transient: false, error_user_title: "Media ID is not available", error_user_msg: message } }, 400);
+
+    function reel(replies: Array<() => Response>, status: () => string = () => "FINISHED") {
+      const published: string[] = [];
+      const h = harness("instagram", { kind: "instagram", media_type: "reel" }, [
+        (u) => (u.pathname.endsWith("/c1") ? json({ status_code: status() }) : undefined),
+        (u, i) => {
+          if (method(i) !== "POST" || !u.pathname.endsWith("/media_publish")) return undefined;
+          published.push(String(new URLSearchParams(String(i.body)).get("creation_id")));
+          return (replies.shift() ?? (() => json({ id: "ig-r" })))();
+        },
+        (u) => (u.pathname.endsWith("/ig-r") ? json({ permalink: "https://instagram.com/reel/r" }) : undefined),
+      ], { checkpoint: { container_id: "c1" }, media: [{ media_type: "video", mime_type: "video/mp4", duration_seconds: 20 }] });
+      return { h, published };
+    }
+
+    it("waits, longer each time, and publishes the same container once it is ready", async () => {
+      const { h, published } = reel([notReady, notReady]);
+      expect(await publishInstagram(h.ctx)).toEqual({ kind: "wait", afterMs: 15_000, message: "Instagram is getting the media ready to publish." });
+      expect(await publishInstagram(h.ctx)).toMatchObject({ kind: "wait", afterMs: 30_000 });
+      expect(await publishInstagram(h.ctx)).toEqual({ kind: "published", platformId: "ig-r", liveUrl: "https://instagram.com/reel/r" });
+      // The same container every time; no new upload.
+      expect(published).toEqual(["c1", "c1", "c1"]);
+      expect(h.calls.filter((c) => c.endsWith("/acct-1/media") && c.startsWith("POST"))).toHaveLength(0);
+      expect(h.checkpoint).toMatchObject({ container_id: "c1", published_id: "ig-r", not_ready_tries: 2 });
+    });
+
+    it("finds the post instead of publishing again when the container published after all", async () => {
+      let status = "FINISHED";
+      const { h, published } = reel([() => { status = "PUBLISHED"; return notReady(); }], () => status);
+      h.ctx.http = ((orig) => (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/acct-1/media") && (init?.method ?? "GET") === "GET") return json({ data: [{ id: "ig-late", permalink: "https://instagram.com/reel/late", timestamp: "2026-10-05T12:00:20+0000" }] });
+        return orig(input, init);
+      }) as typeof fetch)(h.ctx.http);
+      expect(await publishInstagram(h.ctx)).toMatchObject({ kind: "wait" });
+      expect(await publishInstagram(h.ctx)).toMatchObject({ kind: "published", platformId: "ig-late" });
+      expect(published).toEqual(["c1"]);
+    });
+
+    it("recognises the code whatever language the wording comes in", async () => {
+      const { h } = reel([() => notReady("Медиафайл ещё не готов к публикации.")]);
+      expect(await publishInstagram(h.ctx)).toMatchObject({ kind: "wait", afterMs: 15_000 });
+    });
+
+    it("fails, without retrying the job, after the last wait", async () => {
+      const { h, published } = reel(Array.from({ length: 6 }, () => notReady));
+      const waits: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const step = await publishInstagram(h.ctx);
+        expect(step.kind).toBe("wait");
+        if (step.kind === "wait") waits.push(step.afterMs);
+      }
+      expect(waits).toEqual([15_000, 30_000, 60_000, 120_000, 240_000]);
+      const error = await publishInstagram(h.ctx).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(PublishError);
+      expect(error).toMatchObject({ code: "meta_9007", retryable: false });
+      expect((error as PublishError).message).toBe("Instagram still said the media wasn't ready to publish after waiting about 8 minutes, so nothing was posted.");
+      expect(published).toHaveLength(6);
+    });
+
+    it("leaves other publish errors as they were", async () => {
+      const { h } = reel([() => json({ error: { message: "Invalid parameter", code: 100 } }, 400)]);
+      await expect(publishInstagram(h.ctx)).rejects.toMatchObject({ code: "meta_100" });
+      expect(h.checkpoint).not.toHaveProperty("not_ready_tries");
+    });
+  });
 });
 
 describe("Threads", () => {
@@ -346,6 +417,84 @@ describe("YouTube", () => {
     expect(h.calls).toEqual(["PUT https://up.example/s1"]);
   });
 
+  it("uploads as private with YouTube's release time and the declarations, and says when it goes public", async () => {
+    let started: Record<string, any> = {}; // eslint-disable-line @typescript-eslint/no-explicit-any
+    let part = "";
+    const at = "2026-10-06T15:00:00.000Z"; // the harness's clock reads 2026-10-05T12:00Z
+    const h = harness("youtube", { kind: "youtube", title: "Episode 12", privacy_status: "private", publish_at: at, contains_synthetic_media: true, paid_promotion: true, embeddable: false, license: "creative_commons", audio_language: "pt-BR", recording_date: "2026-10-01" }, [
+      (u, i) => (u.pathname === "/upload/youtube/v3/videos" ? ((started = JSON.parse(String(i.body))), (part = u.searchParams.get("part") ?? ""), new Response(null, { status: 200, headers: { location: "https://up.example/s1" } })) : undefined),
+      (u, i) => (u.host === "up.example" && (i.headers as Record<string, string>)["Content-Range"] === "bytes */1000" ? new Response(null, { status: 308 }) : undefined),
+      (u) => (u.host === "r2.example" ? new Response(new Uint8Array(1000), { status: 206 }) : undefined),
+      (u, i) => (u.host === "up.example" && method(i) === "PUT" ? json({ id: "yt-7" }, 200) : undefined),
+    ], { media: [{ ...video, width: 1920, height: 1080 }] });
+    expect(await publishYouTube(h.ctx)).toMatchObject({ kind: "published", platformId: "yt-7" });
+    expect(part).toBe("snippet,status,recordingDetails,paidProductPlacementDetails");
+    expect(started.status).toEqual({ privacyStatus: "private", selfDeclaredMadeForKids: false, publishAt: at, containsSyntheticMedia: true, embeddable: false, license: "creativeCommon" });
+    expect(started.snippet.defaultAudioLanguage).toBe("pt-BR");
+    expect(started.recordingDetails).toEqual({ recordingDate: "2026-10-01T00:00:00.000Z" });
+    expect(started.paidProductPlacementDetails).toEqual({ hasPaidProductPlacement: true });
+    expect(h.ctx.notes).toEqual([expect.stringContaining("The video is on YouTube as private. YouTube makes it public on Oct 6, 2026")]);
+  });
+
+  it("refuses a release time that has passed instead of letting YouTube publish at once", async () => {
+    const h = harness("youtube", { kind: "youtube", title: "Episode 12", privacy_status: "private", publish_at: "2026-10-05T11:00:00.000Z" }, [], { media: [{ ...video, width: 1920, height: 1080 }] });
+    await expect(publishYouTube(h.ctx)).rejects.toMatchObject({ code: "invalid" });
+    expect(h.calls).toEqual([]);
+  });
+
+  describe("with the media relay on Cloudflare", () => {
+    const options = { kind: "youtube" as const, title: "Episode 12", privacy_status: "private" as const };
+    const resumed = { media: [{ ...video, size_bytes: 5000, width: 1920, height: 1080 }], checkpoint: { upload_url: "https://up.example/s1", publish_started_at: "x" } };
+    const status = (at: number | null) => (u: URL, i: RequestInit) =>
+      u.host === "up.example" && (i.headers as Record<string, string>)["Content-Range"] === "bytes */5000" ? new Response(null, { status: 308, headers: at ? { range: `bytes=0-${at - 1}` } : {} }) : undefined;
+
+    it("lets the relay send the bytes, leg by leg, and never reads the file itself", async () => {
+      const h = harness("youtube", options, [status(null)], resumed);
+      const asked: Array<Record<string, unknown>> = [];
+      h.ctx.relay = async (input) => {
+        asked.push(input);
+        return input.offset === 0 ? { status: "copied", offset: 3000 } : { status: "done", offset: 5000, response: { id: "yt-9", snippet: { channelTitle: "Aki Builds" } } };
+      };
+      expect(await publishYouTube(h.ctx)).toMatchObject({ kind: "published", platformId: "yt-9", liveUrl: "https://www.youtube.com/watch?v=yt-9", profile: { displayName: "Aki Builds" } });
+      expect(asked).toEqual([
+        { sourceUrl: "https://r2.example/f0?sig=1", uploadUrl: "https://up.example/s1", size: 5000, offset: 0, authorization: "Bearer tok" },
+        { sourceUrl: "https://r2.example/f0?sig=1", uploadUrl: "https://up.example/s1", size: 5000, offset: 3000, authorization: "Bearer tok" },
+      ]);
+      expect(h.calls.some((c) => c.includes("r2.example"))).toBe(false);
+      expect(h.checkpoint).toMatchObject({ uploaded_bytes: 3000, relayed_bytes: 3000 });
+    });
+
+    it("sends the rest itself when the relay can't be reached, from where YouTube has it", async () => {
+      let statusAsked = 0;
+      const sent: string[] = [];
+      const h = harness("youtube", options, [
+        (u, i) => {
+          if (u.host !== "up.example" || (i.headers as Record<string, string>)["Content-Range"] !== "bytes */5000") return undefined;
+          return new Response(null, { status: 308, headers: statusAsked++ ? { range: "bytes=0-2999" } : {} });
+        },
+        (u, i) => (u.host === "r2.example" ? (sent.push((i.headers as Record<string, string>).Range), new Response(new Uint8Array(2000), { status: 206 })) : undefined),
+        (u, i) => (u.host === "up.example" && method(i) === "PUT" ? json({ id: "yt-10" }, 200) : undefined),
+      ], resumed);
+      let calls = 0;
+      h.ctx.relay = async () => {
+        if (calls++) throw new Error("The media relay answered 502.");
+        return { status: "copied", offset: 3000 };
+      };
+      expect(await publishYouTube(h.ctx)).toMatchObject({ kind: "published", platformId: "yt-10" });
+      expect(sent).toEqual(["bytes=3000-4999"]);
+    });
+
+    it("leaves a refusal to the usual path, so the person gets YouTube's own reason", async () => {
+      const h = harness("youtube", options, [
+        status(null),
+        (u) => (u.host === "r2.example" ? new Response(new Uint8Array(5000), { status: 206 }) : undefined),
+        (u, i) => (u.host === "up.example" && method(i) === "PUT" ? json({ error: { message: "The user has exceeded the number of videos they may upload.", errors: [{ reason: "uploadLimitExceeded" }] } }, 400) : undefined),
+      ], resumed);
+      h.ctx.relay = async () => ({ status: "failed", offset: 0, at: "destination", http: 400, message: "uploadLimitExceeded" });
+      await expect(publishYouTube(h.ctx)).rejects.toMatchObject({ code: "youtube_quota" });
+    });
+  });
+
   describe("thumbnails", () => {
     const done = (u: URL) => (u.host === "up.example" ? json({ id: "yt-3" }, 200) : undefined);
     const resumed = { media: [video], checkpoint: { upload_url: "https://up.example/s1", publish_started_at: "x" } };
@@ -379,6 +528,48 @@ describe("YouTube", () => {
       withCoverHelpers(h);
       await publishYouTube(h.ctx);
       expect(h.calls.some((c) => c.includes("thumbnails"))).toBe(false);
+    });
+  });
+
+  it("posts a wide or long video as a regular video, with its tags, category and audience", async () => {
+    let started: { url: URL; body: Record<string, Record<string, unknown>> } | null = null;
+    const h = harness("youtube", { kind: "youtube", title: "How to post", privacy_status: "public", tags: ["how to", "posting"], category: "education", made_for_kids: true, notify_subscribers: false }, [
+      (u, i) => (u.pathname === "/upload/youtube/v3/videos" ? ((started = { url: u, body: JSON.parse(String(i.body)) }), new Response(null, { status: 200, headers: { location: "https://up.example/s1" } })) : undefined),
+      (u, i) => (u.host === "up.example" && (i.headers as Record<string, string>)["Content-Range"] === "bytes */1000" ? new Response(null, { status: 308 }) : undefined),
+      (u) => (u.host === "r2.example" ? new Response(new Uint8Array(1000), { status: 206 }) : undefined),
+      (u, i) => (u.host === "up.example" && method(i) === "PUT" ? json({ id: "yt-9" }, 201) : undefined),
+    ], { media: [{ ...video, width: 1920, height: 1080, duration_seconds: 600 }] });
+    expect(await publishYouTube(h.ctx)).toEqual({ kind: "published", platformId: "yt-9", liveUrl: "https://www.youtube.com/watch?v=yt-9" });
+    expect(started!.url.searchParams.get("notifySubscribers")).toBe("false");
+    expect(started!.body.snippet).toEqual({ title: "How to post", description: "Hello world", categoryId: "27", tags: ["how to", "posting"] });
+    expect(started!.body.status).toEqual({ privacyStatus: "public", selfDeclaredMadeForKids: true });
+  });
+
+  describe("playlists", () => {
+    const done = (u: URL) => (u.host === "up.example" ? json({ id: "yt-4" }, 200) : undefined);
+    const resumed = () => ({ media: [video], checkpoint: { upload_url: "https://up.example/s1", publish_started_at: "x" } as Record<string, unknown> });
+    const options = { kind: "youtube", title: "Launch", privacy_status: "private", playlist_id: "PLabc123" } as const;
+
+    it("adds the video to the chosen playlist once it is up, and never twice", async () => {
+      let body: unknown = null;
+      const h = harness("youtube", options, [done, (u, i) => (u.pathname === "/youtube/v3/playlistItems" && method(i) === "POST" ? ((body = JSON.parse(String(i.body))), json({ id: "item-1" })) : undefined)], resumed());
+      expect(await publishYouTube(h.ctx)).toMatchObject({ kind: "published", platformId: "yt-4" });
+      expect(body).toEqual({ snippet: { playlistId: "PLabc123", resourceId: { kind: "youtube#video", videoId: "yt-4" } } });
+      expect(h.ctx.notes).toEqual([]);
+      expect(h.checkpoint.playlist_added).toBe(true);
+      // The step runs again (say the worker stopped before the result was saved): no second add.
+      await publishYouTube(h.ctx);
+      expect(h.calls.filter((c) => c.includes("playlistItems"))).toHaveLength(1);
+    });
+
+    it("keeps the post and says why when YouTube won't add it", async () => {
+      const refuse = (response: Response) => harness("youtube", options, [done, (u) => (u.pathname === "/youtube/v3/playlistItems" ? response : undefined)], resumed());
+      const old = refuse(json({ error: { message: "Insufficient Permission", errors: [{ reason: "insufficientPermissions" }] } }, 403));
+      expect(await publishYouTube(old.ctx)).toMatchObject({ kind: "published", platformId: "yt-4" });
+      expect(old.ctx.notes[0]).toMatch(/can't manage playlists yet\. Reconnect YouTube/);
+      const missing = refuse(json({ error: { message: "Playlist not found." } }, 404));
+      await publishYouTube(missing.ctx);
+      expect(missing.ctx.notes[0]).toMatch(/couldn't find that playlist/);
     });
   });
 

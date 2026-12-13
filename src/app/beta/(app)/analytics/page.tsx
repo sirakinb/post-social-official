@@ -69,6 +69,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           <AnalyticsView
             data={{ ...data, posts: [], accounts: data.accounts.map(strip) }}
             postCount={data.posts.length}
+            manageIn={workspace.role === "reviewer" ? null : workspace.id}
             tab={tab}
             query={query}
             posts={tab === "posts" ? posts(sortPosts(data.posts, sort).slice(0, POSTS_SHOWN)) : []}

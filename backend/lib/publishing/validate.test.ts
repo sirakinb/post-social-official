@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { destinationProblems, normalizeOptions, type DestinationOptions, type MediaFacts } from "./validate";
+import { chapterProblem, destinationProblems, normalizeOptions, youtubeMediaType, youtubePublishAt, type Capabilities, type DestinationOptions, type MediaFacts } from "./validate";
 
 const media = (overrides: Partial<MediaFacts> = {}): MediaFacts => ({
   id: "m1", name: "clip.mp4", status: "ready", media_type: "video", mime_type: "video/mp4",
   size_bytes: 1_000_000, width: 1080, height: 1920, duration_seconds: 30, ...overrides,
 });
 const image = (overrides: Partial<MediaFacts> = {}) => media({ name: "photo.jpg", media_type: "image", mime_type: "image/jpeg", duration_seconds: null, width: 1080, height: 1350, ...overrides });
-const check = (options: DestinationOptions, files: MediaFacts[], caption = "Hello", capabilities?: { video_max_seconds?: number; account_kind?: "profile" | "page" }) =>
+const check = (options: DestinationOptions, files: MediaFacts[], caption = "Hello", capabilities?: Capabilities) =>
   destinationProblems({ options, caption, media: files, capabilities });
 
 describe("normalizeOptions", () => {
@@ -91,13 +91,53 @@ describe("Threads", () => {
 });
 
 describe("YouTube", () => {
-  it("needs a title and a vertical video of 3 minutes or less", () => {
+  const wide = media({ width: 1920, height: 1080, duration_seconds: 200 });
+
+  it("a Short needs a title and a vertical video of 3 minutes or less", () => {
     expect(check({ kind: "youtube", title: "Launch", privacy_status: "private" }, [media()])).toEqual([]);
-    expect(check({ kind: "youtube", title: " ", privacy_status: "private" }, [media({ width: 1920, height: 1080, duration_seconds: 200 })])).toEqual([
+    expect(check({ kind: "youtube", media_type: "short", title: " ", privacy_status: "private" }, [wide])).toEqual([
       "Add a title for the YouTube Short.",
       "YouTube Shorts can be at most 3 minutes; clip.mp4 is 3 min 20 s.",
-      "YouTube Shorts must be vertical or square; clip.mp4 is 1920×1080.",
+      "YouTube Shorts must be vertical or square; clip.mp4 is 1920×1080. Post it as a regular video instead (media_type video).",
     ]);
+  });
+
+  it("follows the video when no type is chosen: wide or over 3 minutes is a regular video", () => {
+    expect(youtubeMediaType({}, [media()])).toBe("short");
+    expect(youtubeMediaType({}, [wide])).toBe("video");
+    expect(youtubeMediaType({}, [media({ duration_seconds: 181 })])).toBe("video");
+    expect(youtubeMediaType({ media_type: "video" }, [media()])).toBe("video");
+    expect(check({ kind: "youtube", title: "Launch", privacy_status: "public" }, [wide])).toEqual([]);
+    expect(check({ kind: "youtube", title: "", privacy_status: "public" }, [wide])).toEqual(["Add a title for the YouTube video."]);
+    expect(check({ kind: "youtube", title: "Long", privacy_status: "public" }, [media({ duration_seconds: 13 * 3600 })])).toEqual(["YouTube videos can be at most 720 minutes; clip.mp4 is 780 minutes."]);
+  });
+
+  it("checks tags, angle brackets and the playlist", () => {
+    const base = { kind: "youtube", title: "Launch", privacy_status: "public" } as const;
+    expect(check({ ...base, tags: ["how to", "posting"], category: "education", made_for_kids: true, notify_subscribers: false }, [media()])).toEqual([]);
+    expect(check({ ...base, tags: Array.from({ length: 60 }, (_, i) => `keyword${i}`) }, [media()])).toEqual(["YouTube tags can be at most 500 characters in all; these are 589."]);
+    expect(check({ ...base, tags: ["a<b"] }, [media()])).toEqual(["YouTube tags can't contain commas, < or >."]);
+    expect(check({ ...base, title: "1 < 2" }, [media()])).toEqual(["YouTube titles and descriptions can't contain < or >."]);
+    expect(check({ ...base, description: "see <here>" }, [media()])).toEqual(["YouTube titles and descriptions can't contain < or >."]);
+    // A playlist needs the channel to have allowed managing it.
+    expect(check({ ...base, playlist_id: "PLabc123" }, [media()], "Hi", { youtube_manage: true })).toEqual([]);
+    expect(check({ ...base, playlist_id: "PLabc123" }, [media()], "Hi", { youtube_manage: false })).toEqual([
+      "Adding to a playlist needs this YouTube channel to allow managing it. Reconnect YouTube and allow it, or leave the playlist out.",
+    ]);
+  });
+
+  it("reads the settings, refusing ones it can't use", () => {
+    const options = (raw: Record<string, unknown>) => normalizeOptions("youtube", { title: "T", privacy_status: "public", ...raw });
+    expect(options({ media_type: "video", tags: "#one, two words ,one", category: "Education", made_for_kids: true, notify_subscribers: false, playlist_id: "PLabc123" }).options).toEqual({
+      kind: "youtube", media_type: "video", title: "T", description: undefined, privacy_status: "public", tags: ["one", "two words"], category: "education", made_for_kids: true, notify_subscribers: false, playlist_id: "PLabc123",
+    });
+    expect(options({}).options).toEqual({ kind: "youtube", title: "T", description: undefined, privacy_status: "public" });
+    expect(options({ media_type: "reel" }).problems).toEqual(["Choose a YouTube post type: short or video, or leave it out to follow the video."]);
+    expect(options({ category: "cooking" }).problems[0]).toMatch(/^category must be one of: film, autos, music/);
+    expect(options({ tags: [1, 2] }).problems).toEqual(["tags must be a list of words or phrases."]);
+    expect(options({ made_for_kids: "yes" }).problems).toEqual(["made_for_kids must be true or false."]);
+    expect(options({ playlist_id: "not a playlist!" }).problems).toEqual(["playlist_id must be the id of one of the channel's playlists (from list_youtube_playlists)."]);
+    expect(options({ privacy_status: "friends" }).problems).toEqual(["Choose who can see the YouTube video: public, unlisted or private."]);
   });
 });
 
@@ -254,5 +294,79 @@ describe("video covers", () => {
     expect(withCover({ ...reel, cover_media_id: "c1" }, [media()], media({ id: "c1", name: "other.mp4" }))).toEqual(["The cover must be an image; other.mp4 is a video."]);
     expect(withCover({ ...reel, cover_media_id: "c1" }, [media()], image({ name: "anim.gif", mime_type: "image/gif" }))).toEqual(["The cover image must be JPEG, PNG or WebP; anim.gif is image/gif."]);
     expect(withCover({ ...reel, cover_time_ms: 31_000 }, [media({ duration_seconds: 30 })])).toEqual(["The cover frame is at 31.0s, but the video is 30.0s long."]);
+  });
+});
+
+describe("files over 1 GB", () => {
+  const GB = 1024 * 1024 * 1024;
+  const long = media({ name: "episode.mp4", size_bytes: 10 * GB, width: 1920, height: 1080, duration_seconds: 3600 });
+
+  it("go to YouTube as a regular video", () => {
+    const youtube = normalizeOptions("youtube", { title: "Episode 12", privacy_status: "private" }).options!;
+    expect(check(youtube, [long])).toEqual([]);
+  });
+
+  it("are refused by the platforms that stay at 1 GB, by name", () => {
+    const reel = normalizeOptions("instagram", { media_type: "reel" }).options!;
+    expect(check(reel, [media({ size_bytes: 1.5 * GB })])).toEqual(["Instagram posts take files up to 1 GB here; clip.mp4 is 1.5 GB. Only YouTube takes larger files."]);
+    expect(check(reel, [media({ size_bytes: GB })])).toEqual([]);
+    for (const [platform, raw, name] of [["facebook", { media_type: "video" }, "Facebook"], ["threads", { media_type: "video" }, "Threads"], ["tiktok", { privacy_level: "SELF_ONLY" }, "TikTok"]] as const) {
+      const options = normalizeOptions(platform, raw).options!;
+      expect(check(options, [media({ size_bytes: 2 * GB })]).filter((p) => p.includes("up to 1 GB")), platform).toEqual([`${name} posts take files up to 1 GB here; clip.mp4 is 2 GB. Only YouTube takes larger files.`]);
+    }
+  });
+
+  it("keep the lower limits LinkedIn, Bluesky and X already had, said once", () => {
+    const linkedin = normalizeOptions("linkedin", { media_type: "video" }).options;
+    if (linkedin) expect(check(linkedin, [media({ size_bytes: 2 * GB })]).filter((p) => /GB|MB/.test(p))).toHaveLength(1);
+  });
+});
+
+describe("YouTube's own scheduling and extra settings", () => {
+  const later = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const wide = media({ width: 1920, height: 1080, duration_seconds: 600 });
+
+  it("takes a release time with a time zone that is still to come", () => {
+    const now = Date.parse("2027-01-10T12:00:00Z");
+    expect(youtubePublishAt("2027-01-15T09:00:00-05:00", now)).toEqual({ at: "2027-01-15T14:00:00.000Z" });
+    expect(youtubePublishAt("2027-01-15 09:00", now)).toEqual({ problem: "publish_at must be a time with a time zone, like 2027-01-15T09:00:00-05:00." });
+    expect(youtubePublishAt("2027-01-10T12:03:00Z", now)).toMatchObject({ problem: expect.stringContaining("at least 5 minutes from now") });
+  });
+
+  it("makes the video private until then, whatever else was said", () => {
+    const at = later(86400_000);
+    expect(normalizeOptions("youtube", { title: "Episode", publish_at: at }).options).toMatchObject({ privacy_status: "private", publish_at: at });
+    expect(normalizeOptions("youtube", { title: "Episode", publish_at: at, privacy_status: "public" }).problems).toEqual(["With publish_at the video is private until YouTube makes it public at that time. Leave privacy_status out, or set it to private."]);
+  });
+
+  it("has to come after the post is sent, not only after now", () => {
+    const options = normalizeOptions("youtube", { title: "Episode", publish_at: later(2 * 3600_000) }).options!;
+    expect(destinationProblems({ options, caption: "Hi", media: [wide] })).toEqual([]);
+    // The post itself is scheduled for three hours from now: the release would already have passed.
+    expect(destinationProblems({ options, caption: "Hi", media: [wide], sendAt: Date.now() + 3 * 3600_000 })).toEqual([expect.stringContaining("publish_at must be at least 5 minutes from now (or from when the post is sent)")]);
+  });
+
+  it("keeps the declarations and settings that differ from YouTube's defaults", () => {
+    const { options } = normalizeOptions("youtube", { title: "x", privacy_status: "public", contains_synthetic_media: true, paid_promotion: true, embeddable: false, public_stats_viewable: true, license: "creative_commons", language: "pt-BR", audio_language: "pt-BR", recording_date: "2026-11-30" });
+    expect(options).toEqual({ kind: "youtube", title: "x", description: undefined, privacy_status: "public", contains_synthetic_media: true, paid_promotion: true, embeddable: false, license: "creative_commons", language: "pt-BR", audio_language: "pt-BR", recording_date: "2026-11-30" });
+    expect(normalizeOptions("youtube", { title: "x", privacy_status: "public", license: "mit" }).problems).toEqual(["license must be youtube or creative_commons."]);
+    expect(normalizeOptions("youtube", { title: "x", privacy_status: "public", language: "English" }).problems).toEqual(["language must be a language code like en, es or pt-BR."]);
+    expect(normalizeOptions("youtube", { title: "x", privacy_status: "public", paid_promotion: "yes" }).problems).toEqual(["paid_promotion must be true or false."]);
+    expect(normalizeOptions("youtube", { title: "x", privacy_status: "public", recording_date: "2026-13-45" }).problems).toEqual(["recording_date must be a date like 2027-01-15."]);
+  });
+});
+
+describe("chapters in a YouTube description", () => {
+  it("are fine with three or more rising timestamps from 0:00, or with none at all", () => {
+    expect(chapterProblem("Intro to the show.\n\n0:00 Intro\n1:30 The setup\n12:05 Results\n1:02:00 Wrap up")).toBeNull();
+    expect(chapterProblem("No timestamps here, just words and a link.")).toBeNull();
+    expect(chapterProblem("Mentioned at 3:00 in the middle of a sentence.")).toBeNull();
+  });
+
+  it("says why YouTube won't make chapters from the others", () => {
+    expect(chapterProblem("0:30 Intro\n1:30 Setup\n3:00 End")).toBe("These timestamps won't make chapters: the first one has to be 0:00.");
+    expect(chapterProblem("0:00 Intro\n1:30 Setup")).toBe("These timestamps won't make chapters: YouTube needs at least three.");
+    expect(chapterProblem("0:00 Intro\n2:00 Setup\n1:30 Oops")).toBe("These timestamps won't make chapters: 1:30 isn't after 2:00.");
+    expect(chapterProblem("0:00 Intro\n0:05 Quick\n1:30 End")).toBe("These timestamps won't make chapters: 0:00 to 0:05 is under 10 seconds.");
   });
 });

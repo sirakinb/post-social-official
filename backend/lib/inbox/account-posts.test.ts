@@ -7,7 +7,7 @@ vi.mock("../../../worker/src/credentials", () => ({ accountToken: vi.fn(async ()
 vi.mock("../access", async (actual) => ({ ...(await actual<object>()), membership: vi.fn(async () => ({ role: "owner", actor_id: "actor" })) }));
 
 const { decodeCursor, encodeCursor, liveAccountPosts, postOnAccount, PAGE_SIZE } = await import("./account-posts");
-const { automationPosts } = await import("./automations");
+const { NO_YOUTUBE_AUTOMATIONS, automationPosts, createAutomation, updateAutomation } = await import("./automations");
 
 const WORKSPACE = "00000000-0000-4000-8000-000000000002";
 const ACCOUNT = "00000000-0000-4000-8000-0000000000aa";
@@ -128,5 +128,39 @@ describe("automationPosts", () => {
     expect(noSecrets.source).toBe("saved");
     const pastTheEnd = await automationPosts({ sql: sql([], saved), inbox }, caller, { workspace_id: WORKSPACE, account_id: ACCOUNT, cursor: "abc" });
     expect(pastTheEnd.posts).toEqual([]);
+  });
+});
+
+// YouTube's API policies want the channel's owner to consent to each reply before it is
+// posted, which an automatic reply can't have.
+describe("YouTube automations", () => {
+  const inbox = { all: true, workspaces: [] };
+  const input = { workspace_id: WORKSPACE, account_id: ACCOUNT, name: "Free guide", keywords: ["guide"], comment_reply: "Here it is" };
+  function sql() {
+    const writes: string[] = [];
+    const run = (async (text: string) => {
+      if (text.includes("FROM public.workspace_members")) return [{ role: "owner", actor_id: "actor-1" }];
+      if (text.includes("FROM public.comment_automations")) return [{ id: "auto-1", workspace_id: WORKSPACE, connected_account_id: ACCOUNT, name: "Old", is_active: true }];
+      if (text.includes("FROM public.connected_accounts")) return [{ id: ACCOUNT, platform: "youtube", health: "connected", display_name: "YouTube channel", external_account_id: "workspace:w", scopes: ["https://www.googleapis.com/auth/youtube.force-ssl"] }];
+      if (/^\s*(WITH|INSERT|UPDATE|DELETE)/.test(text)) writes.push(text);
+      return [];
+    }) as unknown as Sql;
+    return { run, writes };
+  }
+
+  it("can't be made on a YouTube channel, by a person or an AI agent", async () => {
+    const person: Caller = { userId: "u", displayName: "Owner", entryPoint: "ui" };
+    const agent: Caller = { kind: "key", credentialId: "k", workspaceId: WORKSPACE, actorId: "actor-1", mode: "live", displayName: "Key", entryPoint: "mcp" };
+    for (const caller of [person, agent]) {
+      const db = sql();
+      await expect(createAutomation({ sql: db.run, inbox }, caller, input)).rejects.toMatchObject({ status: 400, message: NO_YOUTUBE_AUTOMATIONS });
+      expect(db.writes.filter((q) => q.includes("comment_automations"))).toHaveLength(0);
+    }
+  });
+
+  it("can't be changed or switched back on if one was left from before", async () => {
+    const db = sql();
+    await expect(updateAutomation({ sql: db.run, inbox }, { userId: "u", displayName: "Owner", entryPoint: "ui" }, { automation_id: "00000000-0000-4000-8000-0000000000a1", is_active: true })).rejects.toThrow(NO_YOUTUBE_AUTOMATIONS);
+    expect(db.writes.filter((q) => q.includes("UPDATE public.comment_automations"))).toHaveLength(0);
   });
 });

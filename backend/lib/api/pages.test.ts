@@ -28,8 +28,10 @@ describe("what the web app's pages read", () => {
   });
 
   it("gives the app frame: plan, this month's posts and the getting-started steps", async () => {
-    const { sql, calls } = database([{ plan: { name: "Free", max_posts_per_month: 30 }, posts_published: "7", account: true, app: false, key: true, post: false }]);
-    expect(await appFrame(sql, person, { workspace_id: WORKSPACE })).toEqual({ plan: { name: "Free", max_posts_per_month: 30 }, posts_published: 7, steps: { account: true, ai: true, post: false } });
+    const { sql, calls } = database([{ plan: { name: "Free", max_posts_per_month: 30 }, posts_published: "7", account: true, app: false, key: true, post: false, waiting: 2 }]);
+    expect(await appFrame(sql, person, { workspace_id: WORKSPACE })).toEqual({ plan: { name: "Free", max_posts_per_month: 30 }, posts_published: 7, steps: { account: true, ai: true, post: false }, waiting: 2 });
+    // Posts waiting for the person's approval are counted for the sidebar.
+    expect(calls[1].query).toContain("status = 'awaiting_approval'");
     // One statement after the membership check, scoped to the workspace throughout.
     expect(calls).toHaveLength(2);
     expect(calls[1].params[0]).toBe(WORKSPACE);
@@ -38,7 +40,7 @@ describe("what the web app's pages read", () => {
 
   it("copes with a workspace that has no plan and nothing yet", async () => {
     const { sql } = database([{ plan: null, posts_published: 0, account: false, app: false, key: false, post: false }]);
-    expect(await appFrame(sql, person, { workspace_id: WORKSPACE })).toEqual({ plan: null, posts_published: 0, steps: { account: false, ai: false, post: false } });
+    expect(await appFrame(sql, person, { workspace_id: WORKSPACE })).toEqual({ plan: null, posts_published: 0, steps: { account: false, ai: false, post: false }, waiting: 0 });
   });
 
   it("answers 'not found' for a workspace the person isn't in, and reads nothing from it", async () => {
@@ -108,6 +110,17 @@ describe("what the web app's pages read", () => {
     }
     await expect(draftsPage(sql, person, { ...base, limit: 5000 })).rejects.toMatchObject({ status: 400 });
     expect(calls.every((call) => call.query.includes("WITH member AS"))).toBe(true);
+  });
+
+  it("gives the calendar its dates, and every post waiting for the person's approval whatever its date", async () => {
+    const { sql, calls } = database([{ id: "p1", status: "awaiting_approval" }]);
+    const page = await calendarPage(sql, person, { workspace_id: WORKSPACE, from: "2031-03-01T00:00:00Z", to: "2031-04-01T00:00:00Z" });
+    expect(page).toEqual({ posts: [{ id: "p1", status: "awaiting_approval" }], waiting: [{ id: "p1", status: "awaiting_approval" }] });
+    const waiting = calls.at(-1)!;
+    expect(waiting.query).toMatch(/o\.workspace_id = \$1 AND o\.status = 'awaiting_approval'/);
+    // Only this workspace's, with no date window, and a bounded number of them.
+    expect(waiting.params).toEqual([WORKSPACE]);
+    expect(waiting.query).toMatch(/LIMIT 50/);
   });
 
   it("passes the log's filters as values, never as part of the statement", async () => {

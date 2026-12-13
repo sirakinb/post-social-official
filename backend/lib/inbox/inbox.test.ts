@@ -132,6 +132,37 @@ describe("inbox replies (service)", async () => {
     expect(threads.writes).toHaveLength(0);
   });
 
+  it("YouTube comments are answered, hidden and removed by a person, never by an AI agent, and never DMed", async () => {
+    const { hideComment, replyToComment, YOUTUBE_COMMENTS_PERSON_ONLY } = await import("./inbox");
+    const recent = new Date().toISOString();
+    const row = { workspace_id: "w1", connected_account_id: "acc", dm_sent_at: null, created_at: recent, hidden: false, platform: "youtube" };
+    // The channel's owner, in the web app: each one is their own action.
+    const person = { userId: "u1", displayName: "Aki", entryPoint: "ui" as const };
+    const yt = db([row]);
+    await replyToComment({ sql: yt.sql, inbox: on }, person, { comment_id: id, text: "Thanks" });
+    await hideComment({ sql: yt.sql, inbox: on }, person, { comment_id: id });
+    await hideComment({ sql: yt.sql, inbox: on }, person, { comment_id: id, hidden: false });
+    await deleteComment({ sql: yt.sql, inbox: on }, person, { comment_id: id });
+    expect(yt.writes).toHaveLength(4);
+    // A key, a connected AI app, or a person's session used through the API: all refused (YouTube's rule for apps).
+    for (const caller of [agent, { ...agent, kind: "grant" as const, entryPoint: "api" as const }, { ...person, entryPoint: "api" as const }]) {
+      const refused = db([row]);
+      await expect(replyToComment({ sql: refused.sql, inbox: on }, caller, { comment_id: id, text: "Thanks" })).rejects.toMatchObject({ status: 403, message: YOUTUBE_COMMENTS_PERSON_ONLY });
+      await expect(hideComment({ sql: refused.sql, inbox: on }, caller, { comment_id: id })).rejects.toThrow(YOUTUBE_COMMENTS_PERSON_ONLY);
+      await expect(hideComment({ sql: refused.sql, inbox: on }, caller, { comment_id: id, hidden: false })).rejects.toThrow(YOUTUBE_COMMENTS_PERSON_ONLY);
+      await expect(deleteComment({ sql: refused.sql, inbox: on }, caller, { comment_id: id })).rejects.toThrow(YOUTUBE_COMMENTS_PERSON_ONLY);
+      expect(refused.writes).toHaveLength(0);
+    }
+    // Other platforms are untouched: an agent still replies on Instagram as directed.
+    const ig = db([{ ...row, platform: "instagram" }]);
+    await replyToComment({ sql: ig.sql, inbox: on }, agent, { comment_id: id, text: "Thanks" });
+    expect(ig.writes).toHaveLength(1);
+    const dm = db([row]);
+    await expect(dmCommenter({ sql: dm.sql, inbox: on }, agent, { comment_id: id, text: "hi" })).rejects.toThrow(/YouTube has no DMs/);
+    await expect(dmCommenter({ sql: dm.sql, inbox: on }, person, { comment_id: id, text: "hi" })).rejects.toThrow(/YouTube has no DMs/);
+    expect(dm.writes).toHaveLength(0);
+  });
+
   it("archives a conversation, and rejects other statuses", async () => {
     const conv = db([{ workspace_id: "w1" }]);
     expect(await setConversationStatus({ sql: conv.sql, inbox: on }, agent, { conversation_id: id, status: "archived" })).toEqual({ conversation_id: id, status: "archived" });
@@ -162,5 +193,17 @@ describe("inbox permissions at sign-in", async () => {
     expect(scopesFor("instagram", setting, "w1")).toContain("instagram_business_manage_messages");
     expect(facebookLoginConfig(setting, "w1")).toBe("inbox");
     expect(facebookLoginConfig(setting, "w2")).toBe("basic");
+  });
+
+  it("asks YouTube to manage the channel only in the workspaces named for it", () => {
+    const manage = "https://www.googleapis.com/auth/youtube.force-ssl";
+    expect(scopesFor("youtube", setting, "w1")).toEqual(["https://www.googleapis.com/auth/youtube.upload"]);
+    settings.YOUTUBE_FULL_WORKSPACES = "W1";
+    expect(scopesFor("youtube", setting, "w1")).toContain(manage);
+    expect(scopesFor("youtube", setting, "w2")).not.toContain(manage);
+    expect(scopesFor("youtube", setting, null)).not.toContain(manage);
+    settings.YOUTUBE_FULL_WORKSPACES = "all";
+    expect(scopesFor("youtube", setting, "w2")).toContain(manage);
+    delete settings.YOUTUBE_FULL_WORKSPACES;
   });
 });

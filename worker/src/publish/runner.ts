@@ -18,6 +18,7 @@ import { tiktokPhotoLinks } from "./tiktok-photos";
 import { coverImage, videoFrame } from "./covers";
 import { failureMessage } from "./support";
 import { publishAttribution } from "./attribution";
+import { mediaRelay } from "./relay";
 import { PublishError, type Adapter, type Bundle, type Checkpoint, type PublishMedia, type StepContext, type StepResult } from "./types";
 import { publishYouTube } from "./youtube";
 
@@ -127,6 +128,7 @@ export async function runNextPublishJob(deps: PublishDeps): Promise<boolean> {
       renewLease: async () => {
         await deps.sql(`UPDATE public.publish_jobs SET lease_expires_at = now() + make_interval(secs => $2) WHERE ${fence}`, [job.id, LEASE_SECONDS]);
       },
+      relay: b.platform === "youtube" ? mediaRelay(deps.setting, deps.http) : undefined,
       tiktokPhotoLinks: b.platform === "tiktok" ? tiktokPhotoLinks({ r2: deps.r2, site: tiktokMediaSite(deps.setting), http: deps.http }) : undefined,
       instagramPhotoLink: b.platform === "instagram" ? instagramPhotoLink({ r2: deps.r2, http: deps.http }) : undefined,
       cover: b.media.some((m) => m.media_type === "video")

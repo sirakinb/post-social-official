@@ -16,7 +16,7 @@ type Row = {
   created_at: string;
   entry_point: string;
   actors: { kind: string; display_name: string } | null;
-  destinations: Array<{ platform: string; status: string; live_url: string | null; options: { delivery_mode?: string } | null; connected_account_id: string; error_message: string | null; may_be_live: boolean | null; connected_accounts: { display_name: string } | null }>;
+  destinations: Array<{ platform: string; status: string; live_url: string | null; options: { delivery_mode?: string; title?: string; privacy_status?: string } | null; connected_account_id: string; error_message: string | null; may_be_live: boolean | null; connected_accounts: { display_name: string } | null }>;
   post_media: Array<{ position: number; media_assets: { id: string; media_type: string; status: string } | null }>;
 };
 
@@ -42,15 +42,21 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       client.database.from("posts").select(SELECT).eq("workspace_id", workspace.id).gte("scheduled_at", from).lt("scheduled_at", to).neq("status", "draft").limit(800),
       client.database.from("posts").select(SELECT).eq("workspace_id", workspace.id).is("scheduled_at", null).gte("created_at", from).lt("created_at", to).neq("status", "draft").limit(800),
     ]);
-    return [...((scheduled.data ?? []) as unknown as Row[]), ...((immediate.data ?? []) as unknown as Row[])];
+    const waiting = await client.database.from("posts").select(SELECT).eq("workspace_id", workspace.id).eq("status", "awaiting_approval").order("created_at").limit(50);
+    return { posts: [...((scheduled.data ?? []) as unknown as Row[]), ...((immediate.data ?? []) as unknown as Row[])], waiting: (waiting.data ?? []) as unknown as Row[] };
   };
-  const rows = pageReadsViaApi() ? ((await callServer<{ posts: Row[] }>("calendar_page", { workspace_id: workspace.id, from, to }))?.posts ?? []) : await fromDatabase();
+  const read = pageReadsViaApi() ? await callServer<{ posts: Row[]; waiting?: Row[] }>("calendar_page", { workspace_id: workspace.id, from, to }) : await fromDatabase();
+  // Posts that need the person's approval sit above the calendar, whatever their date. One
+  // inside the dates shown is in both lists; it is read once.
+  const waitingRows = read?.waiting ?? [];
+  const inWindow = new Set((read?.posts ?? []).map((r) => r.id));
+  const rows = [...(read?.posts ?? []), ...waitingRows.filter((r) => !inWindow.has(r.id))];
 
   const firstMedia = rows.map((r) => [...r.post_media].sort((a, b) => a.position - b.position)[0]?.media_assets ?? null);
   const readyIds = firstMedia.filter((m) => m && m.status === "ready").map((m) => m!.id);
   const { links, posters } = await getMediaLinks(workspace.id, readyIds);
 
-  const posts: CalendarPost[] = rows.map((r, i) => ({
+  const all: CalendarPost[] = rows.map((r, i) => ({
     id: r.id,
     status: r.status,
     caption: r.caption,
@@ -69,9 +75,14 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       liveUrl: d.live_url,
       // TikTok inbox posts wait in the person's TikTok drafts; they aren't live yet.
       drafted: d.status === "published" && d.options?.delivery_mode === "inbox",
+      // What a YouTube video will be called and who will see it, for the approval card.
+      title: d.platform === "youtube" && typeof d.options?.title === "string" ? d.options.title : null,
+      privacy: d.platform === "youtube" && typeof d.options?.privacy_status === "string" ? d.options.privacy_status : null,
     })),
   }));
+  const posts = all.filter((p) => inWindow.has(p.id));
+  const waiting = waitingRows.map((r) => all.find((p) => p.id === r.id)!);
 
   // Keyed by the anchor so moving to new dates starts the view fresh.
-  return <CalendarView key={`${anchor}-${view}`} posts={posts} anchor={new Date(anchor).toISOString()} initialView={params.view ? view : undefined} canEdit={workspace.role !== "reviewer"} />;
+  return <CalendarView key={`${anchor}-${view}`} posts={posts} waiting={waiting} anchor={new Date(anchor).toISOString()} initialView={params.view ? view : undefined} canEdit={workspace.role !== "reviewer"} />;
 }

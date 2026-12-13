@@ -2,7 +2,7 @@
 
 import { functionsBaseUrl } from "@/lib/sign-in/rules";
 import { sessionToken } from "@/lib/sign-in/session";
-import { callServer } from "@/lib/beta/workspace";
+import { callServer, callServerResult } from "@/lib/beta/workspace";
 import type { CreatorInfo } from "../../../../../backend/lib/connections/tiktok-creator";
 import { UNREACHABLE, requestError } from "../../../../../backend/lib/support";
 
@@ -12,7 +12,8 @@ export type Result<T> = { ok: true; data: T } | { ok: false; error: string; limi
 
 // The composer uses the same `posts` function as AIs (validate, create, update, submit),
 // with the person's own session, so it gets exactly the same checks and audit trail.
-const ACTIONS = new Set(["validate", "create", "update", "submit", "get", "reschedule", "cancel", "delete", "retry", "mark_published"]);
+// approve: only a signed-in person can (the backend refuses it from a key or an AI app).
+const ACTIONS = new Set(["validate", "create", "update", "submit", "approve", "get", "reschedule", "cancel", "delete", "retry", "mark_published"]);
 
 export async function callPosts<T = Record<string, unknown>>(action: string, input: Record<string, unknown>): Promise<Result<T>> {
   if (!ACTIONS.has(action)) return { ok: false, error: "That action is not available." };
@@ -33,6 +34,20 @@ export async function callPosts<T = Record<string, unknown>>(action: string, inp
 export async function getCreatorInfo(accountId: string): Promise<Result<CreatorInfo>> {
   const data = await callServer<CreatorInfo>("tiktok_creator_info", { account_id: accountId });
   return data ? { ok: true, data } : { ok: false, error: "TikTok didn't return this account's settings. Try again in a moment." };
+}
+
+export type YouTubePlaylistOption = { id: string; title: string; privacy_status: string | null };
+
+// A YouTube channel's playlists, for the composer's "Add to playlist" (first 50).
+export async function getYouTubePlaylists(workspaceId: string, accountId: string): Promise<Result<YouTubePlaylistOption[]>> {
+  const data = await callServer<{ playlists: YouTubePlaylistOption[] }>("youtube_playlists", { workspace_id: workspaceId, account_id: accountId });
+  return data ? { ok: true, data: data.playlists } : { ok: false, error: "YouTube didn't return this channel's playlists. Try again in a moment." };
+}
+
+// A new playlist on the channel, made on YouTube right away (the composer's "New playlist…").
+export async function createYouTubePlaylist(workspaceId: string, accountId: string, title: string, privacy: string): Promise<Result<YouTubePlaylistOption>> {
+  const { data, error } = await callServerResult<{ playlist: YouTubePlaylistOption }>("create_youtube_playlist", { workspace_id: workspaceId, account_id: accountId, title, privacy_status: privacy });
+  return data ? { ok: true, data: data.playlist } : { ok: false, error: error ?? "YouTube didn't make the playlist. Try again in a moment." };
 }
 
 export type MediaLinks = { links: Record<string, string>; posters: Record<string, string> };

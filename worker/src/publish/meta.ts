@@ -138,6 +138,16 @@ async function findPublished(ctx: StepContext, flavor: Flavor, publishedId?: str
   return { kind: "published" as const, platformId: match?.id, liveUrl: match?.permalink, note: match ? undefined : `Published on ${flavor.name}; the link could not be found.` };
 }
 
+// Waits before each new publish try after "not ready for publishing" (Meta error 9007,
+// usually subcode 2207027); after the last one the post fails.
+const NOT_READY_WAITS_MS = [15_000, 30_000, 60_000, 120_000, 240_000];
+const NOT_READY_TOTAL_MINUTES = Math.round(NOT_READY_WAITS_MS.reduce((a, b) => a + b, 0) / 60_000);
+
+// The code decides; the wording can come in the account's language, so English is only a backstop.
+function notReadyYet(error: unknown): error is PublishError {
+  return error instanceof PublishError && (error.code === "meta_9007" || /not ready for publishing/i.test(error.message));
+}
+
 function containerAdapter(flavor: Flavor): Adapter {
   return async (ctx) => {
     const { bundle } = ctx;
@@ -165,7 +175,22 @@ function containerAdapter(flavor: Flavor): Adapter {
 
     // A container can be published only once, so this call is safe to repeat.
     await ctx.save({ publish_started_at: new Date(ctx.now()).toISOString() });
-    const published = await call(ctx, flavor, "POST", flavor.publishPath(bundle.account.externalId), { creation_id: containerId }, `Publishing to ${flavor.name}`);
+    let published: Record<string, unknown>;
+    try {
+      published = await call(ctx, flavor, "POST", flavor.publishPath(bundle.account.externalId), { creation_id: containerId }, `Publishing to ${flavor.name}`);
+    } catch (error) {
+      if (!notReadyYet(error)) throw error;
+      // Instagram sometimes says the media isn't ready (9007) just after the container turned
+      // FINISHED. Nothing was posted: wait a little longer each time and try the same container
+      // again. The next step re-reads its status first, so a container that did publish is
+      // found rather than posted twice.
+      const tries = Number(ctx.checkpoint.not_ready_tries ?? 0);
+      if (tries >= NOT_READY_WAITS_MS.length) {
+        throw new PublishError(error.code, `${flavor.name} still said the media wasn't ready to publish after waiting about ${NOT_READY_TOTAL_MINUTES} minutes, so nothing was posted.`);
+      }
+      await ctx.save({ not_ready_tries: tries + 1 });
+      return { kind: "wait", afterMs: NOT_READY_WAITS_MS[tries], message: `${flavor.name} is getting the media ready to publish.` };
+    }
     await ctx.save({ published_id: String(published.id) });
     return findPublished(ctx, flavor, String(published.id));
   };
