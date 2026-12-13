@@ -40,7 +40,7 @@ function Row({ integration: i, canEdit }: { integration: IntegrationRow; canEdit
           </p>
           <p className="m-0 mt-1 text-xs text-ps-subtle">
             {count(i.leads_sent)} {i.leads_sent === 1 ? "lead" : "leads"} sent
-            {i.leads_failed ? ` · ${count(i.leads_failed)} didn’t arrive` : ""} · used by {count(i.automations)} {i.automations === 1 ? "automation" : "automations"}
+            {i.leads_failed ? ` · ${count(i.leads_failed)} didn’t arrive` : ""} · {i.config.all_automations ? "gets every automation’s emails" : <>used by {count(i.automations)} {i.automations === 1 ? "automation" : "automations"}</>}
             {i.last_delivery_at && <> · last sent <LocalTime iso={i.last_delivery_at} /></>}
           </p>
         </div>

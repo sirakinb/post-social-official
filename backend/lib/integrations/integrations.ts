@@ -19,7 +19,8 @@ export type Integration = {
   workspace_id: string;
   kind: IntegrationKind;
   name: string;
-  config: { publication_id?: string; publication_name?: string; url?: string };
+  // all_automations (webhooks): every automation's leads go here, without each one naming it.
+  config: { publication_id?: string; publication_name?: string; url?: string; all_automations?: boolean };
   is_active: boolean;
   last_delivery_at: string | null;
   last_error: string | null;
@@ -38,6 +39,12 @@ function name(value: unknown, fallback?: string) {
   if (!text) throw new ApiError(400, "Add a name.");
   if (text.length > INTEGRATION_LIMITS.name) throw new ApiError(400, `Keep the name to ${INTEGRATION_LIMITS.name} characters.`);
   return text;
+}
+
+function everyAutomation(value: unknown) {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "boolean") throw new ApiError(400, "all_automations must be true or false.");
+  return value;
 }
 
 async function sealingKey(deps: IntegrationDeps) {
@@ -162,7 +169,7 @@ function address(value: unknown) {
 
 // Adds a webhook. Its signing secret is made here and returned this once: the receiver uses it
 // to check a delivery came from Post Social (X-PostSocial-Signature).
-export async function createWebhook(deps: IntegrationDeps, caller: Caller, input: { workspace_id?: unknown; name?: unknown; url?: unknown }) {
+export async function createWebhook(deps: IntegrationDeps, caller: Caller, input: { workspace_id?: unknown; name?: unknown; url?: unknown; all_automations?: unknown }) {
   const workspaceId = requireUuid(input.workspace_id, "Workspace");
   const member = await membership(deps.sql, caller, workspaceId, true, "Reviewers cannot change integrations.");
   const url = address(input.url);
@@ -179,19 +186,22 @@ export async function createWebhook(deps: IntegrationDeps, caller: Caller, input
        SELECT $1, $6, $7, 'integration.connected', 'integration', id, 'Added the webhook ' || name FROM created
      )
      SELECT * FROM created`,
-    [workspaceId, label, JSON.stringify({ url }), sealed.encryptedPayload, sealed.initializationVector, member.actor_id, caller.entryPoint],
+    [workspaceId, label, JSON.stringify({ url, ...(everyAutomation(input.all_automations) ? { all_automations: true } : {}) }), sealed.encryptedPayload, sealed.initializationVector, member.actor_id, caller.entryPoint],
   );
   return { integration, signing_secret: secret };
 }
 
 // ---- all kinds ----
 
-// Renames, pauses or turns back on; a webhook's address can change too.
-export async function updateIntegration(deps: IntegrationDeps, caller: Caller, input: { integration_id?: unknown; name?: unknown; is_active?: unknown; url?: unknown }) {
+// Renames, pauses or turns back on; a webhook's address, and whether it gets every
+// automation's leads, can change too.
+export async function updateIntegration(deps: IntegrationDeps, caller: Caller, input: { integration_id?: unknown; name?: unknown; is_active?: unknown; url?: unknown; all_automations?: unknown }) {
   const { integration: before, member } = await integrationFor(deps, caller, input.integration_id, true);
   if (input.url !== undefined && before.kind !== "webhook") throw new ApiError(400, "Only a webhook has a web address to change.");
   if (input.is_active !== undefined && typeof input.is_active !== "boolean") throw new ApiError(400, "is_active must be true or false.");
-  const config = input.url === undefined ? before.config : { ...before.config, url: address(input.url) };
+  const all = everyAutomation(input.all_automations);
+  if (all !== undefined && before.kind !== "webhook") throw new ApiError(400, "Only a webhook can receive every automation's leads.");
+  const config = { ...before.config, ...(input.url === undefined ? {} : { url: address(input.url) }), ...(all === undefined ? {} : { all_automations: all }) };
   const active = input.is_active === undefined ? before.is_active : input.is_active;
   const [integration] = await deps.sql<Integration>(
     `WITH updated AS (

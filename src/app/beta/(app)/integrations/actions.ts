@@ -38,8 +38,8 @@ export async function beehiivAutomations(integrationId: string) {
   return call<{ automations: BeehiivAutomation[] }>({ action: "beehiiv_automations", integration_id: integrationId });
 }
 
-export async function createWebhook(workspaceId: string, url: string, name: string) {
-  return call<{ integration: IntegrationRow; signing_secret: string }>({ action: "create_webhook", workspace_id: workspaceId, url, ...(name.trim() ? { name } : {}) });
+export async function createWebhook(workspaceId: string, url: string, name: string, allAutomations: boolean) {
+  return call<{ integration: IntegrationRow; signing_secret: string }>({ action: "create_webhook", workspace_id: workspaceId, url, all_automations: allAutomations, ...(name.trim() ? { name } : {}) });
 }
 
 export async function setIntegrationActive(integrationId: string, active: boolean) {

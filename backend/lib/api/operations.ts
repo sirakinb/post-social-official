@@ -18,6 +18,7 @@ import { PERIODS, usageReport } from "../usage";
 import { automationNote, xPriceText } from "../pricing";
 import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../inbox/inbox";
 import { FLOW_DEFAULTS, FLOW_LIMITS } from "../inbox/flow";
+import { listLeads } from "../integrations/leads";
 import { INTEGRATION_LIMITS, beehiivAutomations, createWebhook, deleteIntegration, integrationDeliveries, listIntegrations, testIntegration, updateIntegration } from "../integrations/integrations";
 import { LIMITS, MATCH_MODES, automationPosts, createAutomation, deleteAutomation, getAutomation, listAutomations, updateAutomation, type InboxSwitch } from "../inbox/automations";
 import { YOUTUBE_CATEGORIES } from "../publishing/validate";
@@ -234,6 +235,7 @@ const integrationOperations: Operation[] = [
       properties: {
         url: { type: "string", description: "The https address that receives each lead. It must be reachable from the internet." },
         name: { type: "string", maxLength: INTEGRATION_LIMITS.name, description: "A label, e.g. \"Zapier: new leads\". Left out: the address's host." },
+        all_automations: { type: "boolean", default: false, description: "true: every automation's collected emails go to this webhook, without each automation naming it in lead_destinations." },
       },
       required: ["url"],
     },
@@ -256,6 +258,7 @@ const integrationOperations: Operation[] = [
         name: { type: "string", maxLength: INTEGRATION_LIMITS.name, description: "A new label." },
         is_active: { type: "boolean", description: "false pauses it; true turns it back on." },
         url: { type: "string", description: "Webhooks only: the new https address." },
+        all_automations: { type: "boolean", description: "Webhooks only: true sends it every automation's collected emails; false only those of automations that name it." },
       },
       required: ["integration_id"],
     },
@@ -299,6 +302,17 @@ const integrationOperations: Operation[] = [
     input: { properties: { integration_id: id("integration"), limit: { type: "integer", minimum: 1, maximum: 100, default: 25, description: "How many recent deliveries to return." } }, required: ["integration_id"] },
     readOnly: true,
     run: (deps, caller, input) => integrationDeliveries({ sql: deps.sql, setting: deps.setting }, caller, input),
+  },
+  {
+    name: "list_leads",
+    inbox: true,
+    title: "Emails automations collected",
+    description: "Lists the emails the workspace's automations collected, newest first: the person (email, handle, name, platform), the automation and its keywords, the account, and the comment that started it. Filter by automation_id. The same shape a webhook receives (event lead.created).",
+    method: "GET",
+    path: "/v1/leads",
+    input: { properties: { automation_id: id("automation"), limit: { type: "integer", minimum: 1, maximum: 100, default: 25, description: "How many recent leads to return." } } },
+    readOnly: true,
+    run: (deps, caller, input) => listLeads({ sql: deps.sql }, caller, { ...input, workspace_id: caller.workspaceId }),
   },
   {
     name: "list_beehiiv_automations",

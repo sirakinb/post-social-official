@@ -4,7 +4,7 @@ export type IntegrationRow = {
   id: string;
   kind: "beehiiv" | "webhook";
   name: string;
-  config: { publication_id?: string; publication_name?: string; url?: string };
+  config: { publication_id?: string; publication_name?: string; url?: string; all_automations?: boolean };
   is_active: boolean;
   last_delivery_at: string | null;
   last_error: string | null;

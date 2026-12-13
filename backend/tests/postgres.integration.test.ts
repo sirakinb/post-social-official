@@ -31,6 +31,7 @@ import { storeEvents } from "../lib/inbox/webhooks";
 import { postActions } from "../lib/publishing/service";
 import { YOUTUBE_COMMENTS_PERSON_ONLY, deleteComment, hideComment, listComments, replyToComment } from "../lib/inbox/inbox";
 import { beehiivAutomations, beehiivPublications, connectBeehiiv, createWebhook, deleteIntegration, listIntegrations, testIntegration, updateIntegration } from "../lib/integrations/integrations";
+import { listLeads } from "../lib/integrations/leads";
 import { runLeadDeliveries, webhookSignature } from "../../worker/src/leads/deliver";
 import type { SafePost } from "../../worker/src/leads/safe-post";
 
@@ -1278,6 +1279,30 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       await sql(`DELETE FROM public.lead_deliveries WHERE workspace_id = $1`, [ws]);
       await deliver({ sender: { id: fan }, message: { mid: `lin2-${suffix}`, text: "jay@example.com" } });
       expect((await queue()).map((d) => d.kind)).toEqual(["beehiiv"]);
+
+      // A webhook set to every automation gets the lead without the automation naming it (what a
+      // Zapier trigger subscribes with), and can be switched back to named automations only.
+      const every = await createWebhook(deps, caller, { workspace_id: ws, url: "https://hooks.example.com/every", all_automations: true });
+      expect(every.integration.config).toEqual({ url: "https://hooks.example.com/every", all_automations: true });
+      await expect(updateIntegration(deps, caller, { integration_id: bee.id, all_automations: true })).rejects.toThrow(/Only a webhook/);
+      const again = async (mid: string) => {
+        await sql(`UPDATE public.automation_runs SET stage = 'email', email_at = NULL, completed_at = NULL WHERE id = $1`, [run.id]);
+        await sql(`DELETE FROM public.lead_deliveries WHERE workspace_id = $1`, [ws]);
+        await deliver({ sender: { id: fan }, message: { mid, text: "jay@example.com" } });
+        return (await queue()).map((d) => d.kind);
+      };
+      expect(await again(`lin3-${suffix}`)).toEqual(["beehiiv", "webhook"]);
+      await updateIntegration(deps, caller, { integration_id: every.integration.id, all_automations: false });
+      expect(await again(`lin4-${suffix}`)).toEqual(["beehiiv"]);
+
+      // The collected emails, as an agent or Zapier reads them: the same shape a webhook gets.
+      const { leads: collected } = await listLeads({ sql }, caller, { workspace_id: ws });
+      expect(collected).toMatchObject([{
+        id: run.id, event: "lead.created", lead: { email: "jay@example.com", username: "jay", platform: "instagram" },
+        automation: { id: automation.id, name: "Free guide", keywords: ["guide"] }, account: { platform: "instagram", handle: "maker" }, comment: { text: "guide", platform_post_id: "p9" },
+      }]);
+      expect((await listLeads({ sql }, caller, { workspace_id: ws, automation_id: people.ada.id })).leads).toEqual([]);
+      await expect(listLeads({ sql }, ben, { workspace_id: ws })).rejects.toThrow(/not found/);
       await deleteIntegration(deps, caller, { integration_id: hook.integration.id });
       const after = await getAutomation(inbox, caller, { automation_id: automation.id });
       expect((after.automation as { lead_destinations: Array<{ kind: string }> }).lead_destinations.map((d) => d.kind)).toEqual(["beehiiv"]);

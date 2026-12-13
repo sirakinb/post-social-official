@@ -84,6 +84,7 @@ export function AddWebhook({ workspaceId }: { workspaceId: string }) {
   const router = useRouter();
   const [url, setUrl] = useState("");
   const [name, setName] = useState("");
+  const [all, setAll] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,7 +93,7 @@ export function AddWebhook({ workspaceId }: { workspaceId: string }) {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const result = await createWebhook(workspaceId, url, name);
+    const result = await createWebhook(workspaceId, url, name, all);
     setBusy(false);
     if (!result.ok) return setError(result.error);
     setSecret(result.data.signing_secret);
@@ -111,6 +112,10 @@ export function AddWebhook({ workspaceId }: { workspaceId: string }) {
         <label className="flex flex-col gap-1.5">
           <span className="text-xs text-ps-muted">Name <span className="text-ps-subtle">(optional)</span></span>
           <input maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="Zapier: new leads" className={field} />
+        </label>
+        <label className="flex items-start gap-2.5 text-[13px]">
+          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#9B6CFF]" />
+          <span>Send every automation’s emails here <span className="block text-xs text-ps-subtle">Off: only the automations you choose it in.</span></span>
         </label>
         <button type="submit" disabled={busy || !url.trim()} className={primary}>{busy ? "Adding…" : "Add webhook"}</button>
       </form>

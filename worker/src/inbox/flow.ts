@@ -97,19 +97,21 @@ export async function continueFlow(deps: InboxDeps, entryId: string, event: Mess
 }
 
 // A collected email is a lead: it is queued for each integration the automation sends its
-// leads to (worker/src/leads/deliver.ts delivers it). Once per run and integration. A
-// failure here never holds up the person's reward.
+// leads to, and for each webhook set to receive every automation's leads
+// (worker/src/leads/deliver.ts delivers it). Once per run and integration. A failure here
+// never holds up the person's reward.
 async function queueLead(deps: InboxDeps, account: Account, sender: string, run: Run) {
   try {
     await deps.sql(
       `INSERT INTO public.lead_deliveries (workspace_id, integration_id, automation_id, run_id, contact_id, options)
-       SELECT ad.workspace_id, ad.integration_id, ad.automation_id, $2, ct.id, ad.options
-       FROM public.automation_destinations ad
-       JOIN public.integrations i ON i.id = ad.integration_id AND i.is_active
+       SELECT i.workspace_id, i.id, $1, $2, ct.id, coalesce(ad.options, '{}'::jsonb)
+       FROM public.integrations i
+       LEFT JOIN public.automation_destinations ad ON ad.integration_id = i.id AND ad.automation_id = $1
        JOIN public.contacts ct ON ct.connected_account_id = $3 AND ct.platform_user_id = $4 AND ct.email IS NOT NULL
-       WHERE ad.automation_id = $1
+       WHERE i.workspace_id = $5 AND i.is_active
+         AND (ad.automation_id IS NOT NULL OR (i.kind = 'webhook' AND i.config->>'all_automations' = 'true'))
        ON CONFLICT (integration_id, run_id) WHERE run_id IS NOT NULL DO NOTHING`,
-      [run.automation_id, run.id, account.id, sender],
+      [run.automation_id, run.id, account.id, sender, run.workspace_id],
     );
   } catch (error) {
     deps.log?.("inbox lead queue failed", { automation: run.automation_id, error: (error as Error).message });
