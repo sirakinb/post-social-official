@@ -16,7 +16,7 @@ import { listAccounts, listMedia, listPosts, listResults } from "./reads";
 import { createProfile, deleteProfile, listProfiles, moveAccount, setTiktokDelivery, updateProfile } from "../connections/profiles";
 import { PERIODS, usageReport } from "../usage";
 import { automationNote, xPriceText } from "../pricing";
-import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../inbox/inbox";
+import { deleteComment, dmCommenter, getConversation, hideComment, listComments, exportContactEmails, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../inbox/inbox";
 import { FLOW_DEFAULTS, FLOW_LIMITS } from "../inbox/flow";
 import { mailchimpAudiences, setMailchimpAudience } from "../integrations/mailchimp";
 import { INTEGRATION_LIMITS, beehiivAutomations, createWebhook, deleteIntegration, integrationDeliveries, listIntegrations, testIntegration, updateIntegration } from "../integrations/integrations";
@@ -559,6 +559,23 @@ const automationOperations: Operation[] = [
     input: { properties: { search: { type: "string", description: "Matches handle, name or email." }, tag: { type: "string", description: "Only contacts with this tag." }, account_id: id("connected Instagram account or Facebook Page"), ...paging } },
     readOnly: true,
     run: (deps, caller, input) => listContacts({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, { ...input, workspace_id: caller.workspaceId }),
+  },
+  {
+    name: "export_contact_emails",
+    inbox: true,
+    title: "Collected emails as a CSV file",
+    description: "Returns every contact that has an email as CSV text (columns: email, handle, name, platform, account, tags, first_seen), to save as a file for a spreadsheet or to upload to a list tool that takes files, such as Substack. Filter by account_id, tag, or automation_id (only the emails that automation collected). count is the number of rows; truncated is true when there were more than 50,000 and the file was cut there.",
+    method: "GET",
+    path: "/v1/contacts/export",
+    input: {
+      properties: {
+        account_id: id("connected account"),
+        tag: { type: "string", description: "Only contacts with this tag." },
+        automation_id: id("automation"),
+      },
+    },
+    readOnly: true,
+    run: (deps, caller, input) => exportContactEmails({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, { ...input, workspace_id: caller.workspaceId }),
   },
   {
     name: "update_contact",

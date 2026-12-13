@@ -29,7 +29,7 @@ import { analyticsDashboard } from "../lib/analytics-dashboard";
 import { NO_YOUTUBE_AUTOMATIONS, createAutomation, getAutomation, updateAutomation } from "../lib/inbox/automations";
 import { storeEvents } from "../lib/inbox/webhooks";
 import { postActions } from "../lib/publishing/service";
-import { YOUTUBE_COMMENTS_PERSON_ONLY, deleteComment, hideComment, listComments, replyToComment } from "../lib/inbox/inbox";
+import { YOUTUBE_COMMENTS_PERSON_ONLY, deleteComment, hideComment, exportContactEmails, listComments, replyToComment } from "../lib/inbox/inbox";
 import { beehiivAutomations, beehiivPublications, connectBeehiiv, createWebhook, deleteIntegration, listIntegrations, testIntegration, updateIntegration } from "../lib/integrations/integrations";
 import { mailchimpAudiences, mailchimpFinish, mailchimpStart, setMailchimpAudience } from "../lib/integrations/mailchimp";
 import { createHash } from "node:crypto";
@@ -1098,6 +1098,21 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       // A later message starts nothing.
       await deliver({ sender: { id: fan }, message: { mid: `in2-${suffix}`, text: "thank you!" } });
       expect(sent).toHaveLength(4);
+
+      // The collected emails as a file. A name a spreadsheet would run as a formula is made plain text.
+      await sql(`UPDATE public.contacts SET name = '=HYPERLINK("https://evil.example","x")', tags = '{vip}' WHERE connected_account_id = $1 AND platform_user_id = $2`, [account.id, fan]);
+      await sql(`INSERT INTO public.contacts (workspace_id, connected_account_id, platform, platform_user_id, username) VALUES ($1, $2, 'instagram', $3, 'no_email')`, [ws, account.id, `${fan}-other`]);
+      const file = await exportContactEmails(inbox, caller, { workspace_id: ws, account_id: account.id });
+      expect(file).toMatchObject({ count: 1, truncated: false });
+      const [header, row, end] = file.csv.split("\r\n");
+      expect(header).toBe("email,handle,name,platform,account,tags,first_seen");
+      expect(row).toMatch(/^jay@example\.com,jay,"'=HYPERLINK\(""https:\/\/evil\.example"",""x""\)",instagram,maker,vip,\d{4}-\d{2}-\d{2}$/);
+      expect(end).toBe("");
+      // Only this automation's emails, only a tag's, and nothing of another workspace's.
+      expect((await exportContactEmails(inbox, caller, { workspace_id: ws, automation_id: automation.id })).count).toBe(1);
+      expect((await exportContactEmails(inbox, caller, { workspace_id: ws, automation_id: people.ada.id })).count).toBe(0);
+      expect((await exportContactEmails(inbox, caller, { workspace_id: ws, account_id: account.id, tag: "nobody" })).csv).toBe("email,handle,name,platform,account,tags,first_seen\r\n");
+      await expect(exportContactEmails(inbox, { userId: people.ben.id, displayName: "ben", entryPoint: "ui" }, { workspace_id: ws })).rejects.toThrow(/not found/);
 
       // The numbers and the activity row the page and the agent read.
       const shown = await getAutomation(inbox, caller, { automation_id: automation.id });

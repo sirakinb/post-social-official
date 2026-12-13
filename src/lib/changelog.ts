@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-13T01:00:00-05:00",
+    kind: "New",
+    title: "Download your collected emails as a file",
+    body: "Contacts has a new button, Download emails (CSV). It saves a file of every contact with an email, which opens in Excel or Google Sheets and uploads to list tools that take files, Substack included. Each automation's page has the same button for just the emails it collected. Your AI agent can get the same list.",
+  },
+  {
     at: "2026-12-13T00:30:00-05:00",
     kind: "New",
     title: "Connect Mailchimp to your automations",

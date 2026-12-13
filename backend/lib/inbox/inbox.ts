@@ -3,6 +3,7 @@
 // contacts are not open to reviewers. Replies are queued here and sent by the worker
 // (worker/src/inbox/inbox.ts), which holds the accounts' access, usually within seconds.
 import { ApiError, isAgentCaller, membership, requireUuid, type Caller } from "../access";
+import { csv } from "../csv";
 import { HUMAN_AGENT_PLATFORMS, inboxOn, type InboxDeps } from "./automations";
 
 const REPLY_WINDOW_HOURS = 24;
@@ -260,6 +261,42 @@ export async function listContacts(deps: InboxDeps, caller: Caller, input: { wor
     [workspaceId, search, tag, limit, offset, accountId],
   );
   return { contacts };
+}
+
+export const EXPORT_MAX_ROWS = 50_000;
+
+// Every contact with an email, as a CSV file to open in a spreadsheet or upload to a list
+// tool that takes files (Substack, for one). With automation_id: only the emails that
+// automation collected. Names and handles are other people's words, so csv() makes any
+// that would run as a formula into plain text.
+export async function exportContactEmails(deps: InboxDeps, caller: Caller, input: { workspace_id?: unknown; account_id?: unknown; tag?: unknown; automation_id?: unknown }) {
+  const workspaceId = requireUuid(input.workspace_id, "Workspace");
+  await membership(deps.sql, caller, workspaceId, false);
+  requireOn(deps, workspaceId);
+  const tag = typeof input.tag === "string" && input.tag.trim() ? input.tag.trim().toLowerCase() : null;
+  const accountId = input.account_id ? requireUuid(input.account_id, "Account") : null;
+  const automationId = input.automation_id ? requireUuid(input.automation_id, "Automation") : null;
+  const rows = await deps.sql<{ email: string; username: string | null; name: string | null; platform: string; handle: string | null; display_name: string; tags: string[]; first_seen: string }>(
+    `SELECT ct.email, ct.username, ct.name, ct.platform, a.handle, a.display_name, ct.tags, to_char(ct.first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS first_seen
+     FROM public.contacts ct JOIN public.connected_accounts a ON a.id = ct.connected_account_id
+     WHERE ct.workspace_id = $1 AND ct.email IS NOT NULL
+       AND ($2::text IS NULL OR $2 = ANY(ct.tags)) AND ($3::uuid IS NULL OR ct.connected_account_id = $3)
+       AND ($4::uuid IS NULL OR EXISTS (
+             SELECT 1 FROM public.automation_runs r
+             WHERE r.automation_id = $4 AND r.workspace_id = $1 AND r.email_at IS NOT NULL
+               AND r.connected_account_id = ct.connected_account_id AND coalesce(r.dm_user_id, r.commenter_id) = ct.platform_user_id))
+     ORDER BY ct.last_seen_at DESC, ct.id LIMIT $5`,
+    [workspaceId, tag, accountId, automationId, EXPORT_MAX_ROWS + 1],
+  );
+  const kept = rows.slice(0, EXPORT_MAX_ROWS);
+  return {
+    count: kept.length,
+    truncated: rows.length > EXPORT_MAX_ROWS, // more than the file holds: narrow it by account, tag or automation
+    csv: csv(
+      ["email", "handle", "name", "platform", "account", "tags", "first_seen"],
+      kept.map((c) => [c.email, c.username, c.name, c.platform, c.handle && c.platform !== "facebook" ? c.handle : c.display_name, c.tags.join("; "), c.first_seen]),
+    ),
+  };
 }
 
 export async function updateContact(deps: InboxDeps, caller: Caller, input: { contact_id?: unknown; email?: unknown; tags?: unknown; notes?: unknown }) {

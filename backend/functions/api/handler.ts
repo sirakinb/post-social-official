@@ -43,7 +43,7 @@ import { mediaLinks } from "../../lib/media/links";
 import { tiktokCreatorInfo } from "../../lib/connections/tiktok-creator";
 import { listAnalytics, postAnalytics, refreshAnalytics } from "../../lib/analytics";
 import { analyticsDashboard } from "../../lib/analytics-dashboard";
-import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../../lib/inbox/inbox";
+import { deleteComment, dmCommenter, getConversation, hideComment, listComments, exportContactEmails, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../../lib/inbox/inbox";
 import { beehiivAutomations, beehiivPublications, connectBeehiiv, createWebhook, deleteIntegration, integrationDeliveries, listIntegrations, testIntegration, updateIntegration } from "../../lib/integrations/integrations";
 import { mailchimpAudiences, mailchimpFinish, mailchimpStart, setMailchimpAudience } from "../../lib/integrations/mailchimp";
 import { automationPosts, createAutomation, deleteAutomation, getAutomation, inboxOn, listAutomations, updateAutomation, type InboxDeps } from "../../lib/inbox/automations";
@@ -507,6 +507,7 @@ async function personRoute(deps: ApiHandlerDeps, request: Request) {
       hide_comment: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => hideComment(inbox, caller, input),
       delete_comment: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => deleteComment(inbox, caller, input),
       contacts: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listContacts(inbox, caller, input),
+      export_contact_emails: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => exportContactEmails(inbox, caller, input),
       update_contact: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => updateContact(inbox, caller, input),
     };
     // A YouTube channel's playlists and its videos after posting (channels that allowed managing them).
