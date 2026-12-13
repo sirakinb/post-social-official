@@ -7,7 +7,7 @@ import { FailedPostActions } from "@/components/beta/failed-post-actions";
 import { ActorMark, type ActorKind } from "@/components/beta/marks";
 import { Label, PlatformMark, Status, Thumb, type Tone } from "@/components/beta/ui";
 import { cn } from "@/lib/utils";
-import { cancel, reschedule } from "./actions";
+import { approve, approveAll, cancel, reschedule } from "./actions";
 
 // What each account's status means, in plain words.
 const STATUS_LABEL: Record<string, string> = {
@@ -30,8 +30,11 @@ export type CalendarPost = {
   by: { kind: string; name: string } | null;
   via: string;
   thumb: { url: string | null; isVideo: boolean } | null;
-  destinations: Array<{ platform: string; status: string; account: string; liveUrl: string | null; drafted?: boolean; accountId?: string; error?: string | null; mayBeLive?: boolean }>;
+  // title, privacy: a YouTube video's title and who will see it.
+  destinations: Array<{ platform: string; status: string; account: string; liveUrl: string | null; drafted?: boolean; accountId?: string; error?: string | null; mayBeLive?: boolean; title?: string | null; privacy?: string | null }>;
 };
+
+const PRIVACY_LABEL: Record<string, string> = { public: "Public", unlisted: "Unlisted", private: "Private" };
 
 const subscribe = () => () => {};
 const DAY = 86_400_000;
@@ -91,7 +94,9 @@ export function monthRange(year: number, month: number) {
 }
 
 // initialView left out: month, or the list on phone-sized screens, where a month is too wide.
-export function CalendarView({ posts, anchor, canEdit, initialView }: { posts: CalendarPost[]; anchor: string; canEdit: boolean; initialView?: CalendarMode }) {
+// waiting: posts that need the person's approval before they go out (one an AI agent prepared
+// for YouTube, say), whatever their date. They are listed above the calendar.
+export function CalendarView({ posts, waiting = [], anchor, canEdit, initialView }: { posts: CalendarPost[]; waiting?: CalendarPost[]; anchor: string; canEdit: boolean; initialView?: CalendarMode }) {
   const router = useRouter();
   // The current minute, read outside render (0 on the server, where the view isn't drawn).
   const minute = useSyncExternalStore(subscribe, () => Math.floor(Date.now() / 60_000), () => 0);
@@ -100,6 +105,19 @@ export function CalendarView({ posts, anchor, canEdit, initialView }: { posts: C
   // Months from the anchor's month (month and list), or weeks from the anchor's week.
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
+  // Approve all: asked for, then confirmed, so one stray click approves nothing.
+  const [confirmAll, setConfirmAll] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [approveError, setApproveError] = useState<string | null>(null);
+  async function approveEvery() {
+    setApproving(true);
+    setApproveError(null);
+    const r = await approveAll(waiting.map((p) => p.id));
+    setApproving(false);
+    setConfirmAll(false);
+    if (!r.ok) setApproveError(r.error ?? "That didn't work. Try again.");
+    router.refresh();
+  }
   // Days showing every post, after "+N more" was clicked (by the day's start time).
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
   const toggleDay = (day: number) =>
@@ -122,7 +140,7 @@ export function CalendarView({ posts, anchor, canEdit, initialView }: { posts: C
   const { start: rangeStart, end: rangeEnd } = range;
   const shown = useMemo(() => posts.filter((p) => Date.parse(p.at) >= rangeStart && Date.parse(p.at) < rangeEnd).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), [posts, rangeStart, rangeEnd]);
   const counts = { scheduled: shown.filter((p) => ["scheduled", "approved"].includes(p.status)).length, live: shown.filter((p) => p.status === "published").length };
-  const selected = posts.find((p) => p.id === open) ?? null;
+  const selected = posts.find((p) => p.id === open) ?? waiting.find((p) => p.id === open) ?? null;
 
   if (!ready) return <div className="p-8 text-ps-subtle">Loading your calendar…</div>;
 
@@ -196,6 +214,44 @@ export function CalendarView({ posts, anchor, canEdit, initialView }: { posts: C
           {canEdit && <Link href="/beta/create" className="inline-flex h-[30px] items-center rounded-lg bg-ps-plum px-3 font-medium text-ps-ground hover:bg-ps-plum-hover">New post</Link>}
         </div>
       </div>
+
+      {waiting.length > 0 && (
+        <section aria-labelledby="waiting-heading" className="rounded-xl border border-ps-line bg-ps-surface">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 pb-2 pt-3">
+            <h2 id="waiting-heading" className="m-0 text-[13px] font-medium">Waiting for your approval</h2>
+            <span className="text-xs text-ps-subtle">These go out only after you approve them.</span>
+            {canEdit && waiting.length > 1 && !confirmAll && (
+              <button type="button" data-attr="approve-all-posts" onClick={() => setConfirmAll(true)} className="ml-auto h-7 flex-none rounded-lg border border-ps-fg/[0.12] px-2.5 text-xs hover:border-ps-fg/25">Approve all</button>
+            )}
+          </div>
+          {confirmAll && (
+            <div role="group" aria-label="Approve all" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-ps-fg/[0.04] px-4 py-2.5">
+              <span className="min-w-0 flex-1 text-xs text-ps-muted">Approve all {waiting.length} posts listed here? Each goes out at its time, or right away if it has none or the time has passed.</span>
+              <button type="button" data-attr="confirm-approve-all-posts" disabled={approving} onClick={approveEvery} className="h-8 flex-none rounded-lg bg-ps-plum px-3 font-medium text-ps-ground hover:bg-ps-plum-hover disabled:opacity-60">{approving ? "Approving…" : `Approve all ${waiting.length}`}</button>
+              <button type="button" disabled={approving} onClick={() => setConfirmAll(false)} className="h-8 flex-none rounded-lg border border-ps-fg/[0.12] px-3 hover:border-ps-fg/25 disabled:opacity-60">Not yet</button>
+            </div>
+          )}
+          {approveError && <p role="alert" className="m-0 border-t border-ps-fg/[0.04] px-4 py-2.5 text-xs text-ps-failed-text">{approveError}</p>}
+          {waiting.map((p) => (
+            <div key={p.id} className="flex items-center gap-3 border-t border-ps-fg/[0.04] px-4 py-2.5">
+              <Thumb url={p.thumb?.url ?? null} isVideo={p.thumb?.isVideo ?? false} size={40} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{p.destinations.find((d) => d.title)?.title || p.caption || "No caption"}</span>
+                <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ps-subtle">
+                  {p.destinations.map((d, i) => (
+                    <span key={i} className="inline-flex min-w-0 items-center gap-1.5">
+                      <PlatformMark platform={d.platform} size={16} className="rounded-[5px]" />
+                      <span className="truncate">{d.account}</span>
+                    </span>
+                  ))}
+                  <span>{p.scheduled ? new Date(p.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Goes out when you approve"}</span>
+                </span>
+              </span>
+              <button type="button" data-attr="review-waiting-post" onClick={() => setOpen(p.id)} className="h-8 flex-none rounded-lg bg-ps-plum px-3 font-medium text-ps-ground hover:bg-ps-plum-hover">Review</button>
+            </div>
+          ))}
+        </section>
+      )}
 
       {view === "list" ? (
         <div className="rounded-xl border border-ps-line bg-ps-surface">
@@ -285,7 +341,7 @@ export function CalendarView({ posts, anchor, canEdit, initialView }: { posts: C
         </div>
       )}
 
-      {selected && <PostCard post={selected} canEdit={canEdit} onClose={() => setOpen(null)} />}
+      {selected && <PostCard post={selected} canEdit={canEdit} now={minute * 60_000} onClose={() => setOpen(null)} />}
     </div>
   );
 }
@@ -306,7 +362,7 @@ function dayLabel(day: number, today: number) {
   return day === today ? `Today · ${d}` : day === today + DAY ? `Tomorrow · ${d}` : d;
 }
 
-function PostCard({ post, canEdit, onClose }: { post: CalendarPost; canEdit: boolean; onClose: () => void }) {
+function PostCard({ post, canEdit, now, onClose }: { post: CalendarPost; canEdit: boolean; now: number; onClose: () => void }) {
   const router = useRouter();
   const [moving, setMoving] = useState(false);
   const [when, setWhen] = useState(toLocalInput(post.at));
@@ -315,6 +371,9 @@ function PostCard({ post, canEdit, onClose }: { post: CalendarPost; canEdit: boo
   const [confirmCancel, setConfirmCancel] = useState(false);
   const s = statusOf(post);
   const editable = canEdit && ["scheduled", "approved", "awaiting_approval"].includes(post.status);
+  const waiting = post.status === "awaiting_approval";
+  // A time that has passed means the post goes out as soon as it is approved.
+  const later = post.scheduled && Date.parse(post.at) > now;
 
   async function act(run: () => Promise<{ ok: boolean; error?: string }>) {
     setBusy(true);
@@ -354,8 +413,10 @@ function PostCard({ post, canEdit, onClose }: { post: CalendarPost; canEdit: boo
             <div className="flex items-center gap-2 text-xs">
               <PlatformMark platform={d.platform} size={18} />
               <span className="min-w-0 flex-1 truncate">{d.account}</span>
+              {waiting && d.privacy && <span className="flex-none text-ps-subtle">{PRIVACY_LABEL[d.privacy] ?? d.privacy}</span>}
               {d.liveUrl?.startsWith("https://") ? <a href={d.liveUrl} target="_blank" rel="noreferrer" className="text-ps-plum-soft hover:text-ps-text">View live ↗</a> : <span className={d.status === "failed" ? "text-ps-failed-text" : "text-ps-subtle"}>{d.drafted ? "in TikTok drafts" : STATUS_LABEL[d.status] ?? d.status.replaceAll("_", " ")}</span>}
             </div>
+            {waiting && d.title && <p className="m-0 line-clamp-2 pl-[26px] text-xs text-ps-muted">{d.title}</p>}
             {d.status === "failed" && (
               <div className="flex flex-col gap-1.5 pl-[26px]">
                 {d.error && (
@@ -388,9 +449,22 @@ function PostCard({ post, canEdit, onClose }: { post: CalendarPost; canEdit: boo
           <button type="button" data-attr="reschedule-post" disabled={busy} onClick={() => act(() => reschedule(post.id, new Date(when).toISOString()))} className="h-8 rounded-lg bg-ps-plum px-3 font-medium text-ps-ground disabled:opacity-60">Move</button>
         </div>
       )}
+      {waiting && (
+        <p className="m-0 border-t border-ps-fg/[0.06] px-4 py-3 text-xs text-ps-muted">
+          {post.destinations.some((d) => d.platform === "youtube")
+            ? "This post goes to YouTube, which asks that you approve each post your AI agent or the API prepares. Nothing goes out until you do."
+            : "This post is waiting for your approval. Nothing goes out until you approve it."}
+          {canEdit ? " Open Edit to see or change everything first." : ""}
+        </p>
+      )}
       {error && <p role="alert" className="m-0 px-4 pb-2 text-xs text-ps-failed-text">{error}</p>}
-      <div className="flex gap-2 border-t border-ps-fg/[0.06] px-4 py-3">
-        {editable && <Link href={`/beta/create?post=${post.id}`} className="inline-flex h-8 flex-1 items-center justify-center rounded-lg bg-ps-plum font-medium text-ps-ground hover:bg-ps-plum-hover">Edit</Link>}
+      <div className="flex flex-wrap gap-2 border-t border-ps-fg/[0.06] px-4 py-3">
+        {editable && waiting && (
+          <button type="button" data-attr="approve-post" disabled={busy} onClick={() => act(() => approve(post.id))} className="h-8 flex-1 whitespace-nowrap rounded-lg bg-ps-plum px-3 font-medium text-ps-ground hover:bg-ps-plum-hover disabled:opacity-60">
+            {later ? "Approve and schedule" : "Approve and publish"}
+          </button>
+        )}
+        {editable && <Link href={`/beta/create?post=${post.id}`} className={cn("inline-flex h-8 flex-1 items-center justify-center rounded-lg", waiting ? "border border-ps-fg/[0.12] hover:border-ps-fg/25" : "bg-ps-plum font-medium text-ps-ground hover:bg-ps-plum-hover")}>Edit</Link>}
         {editable && post.status === "scheduled" && !moving && (
           <button type="button" onClick={() => setMoving(true)} className="h-8 flex-1 rounded-lg border border-ps-fg/[0.12] hover:border-ps-fg/25">Move</button>
         )}

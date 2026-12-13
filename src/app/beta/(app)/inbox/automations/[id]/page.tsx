@@ -44,7 +44,7 @@ export default async function AutomationPage({ params, searchParams }: { params:
   const ws = query.workspace ? `?workspace=${encodeURIComponent(query.workspace)}` : "";
   const back = `/beta/inbox/automations${ws}`;
   const editing = canEdit && query.edit === "1";
-  // Threads and YouTube have no DMs for apps: there the automation's answer is its public reply.
+  // Threads has no DMs for apps: there the automation's answer is its public reply.
   const replyOnly = REPLY_ONLY_PLATFORMS.includes(a.account?.platform ?? "");
   const rate = a.sent && a.dm_buttons.length ? `${Math.round((a.people_clicked / a.sent) * 100)}% of people who got the DM` : undefined;
 
@@ -85,7 +85,7 @@ export default async function AutomationPage({ params, searchParams }: { params:
               <h2 className="m-0 text-[13px] font-medium">Activity</h2>
             </div>
             {activity.length === 0 ? (
-              <p className="m-0 px-4 py-8 text-center text-ps-muted">Nothing yet. Comments that match show up here {a.account?.platform === "youtube" ? "within 15 minutes" : "within seconds"}.</p>
+              <p className="m-0 px-4 py-8 text-center text-ps-muted">Nothing yet. Comments that match show up here within seconds.</p>
             ) : (
               <table className="w-full min-w-[720px] border-collapse text-left">
                 <thead>

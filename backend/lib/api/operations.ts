@@ -19,10 +19,10 @@ import { automationNote, xPriceText } from "../pricing";
 import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../inbox/inbox";
 import { LIMITS, MATCH_MODES, automationPosts, createAutomation, deleteAutomation, getAutomation, listAutomations, updateAutomation, type InboxSwitch } from "../inbox/automations";
 import { YOUTUBE_CATEGORIES } from "../publishing/validate";
-import { CAPTIONS_MAX_CHARS, addYouTubeCaptions, deleteYouTubeCaptions, listYouTubeCaptions } from "../youtube/captions";
-import { createYouTubeChannelSection, deleteYouTubeChannelSection, getYouTubeChannel, listYouTubeChannelSections, removeYouTubeWatermark, setYouTubeBanner, setYouTubeWatermark, updateYouTubeChannel, updateYouTubeChannelSection } from "../youtube/channel";
-import { deleteYouTubePlaylist, listYouTubePlaylistVideos, moveInYouTubePlaylist, removeFromYouTubePlaylist, removeYouTubePlaylistCover, setYouTubePlaylistCover, updateYouTubePlaylist } from "../youtube/playlists";
-import { createYouTubePlaylist, deleteYouTubeVideo, getYouTubeVideo, listYouTubePlaylists, listYouTubeVideos, updateYouTubeVideo } from "../youtube/videos";
+import { listYouTubeCaptions } from "../youtube/captions";
+import { getYouTubeChannel, listYouTubeChannelSections } from "../youtube/channel";
+import { listYouTubePlaylistVideos } from "../youtube/playlists";
+import { getYouTubeVideo, listYouTubePlaylists, listYouTubeVideos } from "../youtube/videos";
 
 export type ApiDeps = {
   sql: Sql;
@@ -162,7 +162,7 @@ const automationFields = {
     },
     description: "Up to 3 link buttons on the DM. Clicks are counted.",
   },
-  comment_reply: { type: "string", maxLength: LIMITS.reply, description: "A public reply to the comment. Optional on Instagram and Facebook, where it is posted after the DM; required on Threads and YouTube, where it is the automation's whole answer. {username} becomes the person's @handle." },
+  comment_reply: { type: "string", maxLength: LIMITS.reply, description: "A public reply to the comment. Optional on Instagram and Facebook, where it is posted after the DM; required on Threads, where it is the automation's whole answer. {username} becomes the person's @handle." },
   comment_reply_variations: { type: "array", maxItems: LIMITS.variations, items: { type: "string", maxLength: LIMITS.reply }, description: "Other versions of the public reply, picked at random." },
   repeat_mode: {
     type: "string",
@@ -180,10 +180,10 @@ const automationOperations: Operation[] = [
     name: "list_automations",
     inbox: true,
     title: "Comment-to-DM automations",
-    description: `Lists the workspace's comment-to-DM automations: when someone comments a keyword on an Instagram or Facebook Page post, they get a DM; on Threads and YouTube, which have no DMs for apps, a public reply. ${AUTOMATION_STATS} paused is set when automations have stopped messaging new people this month (the free people are used up without a card, or the monthly limit for automated DMs is reached), with what to do about it.`,
+    description: `Lists the workspace's comment-to-DM automations: when someone comments a keyword on an Instagram or Facebook Page post, they get a DM; on Threads, which has no DMs for apps, a public reply. (YouTube has no automations: a person answers its comments in the Inbox.) ${AUTOMATION_STATS} paused is set when automations have stopped messaging new people this month (the free people are used up without a card, or the monthly limit for automated DMs is reached), with what to do about it.`,
     method: "GET",
     path: "/v1/automations",
-    input: { properties: { account_id: id("connected Instagram account, Facebook Page, Threads account or YouTube channel") } },
+    input: { properties: { account_id: id("connected Instagram account, Facebook Page or Threads account") } },
     readOnly: true,
     run: (deps, caller, input) => listAutomations({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF, setting: deps.setting }, caller, { ...input, workspace_id: caller.workspaceId }),
   },
@@ -203,10 +203,10 @@ const automationOperations: Operation[] = [
     inbox: true,
     title: "Set up comment-to-DM",
     description:
-      "Creates an automation on an Instagram account or Facebook Page: when someone comments one of the keywords (on one post, or every post), Post Social DMs them, with optional link buttons and an optional public reply. dm_message is required there. Threads and YouTube have no DMs for apps: on a Threads account or a YouTube channel the automation answers with comment_reply only (required; the DM fields are ignored). YouTube comments are read every 15 minutes, so a reply follows within that time, each channel gets up to 30 automatic replies a day, and the channel must have allowed managing comments (reconnect YouTube if create_automation says so). Only use it when the person asked for it; it messages real people.",
+      "Creates an automation on an Instagram account or Facebook Page: when someone comments one of the keywords (on one post, or every post), Post Social DMs them, with optional link buttons and an optional public reply. dm_message is required there. Threads has no DMs for apps: on a Threads account the automation answers with comment_reply only (required; the DM fields are ignored). Automations don't work on a YouTube channel: YouTube asks that a person sends each reply. Only use it when the person asked for it; it messages real people.",
     method: "POST",
     path: "/v1/automations",
-    input: { properties: { account_id: id("connected Instagram account, Facebook Page, Threads account or YouTube channel"), ...automationFields }, required: ["account_id", "name"] },
+    input: { properties: { account_id: id("connected Instagram account, Facebook Page or Threads account"), ...automationFields }, required: ["account_id", "name"] },
     creates: true,
     strict: true,
     openWorld: true,
@@ -243,12 +243,12 @@ const automationOperations: Operation[] = [
     inbox: true,
     title: "Posts an automation can answer",
     description:
-      "Lists an Instagram account's, Facebook Page's, Threads account's or YouTube channel's posts, newest first, to pick one for an automation: its platform_post_id goes in create_automation or update_automation. Read from the platform itself, so it covers every post on the account, including ones made outside Post Social (outside: true, no post_id) and ones posted a moment ago. 24 at a time: pass next_cursor back as cursor for older posts. source is \"saved\" when the platform couldn't be read just now and the list is the posts on file.",
+      "Lists an Instagram account's, Facebook Page's or Threads account's posts, newest first, to pick one for an automation: its platform_post_id goes in create_automation or update_automation. Read from the platform itself, so it covers every post on the account, including ones made outside Post Social (outside: true, no post_id) and ones posted a moment ago. 24 at a time: pass next_cursor back as cursor for older posts. source is \"saved\" when the platform couldn't be read just now and the list is the posts on file.",
     method: "GET",
     path: "/v1/accounts/{account_id}/automation-posts",
     input: {
       properties: {
-        account_id: id("connected Instagram, Facebook Page, Threads or YouTube account"),
+        account_id: id("connected Instagram, Facebook Page or Threads account"),
         cursor: { type: "string", maxLength: 4000, description: "next_cursor from the previous page, for older posts." },
       },
       required: ["account_id"],
@@ -312,7 +312,7 @@ const automationOperations: Operation[] = [
     inbox: true,
     title: "Comments on your posts",
     description:
-      "Lists comments on the workspace's Instagram, Facebook Page, Threads and LinkedIn Page posts and YouTube videos, newest first, with the post, whether it was replied to, DMed (can_dm: Meta allows one DM per comment, within 7 days) or hidden. filter unreplied shows the ones still waiting. YouTube: every video on the channel counts, the last 30 days of comments are kept, new ones arrive within 15 minutes (within an hour on a channel with no comments in the last week and no automation), and comments YouTube is holding for review are listed as hidden (hide_comment with hidden: false approves one).",
+      "Lists comments on the workspace's Instagram, Facebook Page, Threads and LinkedIn Page posts and YouTube videos, newest first, with the post, whether it was replied to, DMed (can_dm: Meta allows one DM per comment, within 7 days) or hidden. filter unreplied shows the ones still waiting. YouTube: every video on the channel counts, the last 30 days of comments are kept, new ones arrive within 15 minutes (within an hour on a channel with no comments in the last week and no automation), and comments YouTube is holding for review are listed as hidden. YouTube comments can be read but not acted on from here: YouTube asks that a person replies to, hides and deletes them, which they do in Post Social's Inbox. For a YouTube comment, suggest the reply to the person instead.",
     method: "GET",
     path: "/v1/comments",
     input: {
@@ -330,7 +330,7 @@ const automationOperations: Operation[] = [
     name: "reply_to_comment",
     inbox: true,
     title: "Reply to a comment",
-    description: "Posts a public reply under a comment, as the account. Only post what the person asked for.",
+    description: "Posts a public reply under a comment, as the account. Only post what the person asked for. Not for YouTube comments: a person sends those replies in Post Social's Inbox, so give them the reply you suggest.",
     method: "POST",
     path: "/v1/comments/{comment_id}/replies",
     input: { properties: { comment_id: id("comment"), text: { type: "string", maxLength: 1000, description: "The reply to post." } }, required: ["comment_id", "text"] },
@@ -360,7 +360,7 @@ const automationOperations: Operation[] = [
     name: "hide_comment",
     inbox: true,
     title: "Hide or unhide a comment",
-    description: "Hides a comment from everyone except its writer (hidden: true), or shows it again (hidden: false). Nothing is deleted. On YouTube, hiding holds the comment for review and showing it approves it. LinkedIn doesn't allow hiding (check can_hide).",
+    description: "Hides a comment from everyone except its writer (hidden: true), or shows it again (hidden: false). Nothing is deleted. LinkedIn doesn't allow hiding (check can_hide). Not for YouTube comments: a person hides or approves those in Post Social's Inbox.",
     method: "POST",
     path: "/v1/comments/{comment_id}/hide",
     input: { properties: { comment_id: id("comment"), hidden: { type: "boolean", default: true, description: "true hides the comment; false shows it again." } }, required: ["comment_id"] },
@@ -375,7 +375,7 @@ const automationOperations: Operation[] = [
     inbox: true,
     title: "Delete a comment",
     description:
-      "Deletes a comment on an Instagram, Facebook Page or LinkedIn Page post or a YouTube video for good: someone's comment, or one of the account's own replies (listed under each comment as replies). It can't be undone. On YouTube, removing someone's comment also hides the replies under it. Threads doesn't allow this; hide the reply instead.",
+      "Deletes a comment on an Instagram, Facebook Page or LinkedIn Page post for good: someone's comment, or one of the account's own replies (listed under each comment as replies). It can't be undone. Threads doesn't allow this; hide the reply instead. Not for YouTube comments: a person removes those in Post Social's Inbox.",
     method: "DELETE",
     path: "/v1/comments/{comment_id}",
     input: { properties: { comment_id: id("comment") }, required: ["comment_id"] },
@@ -418,55 +418,23 @@ const automationOperations: Operation[] = [
   },
 ];
 
-// A YouTube channel after posting: its playlists, and changing or deleting a video that is up.
+// A YouTube channel, to read: its videos, playlists, subtitles and page. An AI agent can't change
+// any of it. YouTube's API policies (III.I.15, III.I.2, III.E.3.d) want each change made by the
+// channel's owner, so those are done by a person in the web app, and a post to YouTube from an
+// agent waits for the person's approval (needsApproval in ../publishing/service.ts).
+const YOUTUBE_READ_ONLY = "To read only: a person changes the channel themselves in Post Social (YouTube's rule for apps), so say what you would change and they do it.";
 const youtubeChannel = id("connected YouTube channel");
 const youtubeVideoId: JsonSchema = { type: "string", maxLength: 20, description: "The YouTube video's id: the part after watch?v= or /shorts/ in its link, or a post's platform id from get_post." };
-const youtubeVideoFields: Record<string, JsonSchema> = {
-  title: { type: "string", maxLength: 100, description: "The new title (up to 100 characters, no < or >)." },
-  description: { type: "string", maxLength: 5000, description: "The new description (up to 5,000 characters, no < or >)." },
-  tags: { type: "array", maxItems: 100, items: { type: "string", maxLength: 100 }, description: "The full list of tags; it replaces the current one (500 characters in all). An empty list clears them." },
-  category: { type: "string", enum: Object.keys(YOUTUBE_CATEGORIES), description: "The video's category." },
-  privacy_status: { type: "string", enum: ["public", "unlisted", "private"], description: "Who can see the video." },
-  made_for_kids: { type: "boolean", description: "Whether the video is made for kids (YouTube turns off comments and some features on those)." },
-  playlist_id: { type: "string", maxLength: 64, description: "Adds the video to this playlist (an id from list_youtube_playlists)." },
-  publish_at: { type: ["string", "null"], description: "YouTube's own scheduling: the time YouTube makes the video public (ISO 8601 with a time zone, at least 5 minutes from now). Only for a video that is private and has never been public. null calls a planned release off; the video stays private." },
-  thumbnail_media_id: { type: "string", format: "uuid", description: "A JPEG or PNG in the media library (up to 10 MB, from list_media) to set as the video's thumbnail. YouTube only allows custom thumbnails on channels that have unlocked them, usually by verifying a phone number." },
-  contains_synthetic_media: { type: "boolean", description: "Whether the video has realistic altered or AI-made content, which YouTube asks creators to declare." },
-  paid_promotion: { type: "boolean", description: "Whether the video contains a paid promotion (a sponsorship, product placement or endorsement)." },
-  embeddable: { type: "boolean", description: "Whether other sites may embed the video." },
-  public_stats_viewable: { type: "boolean", description: "Whether the extended stats on the watch page are public." },
-  license: { type: "string", enum: ["youtube", "creative_commons"], description: "The video's license." },
-  language: { type: "string", maxLength: 20, description: "The language of the title and description, e.g. en, es or pt-BR." },
-  audio_language: { type: "string", maxLength: 20, description: "The language spoken in the video, e.g. en or pt-BR." },
-  recording_date: { type: "string", description: "The day it was recorded, as YYYY-MM-DD." },
-  translations: {
-    type: "object",
-    description: "The title and description in other languages, keyed by language code: { \"es\": { \"title\": \"…\", \"description\": \"…\" } } adds or replaces Spanish, { \"es\": null } removes it. Languages not named stay as they are. The video's own language has to be set first (language).",
-    additionalProperties: {
-      type: ["object", "null"],
-      properties: { title: { type: "string", maxLength: 100, description: "The title in that language." }, description: { type: "string", maxLength: 5000, description: "The description in that language." } },
-      required: ["title"],
-    },
-  },
-};
-const libraryImageId = (what: string): JsonSchema => ({ type: "string", format: "uuid", description: `A JPEG or PNG in the media library (from list_media): ${what}` });
-const sectionFields: Record<string, JsonSchema> = {
-  type: { type: "string", enum: ["recent_uploads", "popular_uploads", "all_playlists", "single_playlist", "multiple_playlists", "live_now", "upcoming_live", "past_live", "subscriptions", "channels"], description: "What the section shows." },
-  title: { type: "string", maxLength: 100, description: "The section's heading. Used for multiple_playlists and channels sections." },
-  position: { type: "integer", minimum: 1, maximum: 10, description: "Where it sits on the page: 1 is the top. Left out, a new section goes last." },
-  playlist_ids: { type: "array", maxItems: 100, items: { type: "string", maxLength: 64 }, description: "The playlists to show (ids from list_youtube_playlists): exactly one for single_playlist, one or more for multiple_playlists. They must be public." },
-  channel_ids: { type: "array", maxItems: 100, items: { type: "string", maxLength: 64 }, description: "The channels to feature, for a channels section (ids that start with UC)." },
-};
 const youtubePlaylistId: JsonSchema = { type: "string", maxLength: 64, description: "The playlist's id, from list_youtube_playlists." };
 const youtubeCursor: JsonSchema = { type: "string", maxLength: 200, description: "next_cursor from the previous page." };
-const YOUTUBE_NEEDS = "The channel must have allowed managing it: if the answer says to reconnect YouTube, the person does that on the Accounts page.";
+const YOUTUBE_NEEDS = `The channel must have allowed managing it: if the answer says to reconnect YouTube, the person does that on the Accounts page. ${YOUTUBE_READ_ONLY}`;
 const youtubeDeps = (deps: ApiDeps) => ({ sql: deps.sql, setting: deps.setting, r2: deps.r2 });
 const youtubeOperations: Operation[] = [
   {
     name: "list_youtube_playlists",
     youtube: true,
     title: "A YouTube channel's playlists",
-    description: `Lists a YouTube channel's playlists (id, title, how many videos, who can see it), 50 at a time: pass next_cursor back as cursor for more. A playlist's id goes in create_post's youtube options (playlist_id) or update_youtube_video. ${YOUTUBE_NEEDS}`,
+    description: `Lists a YouTube channel's playlists (id, title, how many videos, who can see it), 50 at a time: pass next_cursor back as cursor for more. A playlist's id goes in create_post's youtube options (playlist_id). ${YOUTUBE_NEEDS}`,
     method: "GET",
     path: "/v1/accounts/{account_id}/youtube/playlists",
     input: { properties: { account_id: youtubeChannel, cursor: { type: "string", maxLength: 200, description: "next_cursor from the previous page." } }, required: ["account_id"] },
@@ -474,73 +442,15 @@ const youtubeOperations: Operation[] = [
     run: (deps, caller, input) => listYouTubePlaylists(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
   },
   {
-    name: "create_youtube_playlist",
-    youtube: true,
-    title: "Create a YouTube playlist",
-    description: `Creates a playlist on a YouTube channel. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
-    method: "POST",
-    path: "/v1/accounts/{account_id}/youtube/playlists",
-    input: {
-      properties: {
-        account_id: youtubeChannel,
-        title: { type: "string", maxLength: 150, description: "The playlist's name." },
-        description: { type: "string", maxLength: 5000, description: "What the playlist is about." },
-        privacy_status: { type: "string", enum: ["public", "unlisted", "private"], default: "public", description: "Who can see the playlist." },
-      },
-      required: ["account_id", "title"],
-    },
-    creates: true,
-    strict: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => createYouTubePlaylist(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
     name: "list_youtube_videos",
     youtube: true,
     title: "A YouTube channel's videos",
-    description: `Lists every video on a YouTube channel, newest first, 50 at a time: public, unlisted and private, posted through Post Social or not, each with its id, title, who can see it, a planned release time, length, and views, likes and comments. Pass next_cursor back as cursor for older ones. A video's id goes to get_youtube_video or update_youtube_video. ${YOUTUBE_NEEDS}`,
+    description: `Lists every video on a YouTube channel, newest first, 50 at a time: public, unlisted and private, posted through Post Social or not, each with its id, title, who can see it, a planned release time, length, and views, likes and comments. Pass next_cursor back as cursor for older ones. A video's id goes to get_youtube_video. ${YOUTUBE_NEEDS}`,
     method: "GET",
     path: "/v1/accounts/{account_id}/youtube/videos",
     input: { properties: { account_id: youtubeChannel, cursor: youtubeCursor }, required: ["account_id"] },
     readOnly: true,
     run: (deps, caller, input) => listYouTubeVideos(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
-    name: "update_youtube_playlist",
-    youtube: true,
-    title: "Change a YouTube playlist",
-    description: `Renames a playlist on the channel, or changes its description or who can see it. Send only what should change. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
-    method: "PATCH",
-    path: "/v1/accounts/{account_id}/youtube/playlists/{playlist_id}",
-    input: {
-      properties: {
-        account_id: youtubeChannel,
-        playlist_id: youtubePlaylistId,
-        title: { type: "string", maxLength: 150, description: "The playlist's new name." },
-        description: { type: "string", maxLength: 5000, description: "What the playlist is about." },
-        privacy_status: { type: "string", enum: ["public", "unlisted", "private"], description: "Who can see the playlist." },
-      },
-      required: ["account_id", "playlist_id"],
-    },
-    strict: true,
-    destructive: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => updateYouTubePlaylist(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
-    name: "delete_youtube_playlist",
-    youtube: true,
-    title: "Delete a YouTube playlist",
-    description: `Deletes a playlist from the channel for good. Its videos stay on the channel. It can't be undone, so only when the person clearly asked for this playlist to be deleted. ${YOUTUBE_NEEDS}`,
-    method: "DELETE",
-    path: "/v1/accounts/{account_id}/youtube/playlists/{playlist_id}",
-    input: { properties: { account_id: youtubeChannel, playlist_id: youtubePlaylistId }, required: ["account_id", "playlist_id"] },
-    destructive: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => deleteYouTubePlaylist(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
   },
   {
     name: "list_youtube_playlist_videos",
@@ -554,60 +464,6 @@ const youtubeOperations: Operation[] = [
     run: (deps, caller, input) => listYouTubePlaylistVideos(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
   },
   {
-    name: "move_in_youtube_playlist",
-    youtube: true,
-    title: "Move a video within a YouTube playlist",
-    description: `Moves a video to a place in a playlist: position 1 is first. To add a video to a playlist, use update_youtube_video with playlist_id. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
-    method: "PATCH",
-    path: "/v1/accounts/{account_id}/youtube/playlists/{playlist_id}/videos/{video_id}",
-    input: { properties: { account_id: youtubeChannel, playlist_id: youtubePlaylistId, video_id: youtubeVideoId, position: { type: "integer", minimum: 1, maximum: 5000, description: "Where the video goes: 1 is first." } }, required: ["account_id", "playlist_id", "video_id", "position"] },
-    strict: true,
-    destructive: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => moveInYouTubePlaylist(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
-    name: "remove_from_youtube_playlist",
-    youtube: true,
-    title: "Take a video out of a YouTube playlist",
-    description: `Takes a video out of one of the channel's playlists. The video itself stays on the channel. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
-    method: "DELETE",
-    path: "/v1/accounts/{account_id}/youtube/playlists/{playlist_id}/videos/{video_id}",
-    input: { properties: { account_id: youtubeChannel, playlist_id: youtubePlaylistId, video_id: youtubeVideoId }, required: ["account_id", "playlist_id", "video_id"] },
-    destructive: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => removeFromYouTubePlaylist(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
-    name: "set_youtube_playlist_cover",
-    youtube: true,
-    title: "Set a YouTube playlist's cover",
-    description: `Gives a playlist its own cover image in place of its first video's thumbnail. A playlist has one cover: setting another replaces it. YouTube only allows this on channels that can use custom thumbnails. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
-    method: "POST",
-    path: "/v1/accounts/{account_id}/youtube/playlists/{playlist_id}/cover",
-    input: { properties: { account_id: youtubeChannel, playlist_id: youtubePlaylistId, media_id: libraryImageId("square, up to 50 MB.") }, required: ["account_id", "playlist_id", "media_id"] },
-    strict: true,
-    destructive: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => setYouTubePlaylistCover(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
-    name: "remove_youtube_playlist_cover",
-    youtube: true,
-    title: "Remove a YouTube playlist's cover",
-    description: `Takes a playlist's own cover image off; YouTube shows its first video's thumbnail again. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
-    method: "DELETE",
-    path: "/v1/accounts/{account_id}/youtube/playlists/{playlist_id}/cover",
-    input: { properties: { account_id: youtubeChannel, playlist_id: youtubePlaylistId }, required: ["account_id", "playlist_id"] },
-    destructive: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => removeYouTubePlaylistCover(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
     name: "get_youtube_channel",
     youtube: true,
     title: "A YouTube channel's details",
@@ -619,128 +475,15 @@ const youtubeOperations: Operation[] = [
     run: (deps, caller, input) => getYouTubeChannel(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
   },
   {
-    name: "update_youtube_channel",
-    youtube: true,
-    title: "Change a YouTube channel's details",
-    description: `Changes the channel's description, keywords, country or trailer. Send only what should change; the rest stays as it is. The channel's name and handle can only be changed in YouTube itself. Only make the changes the person asked for: they show publicly. ${YOUTUBE_NEEDS}`,
-    method: "PATCH",
-    path: "/v1/accounts/{account_id}/youtube/channel",
-    input: {
-      properties: {
-        account_id: youtubeChannel,
-        description: { type: "string", maxLength: 1000, description: "What the channel is about (up to 1,000 characters, no < or >)." },
-        keywords: { type: "string", maxLength: 500, description: "Words people might search for, separated by spaces; put a phrase in quotes." },
-        country: { type: "string", maxLength: 2, description: "The channel's country as a two-letter code, e.g. US." },
-        trailer_video_id: { type: "string", maxLength: 20, description: "The video shown to people who haven't subscribed (one of the channel's public videos). An empty string takes the trailer away." },
-      },
-      required: ["account_id"],
-    },
-    strict: true,
-    destructive: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => updateYouTubeChannel(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
-    name: "set_youtube_banner",
-    youtube: true,
-    title: "Set a YouTube channel's banner",
-    description: `Sets the banner across the top of the channel from an image in the media library. It replaces the current banner. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
-    method: "POST",
-    path: "/v1/accounts/{account_id}/youtube/channel/banner",
-    input: { properties: { account_id: youtubeChannel, media_id: libraryImageId("16:9, at least 2048 × 1152 (2560 × 1440 works best), up to 6 MB.") }, required: ["account_id", "media_id"] },
-    strict: true,
-    destructive: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => setYouTubeBanner(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
-    name: "set_youtube_watermark",
-    youtube: true,
-    title: "Set the watermark on a YouTube channel's videos",
-    description: `Sets the small image shown in the corner of every video on the channel, which viewers can click to subscribe. It replaces the current one. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
-    method: "POST",
-    path: "/v1/accounts/{account_id}/youtube/channel/watermark",
-    input: {
-      properties: {
-        account_id: youtubeChannel,
-        media_id: libraryImageId("square, 150 to 1920 pixels a side, up to 1 MB."),
-        show: { type: "string", enum: ["whole_video", "from_start", "last_seconds"], default: "whole_video", description: "When it shows: the whole video, from a moment after the start (seconds), or only for the last seconds of the video." },
-        seconds: { type: "number", minimum: 1, description: "With from_start: how many seconds in it appears. With last_seconds: how many seconds before the end." },
-      },
-      required: ["account_id", "media_id"],
-    },
-    strict: true,
-    destructive: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => setYouTubeWatermark(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
-    name: "remove_youtube_watermark",
-    youtube: true,
-    title: "Remove the watermark from a YouTube channel's videos",
-    description: `Takes the watermark off the channel's videos. Only one that was set through Post Social (or another app) can be removed this way; one set in YouTube Studio is removed there. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
-    method: "DELETE",
-    path: "/v1/accounts/{account_id}/youtube/channel/watermark",
-    input: { properties: { account_id: youtubeChannel }, required: ["account_id"] },
-    destructive: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => removeYouTubeWatermark(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
     name: "list_youtube_channel_sections",
     youtube: true,
     title: "The sections on a YouTube channel's home page",
-    description: `Lists the sections on the channel's home page in order: what each shows (recent uploads, a playlist, several playlists and so on), its heading and its playlists. A type of "other" is a section YouTube doesn't name for apps, like Shorts: it can be removed but not changed. A channel can have ten. ${YOUTUBE_NEEDS}`,
+    description: `Lists the sections on the channel's home page in order: what each shows (recent uploads, a playlist, several playlists and so on), its heading and its playlists. A type of "other" is a section YouTube doesn't name for apps, like Shorts. A channel can have ten. ${YOUTUBE_NEEDS}`,
     method: "GET",
     path: "/v1/accounts/{account_id}/youtube/channel/sections",
     input: { properties: { account_id: youtubeChannel }, required: ["account_id"] },
     readOnly: true,
     run: (deps, caller, input) => listYouTubeChannelSections(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
-    name: "create_youtube_channel_section",
-    youtube: true,
-    title: "Add a section to a YouTube channel's home page",
-    description: `Adds a section to the channel's home page and answers with all of the page's sections. A channel can have ten. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
-    method: "POST",
-    path: "/v1/accounts/{account_id}/youtube/channel/sections",
-    input: { properties: { account_id: youtubeChannel, ...sectionFields }, required: ["account_id", "type"] },
-    creates: true,
-    strict: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => createYouTubeChannelSection(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
-    name: "update_youtube_channel_section",
-    youtube: true,
-    title: "Change a section on a YouTube channel's home page",
-    description: `Changes a section's heading, what it shows, its playlists or its place on the page, and answers with all of the page's sections. Send only what should change. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
-    method: "PATCH",
-    path: "/v1/accounts/{account_id}/youtube/channel/sections/{section_id}",
-    input: { properties: { account_id: youtubeChannel, section_id: { type: "string", maxLength: 200, description: "The section's id, from list_youtube_channel_sections." }, ...sectionFields }, required: ["account_id", "section_id"] },
-    strict: true,
-    destructive: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => updateYouTubeChannelSection(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
-    name: "delete_youtube_channel_section",
-    youtube: true,
-    title: "Remove a section from a YouTube channel's home page",
-    description: `Removes a section from the channel's home page. The videos and playlists it showed are not affected. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
-    method: "DELETE",
-    path: "/v1/accounts/{account_id}/youtube/channel/sections/{section_id}",
-    input: { properties: { account_id: youtubeChannel, section_id: { type: "string", maxLength: 200, description: "The section's id, from list_youtube_channel_sections." } }, required: ["account_id", "section_id"] },
-    destructive: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => deleteYouTubeChannelSection(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
   },
   {
     name: "list_youtube_captions",
@@ -754,42 +497,6 @@ const youtubeOperations: Operation[] = [
     run: (deps, caller, input) => listYouTubeCaptions(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
   },
   {
-    name: "add_youtube_captions",
-    youtube: true,
-    title: "Add subtitles to a YouTube video",
-    description: `Adds a subtitle track to a video from a subtitle file's text: SubRip (.srt) or WebVTT (.vtt), with times, up to ${CAPTIONS_MAX_CHARS.toLocaleString("en-US")} characters. One track per language and name: to replace one, delete it first. Adding a track is costly for YouTube, so it counts as several of the channel's changes for the day. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
-    method: "POST",
-    path: "/v1/accounts/{account_id}/youtube/videos/{video_id}/captions",
-    input: {
-      properties: {
-        account_id: youtubeChannel,
-        video_id: youtubeVideoId,
-        language: { type: "string", maxLength: 20, description: "The subtitles' language, e.g. en, es or pt-BR." },
-        name: { type: "string", maxLength: 150, description: "A name for the track, shown in YouTube's subtitle menu next to the language. Usually left out." },
-        content: { type: "string", maxLength: CAPTIONS_MAX_CHARS, description: "The whole subtitle file as text (.srt or .vtt)." },
-      },
-      required: ["account_id", "video_id", "language", "content"],
-    },
-    creates: true,
-    strict: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => addYouTubeCaptions(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
-    name: "delete_youtube_captions",
-    youtube: true,
-    title: "Delete a subtitle track from a YouTube video",
-    description: `Deletes one subtitle track (an id from list_youtube_captions) for good. YouTube's automatic captions can't be deleted this way. Only when the person asked for it. ${YOUTUBE_NEEDS}`,
-    method: "DELETE",
-    path: "/v1/accounts/{account_id}/youtube/captions/{caption_id}",
-    input: { properties: { account_id: youtubeChannel, caption_id: { type: "string", maxLength: 200, description: "The subtitle track's id, from list_youtube_captions." } }, required: ["account_id", "caption_id"] },
-    destructive: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => deleteYouTubeCaptions(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
     name: "get_youtube_video",
     youtube: true,
     title: "A YouTube video's details",
@@ -799,33 +506,6 @@ const youtubeOperations: Operation[] = [
     input: { properties: { account_id: youtubeChannel, video_id: youtubeVideoId }, required: ["account_id", "video_id"] },
     readOnly: true,
     run: (deps, caller, input) => getYouTubeVideo(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
-    name: "update_youtube_video",
-    youtube: true,
-    title: "Change a YouTube video",
-    description: `Changes a video that is already on YouTube: its title, description, tags, category, who can see it, when YouTube releases it (publish_at), its thumbnail, what it declares (made for kids, altered or AI-made content, paid promotion), embedding, license and languages, its title and description in other languages (translations), and can add it to a playlist. Send only what should change; everything else stays as it is. Chapters are timestamps in the description: at least three, starting at 0:00, each chapter 10 seconds or longer (the answer's chapters_note says when they won't work). If the answer carries playlist_error or thumbnail_error, the other changes were saved but that one wasn't. End screens, cards, ad breaks and comment settings can't be changed by any app: give the person the video's studio_url for those. Only make the changes the person asked for: they show publicly. ${YOUTUBE_NEEDS}`,
-    method: "PATCH",
-    path: "/v1/accounts/{account_id}/youtube/videos/{video_id}",
-    input: { properties: { account_id: youtubeChannel, video_id: youtubeVideoId, ...youtubeVideoFields }, required: ["account_id", "video_id"] },
-    strict: true,
-    destructive: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => updateYouTubeVideo(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
-    name: "delete_youtube_video",
-    youtube: true,
-    title: "Delete a YouTube video",
-    description: `Deletes a video from YouTube for good, with its views, likes and comments. It can't be undone, so only when the person clearly asked for this video to be deleted. To take it out of view instead, set privacy_status private with update_youtube_video. Post Social keeps its own record of the post. ${YOUTUBE_NEEDS}`,
-    method: "DELETE",
-    path: "/v1/accounts/{account_id}/youtube/videos/{video_id}",
-    input: { properties: { account_id: youtubeChannel, video_id: youtubeVideoId }, required: ["account_id", "video_id"] },
-    destructive: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => deleteYouTubeVideo(youtubeDeps(deps), caller, { ...input, workspace_id: caller.workspaceId }),
   },
 ];
 
@@ -877,11 +557,15 @@ const MEDIA_FIELDS =
   "media (in order: id, media_type, mime_type, name, status, width, height, duration_seconds, url and thumbnail_url; url and thumbnail_url are temporary view links valid 1 hour, null until the item is ready; thumbnail_url is the image itself or a video's poster frame).";
 
 // A plain next step for an AI to relay, based on where the post ended up.
-function nextStep(post: { status: string; scheduled_at: string | null }) {
+function nextStep(post: { status: string; scheduled_at: string | null; destinations?: Array<{ platform?: unknown }> }) {
   switch (post.status) {
     case "draft":
       return "Saved as a draft. Call publish_post to send it (or schedule it).";
     case "awaiting_approval":
+      // YouTube's rule for apps: the person approves each post an AI agent or the API prepares.
+      if (post.destinations?.some((d) => d.platform === "youtube")) {
+        return "Nothing has gone out yet. A post to YouTube waits for the person's approval: they open the Calendar in Post Social, check the post and press Approve, and it then goes out (at its scheduled time, if it has one). Tell them it is waiting. Any other accounts on this post wait with it.";
+      }
       return "Waiting for approval in Post Social before it goes out (this account is set to ask first).";
     case "scheduled":
       return `Scheduled for ${post.scheduled_at}.`;
@@ -1194,7 +878,7 @@ export const operations: Operation[] = [
     creates: true,
     title: "Create a post",
     description:
-      'Creates a post for one or more accounts. It is sent only when you say when: scheduled_at publishes at that time, publish: "now" publishes right away. Without either (or with draft: true) it is only saved as a draft and nothing is posted; tell the person, and call publish_post when they want it sent. To schedule a series, call it once per post with each time. Unknown fields are refused. The result\'s next_step says what happens. If the post has problems it is saved as a draft and the problems are returned.',
+      'Creates a post for one or more accounts. It is sent only when you say when: scheduled_at publishes at that time, publish: "now" publishes right away. Without either (or with draft: true) it is only saved as a draft and nothing is posted; tell the person, and call publish_post when they want it sent. To schedule a series, call it once per post with each time. Unknown fields are refused. The result\'s next_step says what happens. If the post has problems it is saved as a draft and the problems are returned. A post that goes to a YouTube channel is never sent on your word alone: it waits for the person to approve it in Post Social (YouTube\'s rule for apps), and every account on that post waits with it. So put YouTube in a post of its own when the other accounts should go out right away, and tell the person their YouTube post is waiting for them.',
     method: "POST",
     path: "/v1/posts",
     input: { properties: createPostInput, required: ["destinations"] },
@@ -1263,7 +947,7 @@ export const operations: Operation[] = [
     name: "update_post",
     title: "Edit a post",
     description:
-      "Edits a draft, a post waiting for approval, or a scheduled post: its caption, time, media or accounts. Only the fields you pass change; media_ids and destinations each replace the whole list (to swap an image, upload the new one and pass its id in media_ids). To change a scheduled post, edit it here instead of creating a new post, which would publish twice. Editing an approved or scheduled post may send it back for approval.",
+      "Edits a draft, a post waiting for approval, or a scheduled post: its caption, time, media or accounts. Only the fields you pass change; media_ids and destinations each replace the whole list (to swap an image, upload the new one and pass its id in media_ids). To change a scheduled post, edit it here instead of creating a new post, which would publish twice. Editing an approved or scheduled post may send it back for approval; one that goes to YouTube always goes back for the person's approval.",
     method: "PATCH",
     path: "/v1/posts/{post_id}",
     input: { properties: { post_id: id("post"), ...postBody }, required: ["post_id"] },
@@ -1274,7 +958,7 @@ export const operations: Operation[] = [
   {
     name: "publish_post",
     title: "Send a draft",
-    description: "Publishes a draft now, or schedules it with scheduled_at.",
+    description: "Publishes a draft now, or schedules it with scheduled_at. A post that goes to YouTube waits for the person's approval in Post Social first (see create_post); next_step says so.",
     method: "POST",
     path: "/v1/posts/{post_id}/publish",
     input: { properties: { post_id: id("post"), scheduled_at: { ...schedule, description: `${schedule.description} Leave out to publish now.` } }, required: ["post_id"] },
@@ -1286,7 +970,7 @@ export const operations: Operation[] = [
   {
     name: "reschedule_post",
     title: "Move a scheduled post",
-    description: "Changes the time of a scheduled post that has not started sending.",
+    description: "Changes the time of a scheduled post that has not started sending. Moving a post that goes to YouTube sends it back for the person's approval.",
     method: "POST",
     path: "/v1/posts/{post_id}/reschedule",
     input: { properties: { post_id: id("post"), scheduled_at: { ...schedule, description: "The new time, ISO 8601 with a timezone." } }, required: ["post_id", "scheduled_at"] },

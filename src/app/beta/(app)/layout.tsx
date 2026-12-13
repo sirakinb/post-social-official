@@ -22,14 +22,15 @@ export default async function BetaAppLayout({ children }: { children: React.Reac
   let started: number | null = null;
   let noAccounts = false;
   let inbox = false;
+  let waiting = 0;
   if (workspace) {
     const showSteps = workspace.role !== "reviewer" && !jar.get(GET_STARTED_HIDDEN_COOKIE);
     // The plan and this month's posts: from our API, or (until every environment has
     // moved) straight from the database with the person's InsForge session.
-    const planAndUsage = async (): Promise<{ plan: { name: string; max_posts_per_month: number } | null; used: number }> => {
+    const planAndUsage = async (): Promise<{ plan: { name: string; max_posts_per_month: number } | null; used: number; waiting?: number }> => {
       if (pageReadsViaApi()) {
         const frame = await loadFrame(workspace.id);
-        return { plan: frame?.plan ?? null, used: frame?.posts_published ?? 0 };
+        return { plan: frame?.plan ?? null, used: frame?.posts_published ?? 0, waiting: frame?.waiting ?? 0 };
       }
       const [{ data: planRow }, { data: usage }] = await Promise.all([
         client.database.from("workspace_plans").select("plans(name, max_posts_per_month)").eq("workspace_id", workspace.id).maybeSingle(),
@@ -38,12 +39,13 @@ export default async function BetaAppLayout({ children }: { children: React.Reac
       const published = ((usage ?? []) as Array<{ event_type: string; quantity: number }>).find((u) => u.event_type === "post_published");
       return { plan: (planRow as { plans: { name: string; max_posts_per_month: number } | null } | null)?.plans ?? null, used: Number(published?.quantity ?? 0) };
     };
-    const [{ plan: p, used }, steps, inboxStatus] = await Promise.all([
+    const [{ plan: p, used, waiting: waitingPosts }, steps, inboxStatus] = await Promise.all([
       planAndUsage(),
       showSteps ? loadGetStarted(client, workspace.id) : null,
       callServer<{ enabled: boolean }>("inbox_status", { workspace_id: workspace.id }),
     ]);
     inbox = Boolean(inboxStatus?.enabled);
+    waiting = workspace.role === "reviewer" ? 0 : (waitingPosts ?? 0);
     if (steps && stepsDone(steps) < 3) started = stepsDone(steps);
     noAccounts = steps ? !steps.account : false;
     const now = new Date();
@@ -68,6 +70,7 @@ export default async function BetaAppLayout({ children }: { children: React.Reac
         signOut={signOut}
         analytics={analyticsEnabled()}
         inbox={inbox}
+        waiting={waiting}
       />
       <div className="min-w-0 flex-1">
         {/* The light/dark switch, top right above every page. */}

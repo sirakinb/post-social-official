@@ -49,7 +49,7 @@ export default async function AutomationsPage({ searchParams }: { searchParams: 
           <div className="grid gap-px overflow-hidden rounded-t-xl bg-ps-line sm:grid-cols-3">
             {(
               [
-                ["Pick a post", "Any post on your Instagram, Facebook, Threads or YouTube account, or every post."],
+                ["Pick a post", "Any post on your Instagram, Facebook or Threads account, or every post."],
                 ["Choose a keyword", "A word like GUIDE that people comment to get your link."],
                 ["Write the DM", "Everyone who comments it gets your message, with link buttons you can track."],
               ] as const
@@ -89,7 +89,7 @@ export default async function AutomationsPage({ searchParams }: { searchParams: 
                 <tr key={a.id} className="border-b border-ps-line last:border-0 hover:bg-ps-fg/[0.02]">
                   <td className="px-4 py-3">
                     <Link href={`/beta/inbox/automations/${a.id}${q}`} className="flex items-center gap-2.5 text-ps-text hover:underline">
-                      <PlatformMark platform={a.account && ["facebook", "threads", "youtube"].includes(a.account.platform) ? a.account.platform : "instagram"} size={18} />
+                      <PlatformMark platform={a.account && ["facebook", "threads"].includes(a.account.platform) ? a.account.platform : "instagram"} size={18} />
                       <span className="flex flex-col">
                         <span className="font-medium">{a.name}</span>
                         <span className="text-xs text-ps-subtle">{a.account ? accountName(a.account) : null}</span>

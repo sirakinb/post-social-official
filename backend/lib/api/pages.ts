@@ -39,13 +39,15 @@ export type AppFrame = {
   posts_published: number;
   // The three steps from sign-up to a first post.
   steps: { account: boolean; ai: boolean; post: boolean };
+  // Posts waiting for the person's approval (the sidebar counts them on Calendar).
+  waiting: number;
 };
 
 // What every page of the signed-in app shows around the page itself.
 export async function appFrame(sql: Sql, caller: Caller, input: { workspace_id?: unknown }): Promise<AppFrame> {
   const workspaceId = requireUuid(input.workspace_id, "Workspace");
   await membership(sql, personOnly(caller), workspaceId, false);
-  const [row] = await sql<{ plan: AppFrame["plan"]; posts_published: string | number; account: boolean; app: boolean; key: boolean; post: boolean }>(
+  const [row] = await sql<{ plan: AppFrame["plan"]; posts_published: string | number; account: boolean; app: boolean; key: boolean; post: boolean; waiting: number }>(
     `SELECT
        (SELECT json_build_object('name', p.name, 'max_posts_per_month', p.max_posts_per_month)
         FROM public.workspace_plans wp JOIN public.plans p ON p.id = wp.plan_id WHERE wp.workspace_id = $1) AS plan,
@@ -56,13 +58,15 @@ export async function appFrame(sql: Sql, caller: Caller, input: { workspace_id?:
        EXISTS (SELECT 1 FROM public.oauth_grants g WHERE g.workspace_id = $1 AND g.revoked_at IS NULL) AS app,
        -- A key counts once an AI has used it, not just for being created.
        EXISTS (SELECT 1 FROM public.api_keys k WHERE k.workspace_id = $1 AND k.revoked_at IS NULL AND k.last_used_at IS NOT NULL) AS key,
-       EXISTS (SELECT 1 FROM public.posts o WHERE o.workspace_id = $1 AND o.status = ANY($2::text[])) AS post`,
+       EXISTS (SELECT 1 FROM public.posts o WHERE o.workspace_id = $1 AND o.status = ANY($2::text[])) AS post,
+       (SELECT count(*)::int FROM public.posts o WHERE o.workspace_id = $1 AND o.status = 'awaiting_approval') AS waiting`,
     [workspaceId, SENT],
   );
   return {
     plan: row?.plan ?? null,
     posts_published: Number(row?.posts_published ?? 0),
     steps: { account: Boolean(row?.account), ai: Boolean(row?.app || row?.key), post: Boolean(row?.post) },
+    waiting: Number(row?.waiting ?? 0),
   };
 }
 
@@ -180,7 +184,8 @@ function instant(value: unknown, label: string): string {
 }
 
 // The calendar: every post that isn't a draft, scheduled inside the window, or sent
-// straight away (no scheduled time) and created inside it.
+// straight away (no scheduled time) and created inside it. waiting: the posts that need the
+// person's approval before they go out, whatever their date (the oldest request first).
 export async function calendarPage(sql: Sql, caller: Caller, input: { workspace_id?: unknown; from?: unknown; to?: unknown }) {
   const workspaceId = await memberOf(sql, caller, input);
   const from = instant(input.from, "from");
@@ -193,7 +198,8 @@ export async function calendarPage(sql: Sql, caller: Caller, input: { workspace_
      (${window("o.created_at")} AND o.scheduled_at IS NULL LIMIT 800)`,
     [workspaceId, from, to],
   );
-  return { posts };
+  const waiting = await sql(`SELECT ${POST_COLUMNS} FROM public.posts o WHERE o.workspace_id = $1 AND o.status = 'awaiting_approval' ORDER BY o.requested_at NULLS LAST, o.created_at LIMIT 50`, [workspaceId]);
+  return { posts, waiting };
 }
 
 // Drafts, newest first. Asked for one more than is shown, so the page knows there are more.

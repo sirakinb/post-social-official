@@ -50,9 +50,8 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
   const [accountId, setAccountId] = useState(a?.connected_account_id ?? props.accounts[0]?.id ?? "");
   const account = a?.account ?? props.accounts.find((x) => x.id === accountId);
   const platform = account?.platform ?? "instagram";
-  // Threads and YouTube have no DMs for apps: there the automation only replies publicly.
+  // Threads has no DMs for apps: there the automation only replies publicly.
   const publicOnly = REPLY_ONLY_PLATFORMS.includes(platform);
-  const platformName = platform === "youtube" ? "YouTube" : "Threads";
   const [name, setName] = useState(a?.name ?? "");
   const [postId, setPostId] = useState<string>(a?.platform_post_id ?? "");
   const [onePost, setOnePost] = useState(Boolean(a?.platform_post_id));
@@ -152,7 +151,7 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
         )}
 
         <Section step={publicOnly ? 2 : 3} title={publicOnly ? "Reply under their comment" : "And reply under their comment"} note={publicOnly ? undefined : "Optional"}>
-          <Field label="Public reply" hint={publicOnly ? `${platformName} has no DMs for apps, so the automation replies under their comment.${platform === "youtube" ? " New comments are answered within 15 minutes." : ""}` : "Posted under their comment after the DM goes out."}>
+          <Field label="Public reply" hint={publicOnly ? "Threads has no DMs for apps, so the automation replies under their comment." : "Posted under their comment after the DM goes out."}>
             <input required={publicOnly} maxLength={300} value={reply} onChange={(e) => setReply(e.target.value)} placeholder={publicOnly ? "Here it is, {username}: https://…" : "Sent you a DM."} className={field} />
           </Field>
           <Field label="If someone comments again">

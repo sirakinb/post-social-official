@@ -65,6 +65,38 @@ describe("Composer", () => {
     }
   });
 
+  // A post an AI agent prepared for YouTube waits for the person: here they see all of it,
+  // and the main button is their approval.
+  it("approves a waiting post with the main button, after saving what is on screen", async () => {
+    const posts = vi.mocked(callPosts);
+    try {
+      posts.mockClear();
+      posts.mockImplementation(async (action: string) =>
+        action === "validate" ? ({ ok: true, data: { ok: true, problems: [] } } as never) : ({ ok: true, data: { id: "p1", status: action === "approve" ? "approved" : "awaiting_approval" } } as never),
+      );
+      const editing = { id: "p1", status: "awaiting_approval", caption: "Hi", scheduledAt: null, mediaIds: [], accounts: [{ accountId: "a1", choice: {} }] };
+      const view = render(<Composer workspaceId="w1" accounts={[account]} library={[]} editing={editing} />);
+      expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Save, approve later" })).toBeInTheDocument();
+      await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Approve and publish" })));
+      const actions = posts.mock.calls.map(([action]) => action).filter((action) => action !== "validate");
+      expect(actions).toEqual(["update", "approve"]);
+      expect(posts).toHaveBeenCalledWith("approve", { post_id: "p1" });
+      expect(screen.getByRole("heading", { name: "Publishing now" })).toBeInTheDocument();
+      view.unmount();
+
+      // Saving without approving leaves it waiting, and says so.
+      posts.mockClear();
+      render(<Composer workspaceId="w1" accounts={[account]} library={[]} editing={editing} />);
+      await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save, approve later" })));
+      expect(posts.mock.calls.map(([action]) => action).filter((action) => action !== "validate")).toEqual(["update"]);
+      expect(screen.getByRole("heading", { name: "Saved" })).toBeInTheDocument();
+      expect(screen.getByText(/It still needs your approval before it goes out/)).toBeInTheDocument();
+    } finally {
+      posts.mockImplementation(async () => ({ ok: true, data: { ok: true, problems: [] } }) as never);
+    }
+  });
+
   it("says Schedule before a time is picked", () => {
     render(<Composer workspaceId="w1" accounts={[account]} library={[]} editing={null} />);
     fireEvent.click(screen.getByRole("radio", { name: "Schedule" }));

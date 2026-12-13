@@ -8,7 +8,7 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Caller } from "../lib/access";
-import { createKey } from "../lib/api/keys";
+import { callerForKey, createKey } from "../lib/api/keys";
 import { accountsPage, activityPage, apiPage, appFrame, calendarPage, composerPage, draftsPage, inboxAccountsList, mediaByIds, mediaPage, myWorkspaces } from "../lib/api/pages";
 import { automationPause, automationThisMonth, releaseAutomationPerson, reserveAutomationPerson } from "../lib/automation-billing";
 import { addUsageToInvoice, handleStripeEvent, recordSubscription, type Stripe } from "../lib/billing";
@@ -26,8 +26,9 @@ import { subscribeAccounts } from "../../worker/src/inbox/runner";
 import { catchUpYouTubeComments, purgeYouTubeComments, resetYouTubeInbox, sendYouTube } from "../../worker/src/inbox/youtube";
 import { purgeYouTubeStats, runAccountSweep, type AccountRead } from "../../worker/src/analytics/account";
 import { analyticsDashboard } from "../lib/analytics-dashboard";
-import { createAutomation, getAutomation } from "../lib/inbox/automations";
-import { listComments } from "../lib/inbox/inbox";
+import { NO_YOUTUBE_AUTOMATIONS, createAutomation } from "../lib/inbox/automations";
+import { postActions } from "../lib/publishing/service";
+import { YOUTUBE_COMMENTS_PERSON_ONLY, deleteComment, hideComment, listComments, replyToComment } from "../lib/inbox/inbox";
 
 const enabled = process.env.POSTSOCIAL_PG_TESTS === "1";
 const port = process.env.LOCAL_DB_PORT ?? "55432";
@@ -802,7 +803,80 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
     }
   });
 
-  it("YouTube: a channel's comments, a keyword automation's reply, and its whole-channel numbers", async () => {
+  // Google's review of 2026-12-11 (YouTube API policies III.I.2, III.C.3, III.E.3.d): the person
+  // consents to each upload an AI agent or the API prepares, and has the last word on it.
+  it("YouTube: an AI agent's post waits for the person's approval, and so does every change the agent makes to it", async () => {
+    const ws = people.ada.workspaceId;
+    const person: Caller = { userId: people.ada.id, displayName: `ada ${suffix}`, entryPoint: "ui" };
+    const [account] = await sql<{ id: string }>(
+      `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, capabilities, scopes, approval_policy_override)
+       VALUES ($1, 'youtube', $2, 'youtube', 'Approval channel', '{}', $3, 'autonomous') RETURNING id`,
+      [ws, `approval:${ws}`, ["https://www.googleapis.com/auth/youtube.upload"]],
+    );
+    const [media] = await sql<{ id: string }>(
+      `INSERT INTO public.media_assets (workspace_id, storage_key, file_name, mime_type, media_type, size_bytes, width, height, duration_seconds, status)
+       VALUES ($1, $2, 'clip.mp4', 'video/mp4', 'video', 5000000, 1080, 1920, 20, 'ready') RETURNING id`,
+      [ws, `ws/${ws}/approval-${suffix}.mp4`],
+    );
+    // A real key, used the way an AI app uses it over MCP.
+    const { key } = await createKey(sql, person, { workspace_id: ws, name: `Approval ${suffix}`, mode: "live" });
+    const agent = (await callerForKey(sql, key, "mcp"))!;
+    expect(agent).toMatchObject({ kind: "key", workspaceId: ws, entryPoint: "mcp" });
+    const deps = { sql };
+    const queued = async (postId: string) => (await sql<{ n: number }>(`SELECT count(*)::int AS n FROM public.publish_jobs WHERE post_id = $1 AND state = 'queued'`, [postId]))[0].n;
+    const hour = (n: number) => new Date(Date.now() + n * 3600_000).toISOString();
+    try {
+      // The account is set to let an AI post on its own, and YouTube still waits.
+      const draft = await postActions.create(deps, agent, {
+        workspace_id: ws, caption: "", media_ids: [media.id], scheduled_at: hour(2),
+        destinations: [{ account_id: account.id, options: { title: "How we ship", privacy_status: "public" } }],
+      });
+      expect(draft.check).toMatchObject({ ok: true });
+      const submitted = await postActions.submit(deps, agent, { post_id: draft.id });
+      expect(submitted.status).toBe("awaiting_approval");
+      expect(submitted.destinations.map((d) => d.status)).toEqual(["awaiting_approval"]);
+      expect(await queued(draft.id)).toBe(0);
+
+      // It shows in the web app as waiting, on the Calendar and in the sidebar's count.
+      const calendar = await calendarPage(sql, person, { workspace_id: ws, from: hour(-24), to: hour(24) });
+      expect((calendar.waiting as Array<{ id: string }>).map((p) => p.id)).toContain(draft.id);
+      expect((await appFrame(sql, person, { workspace_id: ws })).waiting).toBeGreaterThanOrEqual(1);
+
+      // Approving is the person's alone: the agent that made the post can't.
+      await expect(postActions.approve(deps, agent, { post_id: draft.id })).rejects.toMatchObject({ status: 403 });
+      expect(await queued(draft.id)).toBe(0);
+      const approved = await postActions.approve(deps, person, { post_id: draft.id });
+      expect(approved.status).toBe("scheduled");
+      expect(await queued(draft.id)).toBe(1);
+
+      // The agent moves it: that is a change to what was approved, so it waits again.
+      const moved = await postActions.reschedule(deps, agent, { post_id: draft.id, scheduled_at: hour(5) });
+      expect(moved.status).toBe("awaiting_approval");
+      expect(await queued(draft.id)).toBe(0);
+      await postActions.approve(deps, person, { post_id: draft.id });
+      expect(await queued(draft.id)).toBe(1);
+
+      // The agent edits it: the same. The person's own move or edit goes straight through.
+      const edited = await postActions.update(deps, agent, { post_id: draft.id, destinations: [{ account_id: account.id, options: { title: "A different title", privacy_status: "public" } }] });
+      expect(edited.status).toBe("awaiting_approval");
+      expect(await queued(draft.id)).toBe(0);
+      await postActions.approve(deps, person, { post_id: draft.id });
+      const byPerson = await postActions.reschedule(deps, person, { post_id: draft.id, scheduled_at: hour(6) });
+      expect(byPerson.status).toBe("scheduled");
+      expect(await queued(draft.id)).toBe(1);
+
+      // Every step is on the record, with who took it.
+      const trail = await sql<{ entry_point: string; event_type: string }>(`SELECT entry_point, event_type FROM public.audit_events WHERE entity_id = $1 ORDER BY occurred_at`, [draft.id]);
+      expect(trail.filter((e) => e.event_type === "post.approved").map((e) => e.entry_point)).toEqual(["ui", "ui", "ui"]);
+      expect(trail.find((e) => e.event_type === "post.submitted")?.entry_point).toBe("mcp");
+    } finally {
+      await sql(`DELETE FROM public.posts WHERE workspace_id = $1 AND id IN (SELECT post_id FROM public.destinations WHERE connected_account_id = $2)`, [ws, account.id]);
+      await sql(`DELETE FROM public.connected_accounts WHERE id = $1`, [account.id]);
+      await sql(`DELETE FROM public.media_assets WHERE id = $1`, [media.id]);
+    }
+  }, 60_000);
+
+  it("YouTube: a channel's comments, answered only by a person, and its whole-channel numbers", async () => {
     const ws = people.ada.workspaceId;
     const caller: Caller = { userId: people.ada.id, displayName: `ada ${suffix}`, entryPoint: "ui" };
     const manage = "https://www.googleapis.com/auth/youtube.force-ssl";
@@ -848,10 +922,10 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       expect((await inboxAccountsList(sql, caller, { workspace_id: ws })).accounts.map((a) => a.id)).toContain(account.id);
       expect(((await composerPage(sql, caller, { workspace_id: ws })).accounts as Array<{ id: string; youtube_manage: boolean }>).find((a) => a.id === account.id)?.youtube_manage).toBe(true);
 
-      // A keyword automation: reply only, on a video whose id holds a hyphen.
-      const { automation } = await createAutomation(inbox, caller, { workspace_id: ws, account_id: account.id, name: "Guide", keywords: ["guide"], platform_post_id: "vid-1_a", comment_reply: "Here it is {username}" });
-      expect(automation).toMatchObject({ dm_message: "", comment_reply: "Here it is {username}", platform_post_id: "vid-1_a" });
-      // An earlier comment that matches is left alone; one written after the automation is answered once.
+      // No keyword automations on YouTube: its policies want the owner's consent to each reply.
+      await expect(createAutomation(inbox, caller, { workspace_id: ws, account_id: account.id, name: "Guide", keywords: ["guide"], platform_post_id: "vid-1_a", comment_reply: "Here it is {username}" })).rejects.toThrow(NO_YOUTUBE_AUTOMATIONS);
+      expect(await sql(`SELECT 1 FROM public.comment_automations WHERE connected_account_id = $1`, [account.id])).toEqual([]);
+      // New comments arrive and nothing is answered by itself, whatever they say.
       published = [
         { id: "c4", snippet: { videoId: "vid-1_a", topLevelComment: comment("c4", "newfan", "GUIDE please", at(-2)), totalReplyCount: 0 } },
         { id: "c3", snippet: { videoId: "vid-1_a", topLevelComment: comment("c3", "early", "send the guide", at(600)), totalReplyCount: 0 } },
@@ -860,10 +934,24 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       const later = () => Date.now() + 5000;
       await catchUpYouTubeComments(deps, later);
       await catchUpYouTubeComments(deps, later);
-      expect(sent.filter((s) => s.method === "POST" && s.url.pathname.endsWith("/comments")).map((s) => s.body)).toEqual([{ snippet: { parentId: "c4", textOriginal: "Here it is @newfan" } }]);
-      const { activity } = await getAutomation(inbox, caller, { automation_id: automation.id });
-      expect(activity).toHaveLength(1);
-      expect(activity[0]).toMatchObject({ platform_comment_id: "c4", commenter_username: "newfan", status: "sent", reply_status: "sent", reason: null });
+      expect(sent).toEqual([]);
+      const arrived = await comments();
+      const c4 = arrived.find((c) => c.platform_comment_id === "c4")!;
+      expect(c4).toMatchObject({ replied: false });
+
+      // An AI agent or the API can read the comments but not answer, hide or remove one.
+      const agent: Caller = { kind: "key", credentialId: "k", workspaceId: ws, actorId: "00000000-0000-4000-8000-00000000a6e7", mode: "live", displayName: "Claude", entryPoint: "mcp" };
+      expect((await listComments(inbox, agent, { workspace_id: ws, account_id: account.id })).comments.some((c) => c.text === "GUIDE please")).toBe(true);
+      await expect(replyToComment(inbox, agent, { comment_id: c4.id, text: "Here it is" })).rejects.toThrow(YOUTUBE_COMMENTS_PERSON_ONLY);
+      await expect(hideComment(inbox, agent, { comment_id: c4.id })).rejects.toThrow(YOUTUBE_COMMENTS_PERSON_ONLY);
+      await expect(deleteComment(inbox, agent, { comment_id: c4.id })).rejects.toThrow(YOUTUBE_COMMENTS_PERSON_ONLY);
+      expect(await sql(`SELECT 1 FROM public.inbox_outbox WHERE connected_account_id = $1`, [account.id])).toEqual([]);
+
+      // The person replies from the Inbox: that one reply is sent, as the channel.
+      const { queued } = await replyToComment(inbox, caller, { comment_id: c4.id, text: "Here it is" });
+      expect(queued).toMatchObject({ kind: "comment_reply", status: "queued" });
+      await sendYouTube(deps, { id: account.id, display_name: "YouTube channel" }, { kind: "comment_reply", comment_id: c4.id, text: "Here it is", sent_by: "person" });
+      expect(sent.filter((s) => s.method === "POST" && s.url.pathname.endsWith("/comments")).map((s) => s.body)).toEqual([{ snippet: { parentId: "c4", textOriginal: "Here it is" } }]);
       const after = await comments();
       expect(after.find((c) => c.platform_comment_id === "c4")).toMatchObject({ replied: true });
       expect(after.find((c) => c.from_account)).toMatchObject({ parent_comment_id: "c4" });

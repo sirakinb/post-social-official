@@ -12,7 +12,8 @@ export type Result<T> = { ok: true; data: T } | { ok: false; error: string; limi
 
 // The composer uses the same `posts` function as AIs (validate, create, update, submit),
 // with the person's own session, so it gets exactly the same checks and audit trail.
-const ACTIONS = new Set(["validate", "create", "update", "submit", "get", "reschedule", "cancel", "delete", "retry", "mark_published"]);
+// approve: only a signed-in person can (the backend refuses it from a key or an AI app).
+const ACTIONS = new Set(["validate", "create", "update", "submit", "approve", "get", "reschedule", "cancel", "delete", "retry", "mark_published"]);
 
 export async function callPosts<T = Record<string, unknown>>(action: string, input: Record<string, unknown>): Promise<Result<T>> {
   if (!ACTIONS.has(action)) return { ok: false, error: "That action is not available." };
