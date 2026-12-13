@@ -14,12 +14,6 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    at: "2026-12-13T00:30:00-05:00",
-    kind: "Improved",
-    title: "Your AI agent posts to YouTube on its own again",
-    body: "For a few hours, a post your AI agent or the API made for YouTube waited for your approval on the Calendar. That step is gone: Shorts and regular videos go out as you direct, now or at the time you set, like every other platform.",
-  },
-  {
     at: "2026-12-12T22:20:00-05:00",
     kind: "New",
     title: "Download your collected emails as a file",
