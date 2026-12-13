@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
+import { isAdmin } from "@/lib/beta/admin";
 import { BILLING_ERRORS, FLASH_COOKIE, noticeText, readFlash } from "@/lib/beta/flash";
 import { callServer, callServerResult, loadViewer } from "@/lib/beta/workspace";
 import { cn } from "@/lib/utils";
@@ -104,7 +105,7 @@ const quiet = "inline-flex h-8 flex-none items-center rounded-lg border border-p
 const primary = "inline-flex h-8 flex-none items-center rounded-lg bg-ps-plum px-3 text-xs font-medium text-ps-ground";
 
 export default async function BillingPage({ searchParams }: { searchParams: Promise<{ checkout?: string; error?: string; saved?: string }> }) {
-  const { workspace } = await loadViewer("/beta/billing");
+  const { workspace, viewer } = await loadViewer("/beta/billing");
   const { checkout, error: errorCode, saved } = await searchParams;
   // Only known codes from the address are shown, in our own words (see lib/beta/flash).
   const error = noticeText(BILLING_ERRORS, errorCode, readFlash((await cookies()).get(FLASH_COOKIE)?.value, "error"));
@@ -134,6 +135,12 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
         <p className="mt-1 text-ps-muted">
           You only pay for the accounts you connect. <Link href="/docs/billing" className="text-ps-plum-soft hover:text-ps-text">How it works</Link>
         </p>
+        {/* Post Social's own admins only: billing across every workspace. */}
+        {isAdmin(viewer?.email) && (
+          <p className="mt-1 text-xs">
+            <Link href="/beta/billing/all" className="text-ps-plum-soft hover:text-ps-text">All customers</Link>
+          </p>
+        )}
       </div>
 
       {error && <p role="alert" className="rounded-lg border border-ps-failed-text/30 px-4 py-3 text-sm text-ps-failed-text">{error}</p>}
