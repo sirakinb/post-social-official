@@ -81,7 +81,7 @@ describe("CalendarView on a phone", () => {
   });
 });
 
-// A post an AI agent prepared for YouTube: it goes out only after the person approves it.
+// A post an AI agent prepared on an account set to ask first: it goes out only after the person approves it.
 describe("posts waiting for approval", () => {
   const later = new Date(Date.now() + 3 * 86_400_000).toISOString();
   const waitingPost = (extra: Record<string, unknown> = {}) => ({
@@ -107,7 +107,7 @@ describe("posts waiting for approval", () => {
     // What will be published and who will see it, and why it is waiting.
     expect(card).toHaveTextContent("How we ship");
     expect(card).toHaveTextContent("Public");
-    expect(card).toHaveTextContent("YouTube, which asks that you approve each post your AI agent or the API prepares");
+    expect(card).toHaveTextContent("This post is waiting for your approval. Nothing goes out until you approve it.");
     expect(within(card).getByRole("link", { name: "Edit" })).toHaveAttribute("href", "/beta/create?post=w1");
     expect(within(card).getByRole("button", { name: "Cancel post" })).toBeInTheDocument();
     fireEvent.click(within(card).getByRole("button", { name: "Approve and schedule" }));

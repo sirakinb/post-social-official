@@ -33,7 +33,7 @@ const TESTIMONIALS: { quote: string; name: string; role: string }[] = [];
 const FAQ = [
   { q: "Which platforms are supported?", a: "TikTok, Instagram, Facebook Pages, Threads, YouTube, LinkedIn, Bluesky and X, each through the platform's official API and sign-in." },
   { q: "What can I publish?", a: "Videos and photo posts on TikTok; photos, Reels and carousels on Instagram; text, links, photos, Reels and videos on Facebook Pages; text, photos, videos and carousels on Threads; Shorts and regular videos on YouTube; and text, photos and videos on LinkedIn, Bluesky and X. What a given account can post depends on its type and the platform's rules, and Post Social checks each file before it goes out." },
-  { q: "Can my AI agent publish for me?", a: "Yes. Connect Claude, ChatGPT, or any AI agent, or call the API from your own automations. Your agent drafts, schedules and publishes exactly as you direct it. YouTube is the one exception: your agent prepares the video post, and it goes out only after you approve it in Post Social." },
+  { q: "Can my AI agent publish for me?", a: "Yes. Connect Claude, ChatGPT, or any AI agent, or call the API from your own automations. Your agent drafts, schedules and publishes exactly as you direct it." },
   { q: "Can I schedule posts?", a: "Yes. Publish now or pick a date and time, then see everything on the calendar and move it if plans change." },
   { q: "How much does it cost?", a: "Your first 2 accounts are free. After that it's $5 per account each month for accounts 3 to 10, $2.50 for 11 to 100, and $1 from 101 up. It's usage based, so you only pay for the accounts you connect, for as long as they're connected. X posts cost a few cents each and need a card, with a monthly cap you set. Comment-to-DM automations are free for the first 100 people they message each month, then 2 cents a person." },
   { q: "Can it DM people who comment on my posts?", a: "Yes, on Instagram and Facebook Pages. Choose a keyword and write the DM: everyone who comments that keyword gets it, with up to 3 link buttons, and you see how many were sent and clicked. On Threads, which has no DMs, it replies under the comment instead. Set it up in the app, or ask your AI agent to." },
@@ -219,7 +219,7 @@ export default function LandingPage() {
                 Connect Post Social once, then just ask. Your agent writes the post, picks the channels, and publishes or schedules it directly, with no copying and no switching tabs.
               </p>
               <ul className="mt-6 space-y-2.5 text-[15px] text-[#FAF6F0]/75">
-                {["Ask in plain language. No code required.", "Works with Claude, ChatGPT, Codex, and your own automations.", "Publish now or schedule for later, straight from the chat.", "On YouTube, your agent prepares the video and you approve it in Post Social before it goes out."].map((item) => (
+                {["Ask in plain language. No code required.", "Works with Claude, ChatGPT, Codex, and your own automations.", "Publish now or schedule for later, straight from the chat."].map((item) => (
                   <li key={item} className="flex gap-2.5">
                     <Check />
                     {item}
