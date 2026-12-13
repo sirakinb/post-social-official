@@ -61,7 +61,25 @@ export function splitInvoice(paidCents: number, lines: { x?: number; dms?: numbe
   return { accounts: paid - x - dms, x, dms };
 }
 
-type StripeInvoice = { id: string; customer: string | null; amount_paid?: number; amount_remaining?: number; created: number; status_transitions?: { paid_at?: number | null } | null };
+type StripeInvoice = {
+  id: string;
+  customer: string | null;
+  amount_paid?: number;
+  amount_remaining?: number;
+  created: number;
+  status_transitions?: { paid_at?: number | null } | null;
+  // What the invoice was made from. A subscription's invoice carries that subscription's metadata.
+  parent?: { subscription_details?: { metadata?: Record<string, string> | null } | null } | null;
+};
+
+// The Stripe account bills other things besides Post Social, so only these invoices count: a
+// customer one of our workspaces has, or an invoice from a Post Social subscription (checkout
+// puts the workspace in the subscription's metadata, and Stripe copies it onto each invoice),
+// which is what still names a customer whose workspace has since been removed.
+export function isOurInvoice(invoice: StripeInvoice, ourCustomers: ReadonlySet<string>) {
+  if (!invoice.customer) return false;
+  return ourCustomers.has(invoice.customer) || Boolean(invoice.parent?.subscription_details?.metadata?.workspace_id);
+}
 
 const PAGE = 100;
 const MAX_PAGES = 20;
@@ -93,9 +111,11 @@ type Row = {
   connected: number;
   owner_email: string | null;
   member_emails: string[] | null;
+  posts: number;
   x_posts: number;
   x_link_posts: number;
   x_cents: number;
+  dms_sent: number;
   dm_people: number;
   dm_billable_people: number;
 };
@@ -117,6 +137,10 @@ export async function billingOverview(deps: OverviewDeps, caller: Caller, now = 
             (SELECT u.email FROM public.workspace_members m JOIN auth.users u ON u.id = m.user_id
              WHERE m.workspace_id = w.id ORDER BY (m.role = 'owner') DESC, m.created_at LIMIT 1) AS owner_email,
             (SELECT array_agg(u.email) FROM public.workspace_members m JOIN auth.users u ON u.id = m.user_id WHERE m.workspace_id = w.id) AS member_emails,
+            (SELECT coalesce(sum(e.quantity), 0)::int FROM public.usage_events e
+             WHERE e.workspace_id = w.id AND e.event_type = 'post_published' AND e.occurred_at >= (SELECT starts FROM this_month)) AS posts,
+            (SELECT count(*)::int FROM public.automation_runs r
+             WHERE r.workspace_id = w.id AND r.status = 'sent' AND r.dm_text IS NOT NULL AND r.created_at >= (SELECT starts FROM this_month)) AS dms_sent,
             x.posts AS x_posts, x.link_posts AS x_link_posts, x.cents AS x_cents,
             d.people AS dm_people, d.billable_people AS dm_billable_people
      FROM public.workspaces w
@@ -195,8 +219,11 @@ export async function billingOverview(deps: OverviewDeps, caller: Caller, now = 
       subscription_status: row.subscription_status,
       customer: row.stripe_customer_id,
       accounts: { connected: row.connected, billed: row.billed_quantity, monthly: dollars(accounts) },
+      // Posts published this month, on every platform (the Usage page's count).
+      posts: row.posts,
       x: { posts: row.x_posts, link_posts: row.x_link_posts, charged: dollars(expected.x), limit: xLimit, percent: xPercent, cost: xCost(row.x_posts, row.x_link_posts) },
-      dms: { people: row.dm_people, billable_people: row.dm_billable_people, charged: dollars(dmCents), limit: dmLimited && billable ? row.dm_cap_cents / 100 : null, people_limit: peopleLimit, percent: dmPercent },
+      // sent: DMs that went out this month (of automations that still exist). people: who got one, each once.
+      dms: { sent: row.dms_sent, people: row.dm_people, billable_people: row.dm_billable_people, charged: dollars(dmCents), limit: dmLimited && billable ? row.dm_cap_cents / 100 : null, people_limit: peopleLimit, percent: dmPercent },
       expected_cents: expected,
       attention: [
         ...(failing ? ["Card failing"] : []),
@@ -208,9 +235,17 @@ export async function billingOverview(deps: OverviewDeps, caller: Caller, now = 
 
   // Paid invoices by customer and by month. A Stripe customer we no longer have a workspace
   // for (deleted) can't be told apart from our own tests, so its money counts toward
-  // "all" only and is reported on its own line.
+  // "all" only and is reported on its own line. Invoices that aren't Post Social's are left
+  // out, and counted so the page can say so.
+  const known = new Set(rows.map((row) => row.stripe_customer_id).filter((id): id is string => Boolean(id)));
+  const other = { invoices: 0, cents: 0 };
   const months = new Map<string, { outside: CentSplit; all: CentSplit }>();
   for (const invoice of paidInvoices) {
+    if (!isOurInvoice(invoice, known)) {
+      other.invoices += 1;
+      other.cents += Math.max(0, invoice.amount_paid ?? 0);
+      continue;
+    }
     if (!invoice.customer) continue;
     const cents = splitInvoice(invoice.amount_paid ?? 0, lines.get(invoice.id));
     const paidAt = invoice.status_transitions?.paid_at ?? invoice.created;
@@ -225,9 +260,8 @@ export async function billingOverview(deps: OverviewDeps, caller: Caller, now = 
     add(bucket.all, cents);
     if (outsideCustomers.has(invoice.customer)) add(bucket.outside, cents);
   }
-  for (const invoice of openInvoices) if (invoice.customer) paymentsOf(invoice.customer).unpaid += Math.max(0, invoice.amount_remaining ?? 0);
+  for (const invoice of openInvoices) if (invoice.customer && isOurInvoice(invoice, known)) paymentsOf(invoice.customer).unpaid += Math.max(0, invoice.amount_remaining ?? 0);
 
-  const known = new Set(rows.map((row) => row.stripe_customer_id).filter(Boolean));
   const totals = { outside: emptyTotals(), all: emptyTotals() };
   const list = workspaces.map(({ expected_cents, customer, ...workspace }) => {
     const paid = customer ? payments.get(customer) : undefined;
@@ -244,6 +278,8 @@ export async function billingOverview(deps: OverviewDeps, caller: Caller, now = 
       }
       group.x_cost += workspace.x.cost;
       group.x_charged += workspace.x.charged;
+      group.posts += workspace.posts;
+      group.dms_sent += workspace.dms.sent;
     }
     return {
       ...workspace,
@@ -272,6 +308,9 @@ export async function billingOverview(deps: OverviewDeps, caller: Caller, now = 
     // X posts this month: our estimated cost next to what they bill.
     x_cost: Math.round(group.x_cost * 100) / 100,
     x_charged: Math.round(group.x_charged * 100) / 100,
+    // This month, across the group: posts published on every platform, and automated DMs sent.
+    posts: group.posts,
+    dms_sent: group.dms_sent,
   });
   return {
     month: thisMonth,
@@ -283,12 +322,14 @@ export async function billingOverview(deps: OverviewDeps, caller: Caller, now = 
     totals: { outside: finish(totals.outside), all: finish(totals.all) },
     by_month: [...months.entries()].sort(([a], [b]) => (a < b ? 1 : -1)).slice(0, 12).map(([month, bucket]) => ({ month, outside: split(bucket.outside), all: split(bucket.all) })),
     removed_workspaces: { customers: gone.customers, paid_all_time: split(gone.cents) },
+    // Paid invoices in the same Stripe account that aren't Post Social's: not counted anywhere above.
+    other_payments: { invoices: other.invoices, paid: dollars(other.cents) },
     workspaces: list,
   };
 }
 
 function emptyTotals() {
-  return { workspaces: 0, with_card: 0, need_attention: 0, expected: noCents(), paid_this_month: noCents(), paid_all_time: noCents(), unpaid: 0, x_cost: 0, x_charged: 0 };
+  return { workspaces: 0, with_card: 0, need_attention: 0, expected: noCents(), paid_this_month: noCents(), paid_all_time: noCents(), unpaid: 0, x_cost: 0, x_charged: 0, posts: 0, dms_sent: 0 };
 }
 
 export type BillingOverview = Awaited<ReturnType<typeof billingOverview>>;
