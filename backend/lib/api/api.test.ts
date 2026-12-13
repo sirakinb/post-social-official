@@ -124,8 +124,8 @@ describe("operations list", () => {
     // The comment and automation tools say YouTube is off limits, so an agent doesn't try.
     for (const name of ["reply_to_comment", "hide_comment", "delete_comment"]) expect(operations.find((o) => o.name === name)!.description, name).toContain("Not for YouTube comments");
     expect(operations.find((o) => o.name === "create_automation")!.description).toContain("Automations don't work on a YouTube channel");
-    // And the post tools say a YouTube post waits for the person.
-    expect(operations.find((o) => o.name === "create_post")!.description).toContain("waits for the person to approve it in Post Social");
+    // Posting to YouTube is like posting anywhere else: no tool says it waits for approval.
+    for (const name of ["create_post", "publish_post", "update_post", "reschedule_post"]) expect(operations.find((o) => o.name === name)!.description, name).not.toMatch(/YouTube/);
   });
 
   it("gives every tool one of the three levels", () => {
@@ -298,18 +298,14 @@ describe("create_post: when it goes out", () => {
     s.restore();
   });
 
-  // YouTube's rule for apps: the person approves each post an AI agent or the API prepares.
-  it("tells the agent a YouTube post is waiting for the person, and that nothing has gone out", async () => {
+  it("tells the agent a post is waiting for the person on an account set to ask first, and that nothing has gone out", async () => {
     const s = spies();
     s.submit.mockResolvedValue({ ...saved, status: "awaiting_approval", destinations: [{ platform: "youtube", status: "awaiting_approval" }, { platform: "instagram", status: "awaiting_approval" }] } as never);
     const result = (await createPost.run(deps(), caller(), { destinations, publish: "now" })) as { status: string; next_step: string };
     expect(result.status).toBe("awaiting_approval");
-    expect(result.next_step).toMatch(/^Nothing has gone out yet\. A post to YouTube waits for the person's approval/);
+    expect(result.next_step).toMatch(/^Nothing has gone out yet\. This account is set to ask first/);
     expect(result.next_step).toMatch(/press Approve/);
-    expect(result.next_step).toMatch(/Any other accounts on this post wait with it/);
-    // An account set to ask first, on another platform, keeps its own wording.
-    s.submit.mockResolvedValue({ ...saved, status: "awaiting_approval", destinations: [{ platform: "facebook", status: "awaiting_approval" }] } as never);
-    expect(await createPost.run(deps(), caller(), { destinations, publish: "now" })).toMatchObject({ next_step: expect.stringMatching(/this account is set to ask first/) });
+    expect(result.next_step).not.toMatch(/YouTube/);
     s.restore();
   });
 

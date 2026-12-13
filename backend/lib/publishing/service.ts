@@ -21,13 +21,9 @@ const EDITABLE = ["draft", "awaiting_approval", "approved", "scheduled"];
 
 // People direct their AI, so AI posts go out as directed; they wait only on an account a
 // person has set to ask first (none by default). Posts made in the web app are already
-// the person's decision.
-// YouTube is the exception: its API policies (III.I.2, III.C.3, III.E.3.d) want the person's
-// express consent to each upload and the last word on what is published, so anything an AI
-// agent or the API sends to a YouTube channel always waits for the person's approval.
-export function needsApproval(entryPoint: Caller["entryPoint"], policy: Policy, platform: Platform) {
+// the person's decision. Every platform follows the same rule, YouTube included.
+export function needsApproval(entryPoint: Caller["entryPoint"], policy: Policy, _platform: Platform) {
   if (entryPoint === "ui") return false;
-  if (platform === "youtube") return true;
   return policy !== "autonomous";
 }
 
@@ -576,16 +572,10 @@ export async function cancelPost(deps: PostsDeps, caller: Caller, input: Record<
 export async function reschedulePost(deps: PostsDeps, caller: Caller, input: Record<string, unknown>) {
   const postId = requireUuid(input.post_id, "Post");
   assertMayPublish(caller);
-  const { post, member, destinations } = await loadPost(deps, caller, postId, true);
+  const { post, member } = await loadPost(deps, caller, postId, true);
   if (post.status !== "scheduled") throw new ApiError(409, "Only scheduled posts can be rescheduled. Edit the post to change a draft's time.");
   const at = parseSchedule(input.scheduled_at);
   if (!at) throw new ApiError(400, "Give the new time to publish.");
-  // A new time for a YouTube post is a change to what the person approved: from an AI agent
-  // or the API it goes through the edit path, which sends the post back for approval.
-  if (caller.entryPoint !== "ui" && destinations.some((d) => d.platform === "youtube")) {
-    const { check: _check, ...edited } = await updatePost(deps, caller, { post_id: postId, scheduled_at: at });
-    return edited;
-  }
   const moved = await deps.sql<{ id: string }>(
     `WITH p AS (UPDATE public.posts SET scheduled_at = $2 WHERE id = $1)
      UPDATE public.publish_jobs SET next_attempt_at = $2 WHERE post_id = $1 AND state = 'queued' RETURNING id`,

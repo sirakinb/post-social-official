@@ -738,16 +738,12 @@ const MEDIA_FIELDS =
   "media (in order: id, media_type, mime_type, name, status, width, height, duration_seconds, url and thumbnail_url; url and thumbnail_url are temporary view links valid 1 hour, null until the item is ready; thumbnail_url is the image itself or a video's poster frame).";
 
 // A plain next step for an AI to relay, based on where the post ended up.
-function nextStep(post: { status: string; scheduled_at: string | null; destinations?: Array<{ platform?: unknown }> }) {
+function nextStep(post: { status: string; scheduled_at: string | null }) {
   switch (post.status) {
     case "draft":
       return "Saved as a draft. Call publish_post to send it (or schedule it).";
     case "awaiting_approval":
-      // YouTube's rule for apps: the person approves each post an AI agent or the API prepares.
-      if (post.destinations?.some((d) => d.platform === "youtube")) {
-        return "Nothing has gone out yet. A post to YouTube waits for the person's approval: they open the Calendar in Post Social, check the post and press Approve, and it then goes out (at its scheduled time, if it has one). Tell them it is waiting. Any other accounts on this post wait with it.";
-      }
-      return "Waiting for approval in Post Social before it goes out (this account is set to ask first).";
+      return "Nothing has gone out yet. This account is set to ask first, so the post waits for the person's approval: they open the Calendar in Post Social, check the post and press Approve, and it then goes out (at its scheduled time, if it has one). Tell them it is waiting.";
     case "scheduled":
       return `Scheduled for ${post.scheduled_at}.`;
     case "processing":
@@ -1059,7 +1055,7 @@ export const operations: Operation[] = [
     creates: true,
     title: "Create a post",
     description:
-      'Creates a post for one or more accounts. It is sent only when you say when: scheduled_at publishes at that time, publish: "now" publishes right away. Without either (or with draft: true) it is only saved as a draft and nothing is posted; tell the person, and call publish_post when they want it sent. To schedule a series, call it once per post with each time. Unknown fields are refused. The result\'s next_step says what happens. If the post has problems it is saved as a draft and the problems are returned. A post that goes to a YouTube channel is never sent on your word alone: it waits for the person to approve it in Post Social (YouTube\'s rule for apps), and every account on that post waits with it. So put YouTube in a post of its own when the other accounts should go out right away, and tell the person their YouTube post is waiting for them.',
+      'Creates a post for one or more accounts. It is sent only when you say when: scheduled_at publishes at that time, publish: "now" publishes right away. Without either (or with draft: true) it is only saved as a draft and nothing is posted; tell the person, and call publish_post when they want it sent. To schedule a series, call it once per post with each time. Unknown fields are refused. The result\'s next_step says what happens. If the post has problems it is saved as a draft and the problems are returned.',
     method: "POST",
     path: "/v1/posts",
     input: { properties: createPostInput, required: ["destinations"] },
@@ -1128,7 +1124,7 @@ export const operations: Operation[] = [
     name: "update_post",
     title: "Edit a post",
     description:
-      "Edits a draft, a post waiting for approval, or a scheduled post: its caption, time, media or accounts. Only the fields you pass change; media_ids and destinations each replace the whole list (to swap an image, upload the new one and pass its id in media_ids). To change a scheduled post, edit it here instead of creating a new post, which would publish twice. Editing an approved or scheduled post may send it back for approval; one that goes to YouTube always goes back for the person's approval.",
+      "Edits a draft, a post waiting for approval, or a scheduled post: its caption, time, media or accounts. Only the fields you pass change; media_ids and destinations each replace the whole list (to swap an image, upload the new one and pass its id in media_ids). To change a scheduled post, edit it here instead of creating a new post, which would publish twice. Editing an approved or scheduled post may send it back for approval.",
     method: "PATCH",
     path: "/v1/posts/{post_id}",
     input: { properties: { post_id: id("post"), ...postBody }, required: ["post_id"] },
@@ -1139,7 +1135,7 @@ export const operations: Operation[] = [
   {
     name: "publish_post",
     title: "Send a draft",
-    description: "Publishes a draft now, or schedules it with scheduled_at. A post that goes to YouTube waits for the person's approval in Post Social first (see create_post); next_step says so.",
+    description: "Publishes a draft now, or schedules it with scheduled_at.",
     method: "POST",
     path: "/v1/posts/{post_id}/publish",
     input: { properties: { post_id: id("post"), scheduled_at: { ...schedule, description: `${schedule.description} Leave out to publish now.` } }, required: ["post_id"] },
@@ -1151,7 +1147,7 @@ export const operations: Operation[] = [
   {
     name: "reschedule_post",
     title: "Move a scheduled post",
-    description: "Changes the time of a scheduled post that has not started sending. Moving a post that goes to YouTube sends it back for the person's approval.",
+    description: "Changes the time of a scheduled post that has not started sending.",
     method: "POST",
     path: "/v1/posts/{post_id}/reschedule",
     input: { properties: { post_id: id("post"), scheduled_at: { ...schedule, description: "The new time, ISO 8601 with a timezone." } }, required: ["post_id", "scheduled_at"] },

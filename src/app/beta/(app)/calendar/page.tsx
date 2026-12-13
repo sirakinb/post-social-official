@@ -75,7 +75,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       liveUrl: d.live_url,
       // TikTok inbox posts wait in the person's TikTok drafts; they aren't live yet.
       drafted: d.status === "published" && d.options?.delivery_mode === "inbox",
-      // What a YouTube video will be called and who will see it, for the approval card.
+      // What a YouTube video will be called and who will see it, for the post card.
       title: d.platform === "youtube" && typeof d.options?.title === "string" ? d.options.title : null,
       privacy: d.platform === "youtube" && typeof d.options?.privacy_status === "string" ? d.options.privacy_status : null,
     })),
