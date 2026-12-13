@@ -6,7 +6,7 @@ import { UNREACHABLE, requestError } from "../../../../../backend/lib/support";
 
 // The web app uses the same `media` function an AI client will, with the person's own
 // session, so it gets exactly the same checks, limits and audit trail.
-const ACTIONS = new Set(["create_upload", "complete_upload", "abort_upload", "import", "rename", "set_hidden", "get"]);
+const ACTIONS = new Set(["create_upload", "complete_upload", "renew_upload", "abort_upload", "import", "rename", "set_hidden", "get"]);
 
 export type MediaResult<T = Record<string, unknown>> = { ok: true; data: T } | { ok: false; error: string };
 

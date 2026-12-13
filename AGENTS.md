@@ -51,7 +51,10 @@ work.
    add or update the feature's entries in `backend/lib/api/operations.ts` (which
    generates the REST API, MCP tools, OpenAPI and API docs) with tests, and say
    in the PR which agent tools changed. Only connecting social accounts and
-   entering a card stay web-only.
+   entering a card stay web-only. YouTube is the one platform with its own rule
+   (Google's review, 2026-12-11): an agent's post to YouTube waits for the person's
+   approval, and agents can read a channel but every change to it is made by a
+   person in the web app. Don't add an agent tool that changes YouTube.
 3. Batch work into one pull request per substantial chunk (roughly a phase or a
    large part of one); keep unfinished work as a draft.
 4. Before asking to merge, review the full diff yourself for correctness and

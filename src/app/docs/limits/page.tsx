@@ -17,6 +17,7 @@ const PLAN_LIMITS = [
   { what: "API calls a day", free: "5,000", paid: "50,000" },
   { what: "Published posts a month", free: "3,000", paid: "3,000" },
   { what: "Media storage", free: "5 GB", paid: "100 GB" },
+  { what: "Largest file (only YouTube takes files over 1 GB)", free: "1 GB", paid: "20 GB" },
 ];
 
 export default function LimitsPage() {

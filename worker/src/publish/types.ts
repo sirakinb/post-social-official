@@ -1,6 +1,7 @@
 // Shared shapes for publishing. Each platform adapter is a resumable step function: it reads
 // the job's checkpoint to see how far it got, does the next step, saves progress BEFORE any
 // call that cannot be undone, and returns either "published" or "check again later".
+import type { RelayCopy } from "./relay";
 import { parseJson } from "../json";
 import type { Platform } from "../../../backend/lib/connections/platforms";
 import type { DestinationOptions, MediaFacts } from "../../../backend/lib/publishing/validate";
@@ -62,6 +63,9 @@ export type StepContext = {
   chargeX?: { reserve: (withLink: boolean) => Promise<void>; release: () => Promise<void> };
   // Keeps the job's lease alive during long uploads.
   renewLease: () => Promise<void>;
+  // Copies a stored file into an upload session from Cloudflare instead of from here
+  // (relay.ts). Absent when the relay isn't set up.
+  relay?: RelayCopy;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   // TikTok photo posts: makes each photo's TikTok-ready copy and returns the links TikTok

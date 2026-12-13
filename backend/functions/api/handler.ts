@@ -38,12 +38,16 @@ import { provisionWorkspace } from "../../lib/signup";
 import { optOut, validLinkToken } from "../../lib/nudges";
 import { chargesFromSetting } from "../../lib/automation-billing";
 import { billingActions, handleStripeEvent, verifyStripeSignature } from "../../lib/billing";
+import { billingOverview } from "../../lib/billing-overview";
 import { mediaLinks } from "../../lib/media/links";
 import { tiktokCreatorInfo } from "../../lib/connections/tiktok-creator";
 import { listAnalytics, postAnalytics, refreshAnalytics } from "../../lib/analytics";
 import { analyticsDashboard } from "../../lib/analytics-dashboard";
 import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../../lib/inbox/inbox";
 import { automationPosts, createAutomation, deleteAutomation, getAutomation, inboxOn, listAutomations, updateAutomation, type InboxDeps } from "../../lib/inbox/automations";
+import { addYouTubeCaptions, deleteYouTubeCaptions, listYouTubeCaptions } from "../../lib/youtube/captions";
+import { deleteYouTubePlaylist, listYouTubePlaylistVideos, moveInYouTubePlaylist, removeFromYouTubePlaylist, removeYouTubePlaylistCover, setYouTubePlaylistCover, updateYouTubePlaylist } from "../../lib/youtube/playlists";
+import { createYouTubePlaylist, deleteYouTubeVideo, getYouTubeVideo, listYouTubePlaylists, listYouTubeVideos, updateYouTubeVideo } from "../../lib/youtube/videos";
 import { originAllowed } from "../media/handler";
 import { joinWaitlist } from "../../lib/waitlist";
 import { reportError } from "../../lib/telemetry";
@@ -58,6 +62,9 @@ export type ApiHandlerDeps = ApiDeps & {
   // Shared with our website, which forwards visitors' addresses (rate limits per address).
   proxySecret?: string | null;
   stripeWebhookSecret?: string | null;
+  // Sign-in emails of Post Social's own admins (ADMIN_EMAILS): the only people who can read
+  // billing across every workspace. Empty or missing: nobody can.
+  adminEmails?: string[];
 };
 
 const MAX_PATH_LENGTH = 512;
@@ -458,6 +465,10 @@ async function personRoute(deps: ApiHandlerDeps, request: Request) {
       },
     };
     const billing = billingActions({ sql: deps.sql, stripe: deps.stripe ?? null, webAppUrl: deps.webAppUrl, allowedOrigins: deps.allowedOrigins, automationChargesFrom: chargesFromSetting(deps.setting) });
+    // Billing across every workspace, for our own admins only (the check is in billingOverview).
+    const ownerActions = {
+      billing_overview: (_sql: Sql, caller: Caller) => billingOverview({ sql: deps.sql, stripe: deps.stripe ?? null, admins: deps.adminEmails ?? [], automationChargesFrom: chargesFromSetting(deps.setting) }, caller),
+    };
     const inbox: InboxDeps = { sql: deps.sql, inbox: deps.inbox ?? { all: false, workspaces: [] }, setting: deps.setting };
     const inboxActions = {
       inbox_status: async (_sql: Sql, _caller: Caller, input: Record<string, unknown>) => ({ enabled: typeof input.workspace_id === "string" && inboxOn(inbox.inbox, input.workspace_id) }),
@@ -479,7 +490,27 @@ async function personRoute(deps: ApiHandlerDeps, request: Request) {
       contacts: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listContacts(inbox, caller, input),
       update_contact: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => updateContact(inbox, caller, input),
     };
-    const actions = { ...allActions, ...pageActions, ...statsActions, ...mediaActions, ...billing, ...inboxActions } as Record<string, (sql: Sql, caller: Caller, input: Record<string, unknown>) => Promise<unknown>>;
+    // A YouTube channel's playlists and its videos after posting (channels that allowed managing them).
+    const youtube = { sql: deps.sql, setting: deps.setting, r2: deps.r2 };
+    const youtubeActions = {
+      youtube_playlists: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listYouTubePlaylists(youtube, caller, input),
+      create_youtube_playlist: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => createYouTubePlaylist(youtube, caller, input),
+      youtube_video: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => getYouTubeVideo(youtube, caller, input),
+      update_youtube_video: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => updateYouTubeVideo(youtube, caller, input),
+      delete_youtube_video: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => deleteYouTubeVideo(youtube, caller, input),
+      youtube_videos: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listYouTubeVideos(youtube, caller, input),
+      update_youtube_playlist: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => updateYouTubePlaylist(youtube, caller, input),
+      delete_youtube_playlist: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => deleteYouTubePlaylist(youtube, caller, input),
+      youtube_playlist_videos: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listYouTubePlaylistVideos(youtube, caller, input),
+      move_in_youtube_playlist: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => moveInYouTubePlaylist(youtube, caller, input),
+      remove_from_youtube_playlist: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => removeFromYouTubePlaylist(youtube, caller, input),
+      set_youtube_playlist_cover: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => setYouTubePlaylistCover(youtube, caller, input),
+      remove_youtube_playlist_cover: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => removeYouTubePlaylistCover(youtube, caller, input),
+      youtube_captions: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listYouTubeCaptions(youtube, caller, input),
+      add_youtube_captions: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => addYouTubeCaptions(youtube, caller, input),
+      delete_youtube_captions: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => deleteYouTubeCaptions(youtube, caller, input),
+    };
+    const actions = { ...allActions, ...pageActions, ...statsActions, ...mediaActions, ...billing, ...ownerActions, ...inboxActions, ...youtubeActions } as Record<string, (sql: Sql, caller: Caller, input: Record<string, unknown>) => Promise<unknown>>;
     if (!Object.hasOwn(actions, name)) throw new ApiError(400, `Unknown action. Use one of: ${Object.keys(actions).join(", ")}.`);
     const caller: Caller = { userId: user.id, displayName: user.name, entryPoint: "ui" };
     return json(200, await actions[name](deps.sql, caller, body), cors);

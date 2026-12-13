@@ -62,6 +62,15 @@ describe("Sidebar", () => {
     expect(screen.getByRole("link", { name: "Drafts" })).toHaveAttribute("href", "/beta/drafts");
   });
 
+  it("counts the posts waiting for your approval on Calendar, and shows nothing when none wait", () => {
+    const { unmount } = render(<Sidebar {...props} waiting={2} />);
+    const calendar = screen.getByRole("link", { name: /Calendar/ });
+    expect(within(calendar).getByLabelText("2 waiting for your approval")).toHaveTextContent("2");
+    unmount();
+    render(<Sidebar {...props} />);
+    expect(screen.queryByLabelText(/waiting for your approval/)).toBeNull();
+  });
+
   it("opens the docs in a new tab", () => {
     render(<Sidebar {...props} />);
     const docs = screen.getByRole("link", { name: /Docs/ });

@@ -65,7 +65,7 @@ export function coerce(name: string, raw: string | true, schema: Schema | undefi
 }
 
 // CLI-only flags that are never sent to the API.
-export const GLOBAL_FLAGS = new Set(["pretty", "base_url", "key", "input", "idempotency_key", "help", "no_wait", "file", "name"]);
+export const GLOBAL_FLAGS = new Set(["pretty", "base_url", "key", "input", "idempotency_key", "help", "no_wait", "file", "name", "resume"]);
 
 export function buildInput(flags: Record<string, string | true>, properties: Record<string, Schema>, globals = GLOBAL_FLAGS) {
   let input: Record<string, unknown> = {};

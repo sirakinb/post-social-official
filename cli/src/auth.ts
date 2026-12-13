@@ -109,6 +109,14 @@ export async function loginWithBrowser(baseUrl: string, say: (line: string) => v
 export async function bearerToken(credentials: Credentials, force = false): Promise<string> {
   if (credentials.kind === "key") return credentials.key;
   if (!force && credentials.expiresAt - Date.now() > 60_000) return credentials.accessToken;
+  // Another postsocial command may have renewed this sign-in since this one started (a long
+  // upload, say), and each renewal replaces the last. Take what it saved: presenting the old
+  // one would be refused, and the server would then end the whole sign-in.
+  const saved = await loadCredentials();
+  if (saved?.kind === "oauth" && saved.baseUrl === credentials.baseUrl && saved.clientId === credentials.clientId && saved.refreshToken !== credentials.refreshToken) {
+    Object.assign(credentials, saved);
+    if (credentials.expiresAt - Date.now() > 60_000) return credentials.accessToken;
+  }
   const tokens = await postForm(`${credentials.baseUrl}/oauth/token`, { grant_type: "refresh_token", refresh_token: credentials.refreshToken, client_id: credentials.clientId }).catch(() => {
     throw new Error("Your sign-in has ended. Run `postsocial login` again.");
   });

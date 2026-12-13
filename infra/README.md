@@ -18,7 +18,8 @@ The AWS setup itself, as code: `infra/aws/` (its README lists every stack and wh
 | Sign-in | Our own, inside the API (Better Auth: email and password, Google, emailed codes) | People live in the `auth` schema | `backend/lib/auth/`, `src/lib/sign-in/` |
 | Row-level security | Postgres policies using `auth.uid()` | In migrations; the API sets the person per request | `migrations/` |
 | Settings and keys | AWS Secrets Manager (`postsocial/<env>/api`, `/worker` and the logins made inside AWS); Vercel for the website | One JSON object per service | names only, below |
-| Media storage | Cloudflare R2 (S3 API), private bucket | Signed uploads up to 1 GB | `backend/lib/media/r2.ts` |
+| Media storage | Cloudflare R2 (S3 API), private bucket | Signed uploads up to 20 GB | `backend/lib/media/r2.ts` |
+| Media relay | Cloudflare Worker `postsocial-media-relay-<env>` | Copies a stored video into a YouTube upload, and brings a file in from a link, on Cloudflare, so the bytes never pass through AWS (which charges per GB going out). Called only by the worker, with a shared secret; off unless `MEDIA_RELAY_URL` and `MEDIA_RELAY_SECRET` are set | `infra/cloudflare/media-relay/` |
 | Email | Resend | Transactional and alerts | `backend/lib/` |
 | Payments | Stripe | Checkout, subscriptions, webhooks | `backend/lib/billing.ts` |
 | Analytics and errors | PostHog | Events, errors, alerts | `backend/lib/telemetry.ts` |
@@ -90,9 +91,19 @@ website), never in the repo.
 - **Services:** `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`,
   `ALERT_EMAIL`, `POSTHOG_KEY`, `SCRAPECREATORS_API_KEY`
 - **Switches:** `ANALYTICS_PLATFORMS`, `ANALYTICS_PUBLIC_PLATFORMS`, `INBOX_WORKSPACES`,
+  `YOUTUBE_FULL_WORKSPACES` (optional, API only: workspace ids whose YouTube connection also
+  asks for the permissions Google's review has not approved yet, for comments in the Inbox,
+  playlists and changing a video after posting; `all` once Google has approved them),
+  `YOUTUBE_CHANGES_PER_DAY` (optional, API: changes one channel may make to its videos and
+  playlists in a day, 30 unless set), `YOUTUBE_COMMENT_ACTIONS_PER_DAY` (optional, worker:
+  replies, hides and removals one channel may make in a day, 60 unless set; both protect
+  the 10,000 daily units Google gives the whole project),
   `AUTOMATION_CHARGES_FROM` (optional, API and worker: the first day, `YYYY-MM-DD` UTC, that
   automated DMs are charged for on that environment; it overrides the date in
   `backend/lib/pricing.ts`, so dev can start before prod),
+  `ADMIN_EMAILS` (optional, API: the sign-in emails, comma separated, of the people who can
+  open "Billing, all customers" at `/beta/billing/all`, which reads every workspace's
+  billing; without it nobody can. The website has its own copy, which only shows the link),
   `PUBLISH_ALLOWLIST` (dev only), `WORKER_CONCURRENCY`, `MEDIA_RETENTION_DAYS`,
   `LINK_BASE_URL`, `META_WEBHOOK_FORWARD_URL` and `META_WEBHOOK_FORWARD_IDS` (prod only: passes
   our test accounts' Meta webhooks on to dev)

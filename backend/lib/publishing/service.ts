@@ -6,8 +6,9 @@ import { X_NEEDS_CARD_MESSAGE, xNeedsCard } from "../x-billing";
 import { reportError, trackEvent, tracking } from "../telemetry";
 import { publicHandle, withHandle } from "../connections/handles";
 import { DISPLAY_NAMES, type Platform } from "../connections/platforms";
+import { canManageYouTube } from "../connections/youtube-access";
 import { firstPublishedAt, publishedAtSql } from "./published";
-import { captionFor, destinationProblems, normalizeOptions, type DestinationOptions, type MediaFacts } from "./validate";
+import { captionFor, destinationProblems, normalizeOptions, type Capabilities, type DestinationOptions, type MediaFacts } from "./validate";
 
 export type PostsDeps = { sql: Sql };
 
@@ -21,8 +22,12 @@ const EDITABLE = ["draft", "awaiting_approval", "approved", "scheduled"];
 // People direct their AI, so AI posts go out as directed; they wait only on an account a
 // person has set to ask first (none by default). Posts made in the web app are already
 // the person's decision.
-export function needsApproval(entryPoint: Caller["entryPoint"], policy: Policy, _platform: Platform) {
+// YouTube is the exception: its API policies (III.I.2, III.C.3, III.E.3.d) want the person's
+// express consent to each upload and the last word on what is published, so anything an AI
+// agent or the API sends to a YouTube channel always waits for the person's approval.
+export function needsApproval(entryPoint: Caller["entryPoint"], policy: Policy, platform: Platform) {
   if (entryPoint === "ui") return false;
+  if (platform === "youtube") return true;
   return policy !== "autonomous";
 }
 
@@ -40,13 +45,16 @@ function assertPerson(caller: Caller, action: string) {
   }
 }
 
-type AccountRow = { id: string; platform: Platform; display_name: string; handle: string; health: string; capabilities: Record<string, unknown>; policy: Policy; tiktok_delivery: "direct" | "inbox" };
+type AccountRow = { id: string; platform: Platform; display_name: string; handle: string; health: string; capabilities: Record<string, unknown>; scopes: string[] | null; policy: Policy; tiktok_delivery: "direct" | "inbox" };
+// What validation needs to know about the account: its saved capabilities, and for YouTube
+// whether the channel allowed managing it (a playlist needs that).
+const capabilitiesOf = (account: AccountRow): Capabilities => ({ ...account.capabilities, ...(account.platform === "youtube" ? { youtube_manage: canManageYouTube(account.scopes) } : {}) });
 type DestinationInput = { account_id: string; options: DestinationOptions };
 
 async function loadAccounts(deps: PostsDeps, workspaceId: string, ids: string[]) {
   if (!ids.length) return new Map<string, AccountRow>();
   const rows = await deps.sql<AccountRow>(
-    `SELECT a.id, a.platform, a.display_name, a.handle, a.health, a.capabilities,
+    `SELECT a.id, a.platform, a.display_name, a.handle, a.health, a.capabilities, a.scopes,
             coalesce(a.approval_policy_override, w.default_approval_policy) AS policy, a.tiktok_delivery
      FROM public.connected_accounts a JOIN public.workspaces w ON w.id = a.workspace_id
      WHERE a.workspace_id = $1 AND a.id = ANY($2::uuid[])`,
@@ -135,7 +143,8 @@ function parseMediaIds(value: unknown) {
 
 export type CheckResult = { ok: boolean; problems: string[]; destinations: Array<{ account_id: string; account: string; account_handle: string | null; platform: Platform; problems: string[] }> };
 
-function check(caption: string, media: MediaFacts[], destinations: DestinationInput[], accounts: Map<string, AccountRow>, shapeProblems: string[], covers: Map<string, MediaFacts>): CheckResult {
+function check(caption: string, media: MediaFacts[], destinations: DestinationInput[], accounts: Map<string, AccountRow>, shapeProblems: string[], covers: Map<string, MediaFacts>, scheduledAt?: string | null): CheckResult {
+  const sendAt = scheduledAt ? Date.parse(scheduledAt) : undefined;
   const per = destinations.map((d) => {
     const account = accounts.get(d.account_id)!;
     return {
@@ -143,7 +152,7 @@ function check(caption: string, media: MediaFacts[], destinations: DestinationIn
       account: account.display_name,
       account_handle: publicHandle(account.platform, account.handle),
       platform: account.platform,
-      problems: destinationProblems({ options: d.options, caption, media, capabilities: account.capabilities as { video_max_seconds?: number; account_kind?: "profile" | "page" }, cover: d.options.cover_media_id ? covers.get(d.options.cover_media_id) : undefined }).map(
+      problems: destinationProblems({ options: d.options, caption, media, capabilities: capabilitiesOf(account), cover: d.options.cover_media_id ? covers.get(d.options.cover_media_id) : undefined, sendAt: Number.isNaN(sendAt) ? undefined : sendAt }).map(
         (p) => `${DISPLAY_NAMES[account.platform]} (${account.display_name}): ${p}`,
       ),
     };
@@ -228,7 +237,7 @@ export async function validatePost(deps: PostsDeps, caller: Caller, input: Recor
     const accounts = await loadAccounts(deps, post.workspace_id, destinations.map((d) => d.connected_account_id));
     const media = await loadMedia(deps, post.workspace_id, mediaIds);
     const list = destinations.map((d) => ({ account_id: d.connected_account_id, options: d.options }));
-    return withXBilling(deps, post.workspace_id, check(post.caption, media, list, accounts, [], await loadCovers(deps, post.workspace_id, list)));
+    return withXBilling(deps, post.workspace_id, check(post.caption, media, list, accounts, [], await loadCovers(deps, post.workspace_id, list), post.scheduled_at));
   }
   const workspaceId = requireUuid(input.workspace_id, "Workspace");
   await membership(deps.sql, caller, workspaceId, false);
@@ -237,7 +246,7 @@ export async function validatePost(deps: PostsDeps, caller: Caller, input: Recor
   const accounts = await loadAccounts(deps, workspaceId, raw.map((d) => String(d?.account_id ?? "")).filter((id) => /^[0-9a-f-]{36}$/i.test(id)));
   const { destinations, problems } = parseDestinations(caller, input.destinations, accounts);
   const media = await loadMedia(deps, workspaceId, parseMediaIds(input.media_ids));
-  return withXBilling(deps, workspaceId, check(caption, media, destinations, accounts, problems, await loadCovers(deps, workspaceId, destinations)));
+  return withXBilling(deps, workspaceId, check(caption, media, destinations, accounts, problems, await loadCovers(deps, workspaceId, destinations), typeof input.scheduled_at === "string" ? input.scheduled_at : null));
 }
 
 export async function createPost(deps: PostsDeps, caller: Caller, input: Record<string, unknown>) {
@@ -567,10 +576,16 @@ export async function cancelPost(deps: PostsDeps, caller: Caller, input: Record<
 export async function reschedulePost(deps: PostsDeps, caller: Caller, input: Record<string, unknown>) {
   const postId = requireUuid(input.post_id, "Post");
   assertMayPublish(caller);
-  const { post, member } = await loadPost(deps, caller, postId, true);
+  const { post, member, destinations } = await loadPost(deps, caller, postId, true);
   if (post.status !== "scheduled") throw new ApiError(409, "Only scheduled posts can be rescheduled. Edit the post to change a draft's time.");
   const at = parseSchedule(input.scheduled_at);
   if (!at) throw new ApiError(400, "Give the new time to publish.");
+  // A new time for a YouTube post is a change to what the person approved: from an AI agent
+  // or the API it goes through the edit path, which sends the post back for approval.
+  if (caller.entryPoint !== "ui" && destinations.some((d) => d.platform === "youtube")) {
+    const { check: _check, ...edited } = await updatePost(deps, caller, { post_id: postId, scheduled_at: at });
+    return edited;
+  }
   const moved = await deps.sql<{ id: string }>(
     `WITH p AS (UPDATE public.posts SET scheduled_at = $2 WHERE id = $1)
      UPDATE public.publish_jobs SET next_attempt_at = $2 WHERE post_id = $1 AND state = 'queued' RETURNING id`,

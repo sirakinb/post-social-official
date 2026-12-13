@@ -3,6 +3,7 @@
 import type { Sql } from "../../lib/access";
 import { callerForKey } from "../../lib/api/keys";
 import { createStripe } from "../../lib/billing";
+import { adminList } from "../../lib/billing-overview";
 import { statsPlatforms } from "../../lib/connections/platforms";
 import { inboxSwitch } from "../../lib/inbox/automations";
 import type { SignedInUser } from "../../lib/insforge-admin";
@@ -32,6 +33,7 @@ export function apiDeps(env: Env, base: BackendBase): ApiHandlerDeps {
     webAppUrl,
     analyticsPlatforms: statsPlatforms(setting),
     inbox: inboxSwitch(env),
+    youtubeFull: Boolean((env("YOUTUBE_FULL_WORKSPACES") ?? "").trim()),
     setting,
     publicApiUrl: `${webAppUrl}/api`,
     callerForKey,
@@ -42,5 +44,6 @@ export function apiDeps(env: Env, base: BackendBase): ApiHandlerDeps {
     // Billing switches on per environment once STRIPE_SECRET_KEY is set.
     stripe: stripeKey ? createStripe(stripeKey) : null,
     stripeWebhookSecret: env("STRIPE_WEBHOOK_SECRET") ?? null,
+    adminEmails: adminList(env("ADMIN_EMAILS")),
   };
 }

@@ -276,6 +276,17 @@ More gotchas:
   using automations. Any later price rise needs the Terms' 30 days' notice.
   `AUTOMATION_CHARGES_FROM` (a setting on the API and worker) overrides the
   date for one environment.
+- **Billing across all customers** (PEN-79): `/beta/billing/all`, for our own
+  admins only. It lists every workspace's plan, card, accounts, X posts and
+  automated DMs this month against their limits, what each has paid (from
+  Stripe) and where revenue comes from (accounts, X posts, automated DMs), plus
+  what X posts cost us next to what they bill (an estimate from `X_COSTS` in
+  `backend/lib/pricing.ts`). The API decides who may read it: the sign-in
+  email must be confirmed and listed in the API's own `ADMIN_EMAILS` setting
+  (`backend/lib/billing-overview.ts`); API keys and AI apps are always refused,
+  and it is not an agent tool, because every customer's agent would be offered
+  it. Workspaces of an admin, or at an admin's company domain, are marked
+  "Ours" and left out of the customer totals.
 - New sign-ups start on Free (2 accounts); a card is needed beyond that.
   Beta workspaces (Aki, Emmanuel) stay on the unbilled Tester plan (up to 50
   accounts). Aki can ask to move a beta user to Free to start billing them.
@@ -323,8 +334,28 @@ More gotchas:
   Instagram with a blurred backdrop.
 - **YouTube**: Google verified `youtube.upload` and `youtube.readonly`
   (official stats), on in prod since 2026-11-28; older accounts reconnect once.
-  Replying to comments would need `youtube.force-ssl`, a separate Google review
-  that waits until YouTube comments exist in the Inbox.
+  Posts are Shorts or regular videos. `youtube.readonly` also covers the whole
+  channel in Analytics (every video, subscribers, and YouTube Analytics reports:
+  watch time, audience, traffic sources), which needs the "YouTube Analytics API"
+  switched on in the Google Cloud project.
+- **YouTube and AI agents (Google's review, 2026-12-11, PEN-62 and PEN-78).** Google
+  refused the first request because agents could act on YouTube without the person
+  approving each action (YouTube API policies III.I.15, III.I.2, III.C.3, III.E.3.d). So:
+  a post to YouTube from an agent or the API always waits for the person's approval on
+  the Calendar (`needsApproval` in `backend/lib/publishing/service.ts`); YouTube has no
+  keyword auto-replies; and agents can read a channel (videos, playlists, subtitles,
+  comments) but every change to it is made by a person in the web app (`channelFor` in
+  `backend/lib/youtube/videos.ts`, `queueForComment` in `backend/lib/inbox/inbox.ts`).
+  Don't add an agent tool that changes YouTube without an approval step in front of it.
+- **YouTube's channel tools** (comments in the Inbox, playlists, "Edit on YouTube")
+  need `youtube.force-ssl`, which Google has not approved yet (PEN-62). Until it has, the permission is asked for only in the
+  workspaces named in the API setting `YOUTUBE_FULL_WORKSPACES`; those people
+  click past Google's "unverified" screen. After approval: set it to `all`, add
+  "Inbox" to the YouTube reconnect card (`backend/lib/connections/upgrades.ts`),
+  and list the five YouTube tools in the README (`src/lib/readme.test.ts` says how).
+  Everything but uploads shares Google's 10,000 daily units, so each channel has
+  daily limits (`infra/README.md`); about 50 active channels will need Google to
+  raise the allowance.
 
 ### Analytics
 
@@ -591,7 +622,9 @@ The full project memory from the old account is in `docs/claude-memory/`
   (`infra/README.md`).
 - Platform approvals: Meta, TikTok `video.list` and Google `youtube.readonly`
   are approved and on in prod (2026-11-28). Still out: LinkedIn's Standard tier
-  (submitted 2026-11-16). Not asked for yet: YouTube comments.
+  (submitted 2026-11-16). Not asked for yet: YouTube's channel permission
+  (`youtube.force-ssl`, PEN-62; the reason to paste and the demo shot list are in
+  that Linear issue).
 - Next build: Instagram comment → auto-DM ("our ManyChat"), in dev.
 - Coming next per Aki: customer service setup. Later: staging branch, a
   "copy the setup prompt" agent onboarding, an 80% X-cap email warning, more

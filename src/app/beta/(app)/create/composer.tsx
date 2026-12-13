@@ -34,6 +34,7 @@ import type { CreatorInfo } from "../../../../../backend/lib/connections/tiktok-
 import { callPosts, getCreatorInfo, getMediaLinks } from "./safe-actions";
 import { Preview } from "./preview";
 import { TikTokConsent, TikTokOptions } from "./tiktok-options";
+import { YouTubeOptions } from "./youtube-options";
 import { CoverPicker } from "./cover-picker";
 
 export type EditingPost = { id: string; status: string; caption: string; scheduledAt: string | null; mediaIds: string[]; accounts: Array<{ accountId: string; choice: PlatformChoice }>; cover?: Cover };
@@ -229,6 +230,11 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
       const r = await callPosts<{ status: string }>("submit", { post_id: postId });
       if (!r.ok) return fail(r.error);
       status = r.data.status;
+    } else if (send && status === "awaiting_approval") {
+      // The person has seen everything here and says yes: their approval sends it on.
+      const r = await callPosts<{ status: string }>("approve", { post_id: postId });
+      if (!r.ok) return fail(r.error);
+      status = r.data.status;
     }
     setBusy(null);
     setDone({ status, scheduledAt: scheduled_at, tiktokDirect: Boolean(directTikTok) && send });
@@ -240,12 +246,17 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
 
   if (done) return <Finished done={done} />;
 
+  // A post waiting for the person's approval (one an AI agent prepared for YouTube, say):
+  // the main button approves it as it stands here.
+  const waitingApproval = editing?.status === "awaiting_approval";
   const primaryLabel =
     when === "later"
-      ? at ? `Schedule · ${new Date(at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "Schedule"
-      : editing && editing.status !== "draft"
-        ? "Save changes"
-        : "Publish now";
+      ? at ? `${waitingApproval ? "Approve" : "Schedule"} · ${new Date(at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}` : waitingApproval ? "Approve and schedule" : "Schedule"
+      : waitingApproval
+        ? "Approve and publish"
+        : editing && editing.status !== "draft"
+          ? "Save changes"
+          : "Publish now";
 
   return (
     <div className="flex min-h-screen flex-wrap">
@@ -408,6 +419,7 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
             {chosen.map((a) => (
               <PlatformOptions
                 key={a.id}
+                workspaceId={workspaceId}
                 account={a}
                 choice={choiceFor(a.id)}
                 media={media}
@@ -480,6 +492,11 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
                   {busy === "draft" ? "Saving…" : "Save draft"}
                 </button>
               )}
+              {waitingApproval && (
+                <button type="button" disabled={busy !== null || chosen.length === 0} onClick={() => save(false)} data-attr="save-waiting-post" className="h-[34px] rounded-lg border border-ps-fg/[0.12] px-3.5 text-ps-text hover:border-ps-fg/25 disabled:opacity-50">
+                  {busy === "draft" ? "Saving…" : "Save, approve later"}
+                </button>
+              )}
               {accounts.length === 0 ? (
                 <Link href="/beta/accounts" data-attr="composer-connect-first" className="inline-flex h-[34px] items-center rounded-lg bg-ps-plum px-4 font-medium text-ps-ground hover:bg-ps-plum-hover">
                   Connect an account first
@@ -490,7 +507,7 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
                   disabled={busy !== null}
                   aria-describedby={tried && problems.length > 0 ? "composer-problems" : undefined}
                   onClick={() => (problems.length ? setTried(true) : save(true))}
-                  data-attr={when === "later" ? "schedule-post" : "publish-now"}
+                  data-attr={waitingApproval ? "approve-post" : when === "later" ? "schedule-post" : "publish-now"}
                   className="h-[34px] rounded-lg bg-ps-plum px-4 font-medium text-ps-ground hover:bg-ps-plum-hover disabled:cursor-not-allowed disabled:bg-ps-plum/40 disabled:text-ps-ground/80"
                 >
                   {busy === "send" ? "Sending…" : primaryLabel}
@@ -542,7 +559,7 @@ const swap = (ids: string[], a: number, b: number) => {
   return next;
 };
 
-function PlatformOptions({ account, choice, media, caption, onChange, creator, creatorError }: { account: ComposerAccount; choice: PlatformChoice; media: ComposerMedia[]; caption: string; onChange: (c: Partial<PlatformChoice>) => void; creator: CreatorInfo | null; creatorError: string | null }) {
+function PlatformOptions({ workspaceId, account, choice, media, caption, onChange, creator, creatorError }: { workspaceId: string; account: ComposerAccount; choice: PlatformChoice; media: ComposerMedia[]; caption: string; onChange: (c: Partial<PlatformChoice>) => void; creator: CreatorInfo | null; creatorError: string | null }) {
   const types = MEDIA_TYPES[account.platform];
   const mediaType = choice.mediaType ?? defaultMediaType(account.platform, media);
   return (
@@ -590,24 +607,7 @@ function PlatformOptions({ account, choice, media, caption, onChange, creator, c
           <input type="url" value={choice.link ?? ""} placeholder="https://…" onChange={(e) => onChange({ link: e.target.value })} className="h-9 rounded-lg border border-ps-line-strong bg-ps-ground px-2.5 text-[13px]" />
         </label>
       )}
-      {account.platform === "youtube" && (
-        <>
-          <label className="flex flex-col gap-1.5">
-            <span className="flex justify-between text-xs text-ps-muted">Title <span className="font-mono">{(choice.title ?? defaultTitle(caption)).length} / 100</span></span>
-            <input value={choice.title ?? defaultTitle(caption)} maxLength={100} onChange={(e) => onChange({ title: e.target.value })} className="h-9 rounded-lg border border-ps-line-strong bg-ps-ground px-2.5 text-[13px]" />
-          </label>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-ps-muted">Visibility</span>
-            <span className="inline-flex rounded-[9px] border border-ps-fg/[0.08] bg-ps-ground p-[3px]" role="radiogroup" aria-label="YouTube visibility">
-              {(["public", "unlisted", "private"] as const).map((p) => (
-                <button key={p} type="button" role="radio" aria-checked={(choice.privacy ?? "public") === p} onClick={() => onChange({ privacy: p })} className={cn("h-7 rounded-md px-2.5 text-xs capitalize", (choice.privacy ?? "public") === p ? "bg-ps-segment text-ps-text" : "text-ps-muted hover:text-ps-text")}>
-                  {p}
-                </button>
-              ))}
-            </span>
-          </div>
-        </>
-      )}
+      {account.platform === "youtube" && <YouTubeOptions workspaceId={workspaceId} account={account} choice={choice} caption={caption} onChange={onChange} />}
       {account.platform === "linkedin" && (
         <p className="m-0 text-xs text-ps-muted">
           Posts to your LinkedIn profile as {media.some((m) => m.type === "video") ? "a video" : media.length > 1 ? "an image gallery" : media.length ? "an image post" : "a text post"}.
@@ -672,13 +672,16 @@ function MediaPicker({ library, selected, onClose, onToggle, onFiles }: { librar
 
 function Finished({ done }: { done: Done }) {
   const scheduled = done.status === "scheduled";
+  const waiting = done.status === "awaiting_approval";
   return (
     <div className="mx-auto flex max-w-lg flex-col items-center gap-4 px-4 sm:px-8 py-24 text-center">
       <span className="flex h-12 w-12 items-center justify-center rounded-full border border-ps-live/40 bg-ps-live/[0.12] text-xl text-ps-live">✓</span>
-      <h1 className="m-0 text-lg font-medium">{done.status === "draft" ? "Draft saved" : scheduled ? "Scheduled" : "Publishing now"}</h1>
+      <h1 className="m-0 text-lg font-medium">{done.status === "draft" ? "Draft saved" : waiting ? "Saved" : scheduled ? "Scheduled" : "Publishing now"}</h1>
       <p className="m-0 text-ps-muted">
         {done.status === "draft"
           ? "It's in your drafts. You or your AI can finish it any time."
+          : waiting
+            ? "It still needs your approval before it goes out. Approve it in Calendar when you're ready."
           : scheduled && done.scheduledAt
             ? `It goes out ${new Date(done.scheduledAt).toLocaleString("en-US", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}.`
             : "Live links show up in Calendar as each platform confirms."}

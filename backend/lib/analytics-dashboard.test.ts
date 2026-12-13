@@ -158,6 +158,20 @@ describe("whole-account analytics", () => {
     expect(dash.accounts.find((a) => a.id === "ig")).toMatchObject({ posts: 2, outside_posts: 1 });
   });
 
+  it("carries a YouTube video's watch time and its id when the channel can be managed", () => {
+    const dash = buildDashboard({
+      now: NOW,
+      days: 30,
+      accounts: [],
+      followers: [],
+      history: [],
+      refreshesUsed: 0,
+      posts: [post("yt", { platform: "youtube", views: 900, watch_minutes: "410.5", avg_view_seconds: 42, avg_view_percent: "63.5", youtube_video_id: "a-b_c1" }), post("ig", { likes: 1 })],
+    });
+    expect(dash.posts.find((p) => p.destination_id === "yt")).toMatchObject({ watch_minutes: 410.5, avg_view_seconds: 42, avg_view_percent: 63.5, youtube_video_id: "a-b_c1" });
+    expect(dash.posts.find((p) => p.destination_id === "ig")).toMatchObject({ watch_minutes: null, avg_view_seconds: null, youtube_video_id: null });
+  });
+
   it("totals an account's own numbers and averages its reach per day", () => {
     expect(accountInsights([])).toBeNull();
     expect(accountInsights([insight("2026-10-14", {})])).toBeNull();
@@ -168,7 +182,18 @@ describe("whole-account analytics", () => {
       interactions: 12,
       engaged: null,
       reach_per_day: 30,
+      watch_minutes: null,
+      subscribers_gained: null,
+      subscribers_lost: null,
       since: "2026-10-14",
+    });
+    // A YouTube channel: what YouTube Analytics counts each day, added up over the period.
+    expect(accountInsights([insight("2026-10-15", { views: 100, watch_minutes: "240", subscribers_gained: 5, subscribers_lost: 1 }), insight("2026-10-14", { watch_minutes: 60, subscribers_gained: 2 })])).toMatchObject({
+      views: 100,
+      watch_minutes: 300,
+      subscribers_gained: 7,
+      subscribers_lost: 1,
+      reach_per_day: null,
     });
   });
 

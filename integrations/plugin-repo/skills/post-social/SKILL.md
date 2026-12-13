@@ -20,10 +20,11 @@ accounts in Post Social.
 ## Posting
 
 1. Media must be in Post Social and ready before it can be attached. Use `import_media`
-   with a public link, then `get_media` until its status is ready. For a file that is not
-   at a public link, follow the descriptions of `start_media_upload` and
-   `finish_media_upload`, or ask the person to upload it in Post Social. Text-only posts
-   work on Bluesky, X, Threads, LinkedIn and Facebook Pages.
+   with a public link, then `get_media` until its status is ready. For a file on the
+   person's computer, follow the descriptions of `start_media_upload` and
+   `finish_media_upload` if you can send files; if you can't, give them the link from
+   `request_upload_link` and find the file with `list_media` once they have dropped it in.
+   Text-only posts work on Bluesky, X, Threads, LinkedIn and Facebook Pages.
 2. Check the post with `validate_post` and fix everything it reports.
 3. Send it with `create_post`:
    - `scheduled_at` (ISO 8601 with a time zone) to publish at a time. Use one call per
@@ -49,8 +50,10 @@ Never post without a clear instruction for when: now, or a time.
 
 - TikTok posts go out with the audience the person chose (`privacy_level`), never assumed,
   or to their TikTok inbox when the account is set to inbox first.
-- Some accounts are set to wait for the person's approval. The post waits for them; you
-  can't approve it.
+- Some accounts are set to wait for the person's approval, and a post to YouTube always
+  does (YouTube asks that of every app). The post waits for them on Post Social's
+  Calendar; you can't approve it. Tell them it is waiting, and put YouTube in a post of
+  its own when the other accounts should go out right away.
 - X posts are charged per post and need a card on file. `get_billing` shows X spending and
   the monthly limit.
 - For results, use `get_analytics_overview` for a period and `get_post_analytics` for one

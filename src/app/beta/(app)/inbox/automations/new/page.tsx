@@ -14,7 +14,8 @@ export default async function NewAutomationPage({ searchParams }: { searchParams
   if (!workspace) return <p className="p-8 text-ps-muted">You are not a member of any workspace yet.</p>;
   const status = await callServer<{ enabled: boolean }>("inbox_status", { workspace_id: workspace.id });
   if (!status?.enabled || workspace.role === "reviewer") notFound();
-  // Automations run on Instagram, Facebook Pages and Threads (the Inbox also lists LinkedIn).
+  // Automations run on Instagram, Facebook Pages and Threads (the Inbox also lists LinkedIn
+  // and YouTube, where a person answers each comment).
   const accounts = pageReadsViaApi()
     ? ((await callServer<{ accounts: Array<AccountOption & { external_account_id?: string }> }>("inbox_accounts", { workspace_id: workspace.id }))?.accounts ?? [])
         .filter((a) => ["instagram", "facebook", "threads"].includes(String(a.platform)))
@@ -32,7 +33,7 @@ export default async function NewAutomationPage({ searchParams }: { searchParams
       ) : (
         <Card className="mt-6 p-8 text-center">
           <p className="m-0 text-[15px] font-medium">Connect an Instagram, Facebook or Threads account first</p>
-          <p className="mt-1 text-ps-muted">Automations answer comments on Instagram Business and Creator accounts, Facebook Pages and Threads.</p>
+          <p className="mt-1 text-ps-muted">Automations answer comments on Instagram Business and Creator accounts, Facebook Pages and Threads. On YouTube, you answer comments yourself in the Inbox.</p>
           <Link href="/beta/accounts" className="mt-3 inline-flex h-9 items-center rounded-lg bg-ps-plum px-3.5 text-[13px] font-medium text-ps-ground">Go to Accounts</Link>
         </Card>
       )}

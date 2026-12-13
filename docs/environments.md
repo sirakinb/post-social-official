@@ -257,8 +257,10 @@ from InsForge dev was taken that day; from then on AWS dev's database is the rea
 `scripts/aws-copy-database.mjs` refuses to copy over it. The InsForge dev worker is stopped
 and must stay stopped: two workers on the same accounts would both renew the same platform
 tokens. What the dev website has in Vercel (Preview, branch `dev`): `SIGN_IN_URL`,
-`API_BASE_URL`, `CONNECTIONS_BASE_URL`, `FUNCTIONS_BASE_URL` and AWS dev's
-`INTERNAL_PROXY_SECRET`. AWS dev's settings also hold `CONNECTIONS_PUBLIC_URL`
+`API_BASE_URL`, `CONNECTIONS_BASE_URL`, `FUNCTIONS_BASE_URL`, AWS dev's
+`INTERNAL_PROXY_SECRET` and, since 2026-12-12, `ADMIN_EMAILS` (it only shows our admins the
+link to billing across all customers; the same list in AWS dev's API settings is what lets
+them open it). AWS dev's settings also hold `CONNECTIONS_PUBLIC_URL`
 (`https://dev.postsocial.xyz`), so platforms send people back to our own domain, and TikTok's
 test app (the live app can't take a dev address without a review). To go back: remove those
 five Vercel settings, rebuild dev, stop the AWS worker (`workerTasks: 0`) and start the

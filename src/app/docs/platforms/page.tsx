@@ -61,14 +61,18 @@ const PLATFORMS: Platform[] = [
   {
     id: "youtube",
     name: "YouTube",
-    posts: "Shorts: one vertical or square video.",
+    posts: "Shorts and regular videos, one video per post.",
     limits: [
-      "Videos up to 3 minutes.",
-      "A title is required, up to 100 characters. Descriptions up to 5,000 characters.",
+      "A Short is vertical or square and up to 3 minutes. Anything wider or longer posts as a regular video; you can also choose.",
+      "Regular videos can be up to 12 hours on YouTube. Files can be up to 20 GB here with a card on file, and 1 GB on the Free plan. YouTube limits channels that haven't verified a phone number to 15 minutes.",
+      "A title is required, up to 100 characters. Descriptions up to 5,000 characters. Neither can contain < or >.",
+      "Scheduled visibility uses YouTube's own scheduling: the video goes up private and YouTube makes it public at your time, after it has finished processing. Add end screens and cards in YouTube Studio before then; no app can set those.",
       "You choose who can see it: public, unlisted or private.",
+      "Optional: tags (500 characters in all), a category, made for kids, and whether subscribers are told.",
       "Cover: an image from your media library or a frame of the video.",
+      "A post your AI agent or the API makes for YouTube waits for your approval. It shows under “Waiting for your approval” on the Calendar, and goes out only after you check it and press Approve. YouTube asks this of every app. Other accounts on the same post wait with it, so ask your AI agent to post to YouTube separately when the rest should go out right away.",
     ],
-    connect: "The account shows as a YouTube channel, because the permission Post Social asks for covers uploading only.",
+    connect: "A channel first shows as “YouTube channel”. Its real name appears once Post Social has read its stats or posted to it.",
   },
   {
     id: "linkedin",

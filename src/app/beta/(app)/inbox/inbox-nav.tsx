@@ -15,12 +15,13 @@ export type InboxTab = (typeof TABS)[number]["id"];
 
 type Client = Awaited<ReturnType<typeof import("@/lib/beta/workspace").loadViewer>>["client"];
 
-// The workspace's Instagram accounts, Facebook Pages and Threads accounts, and the one picked in ?account= (null means all of them).
+// The workspace's Instagram accounts, Facebook Pages, Threads accounts, LinkedIn Pages and YouTube channels, and the one picked in ?account= (null means all of them).
 export async function inboxAccounts(client: Client, workspaceId: string, picked?: string) {
   const data = pageReadsViaApi()
     ? ((await callServer<{ accounts: Array<AccountOption & { external_account_id: string }> }>("inbox_accounts", { workspace_id: workspaceId }))?.accounts ?? [])
     : (await client.database.from("connected_accounts").select("id, platform, handle, display_name, external_account_id").eq("workspace_id", workspaceId).in("platform", ["instagram", "facebook", "threads", "linkedin"]).neq("health", "disconnected").order("display_name")).data;
-  // LinkedIn: Company Pages only (their comments); a member profile has no inbox.
+  // LinkedIn: Company Pages only (their comments); a member profile has no inbox. YouTube
+  // channels come from the API only, where they allowed managing comments.
   const accounts = ((data ?? []) as Array<AccountOption & { external_account_id: string }>)
     .filter((a) => a.platform !== "linkedin" || a.external_account_id.startsWith("organization:"))
     .map(({ external_account_id: _, ...a }) => a as AccountOption);
