@@ -8,6 +8,7 @@ import { createAutomation, updateAutomation, type automationPosts, type Automati
 import { PostPicker } from "./post-picker";
 import { AutomationPreview } from "./preview";
 import { accountLabel, REPLY_ONLY_PLATFORMS } from "../account-label";
+import { FLOW_DEFAULTS, FOLLOW_CHECK_PLATFORMS } from "../../../../../../backend/lib/inbox/flow";
 import type { AccountOption, AutomationRow } from "./types";
 
 const field = "h-9 w-full rounded-lg border border-ps-line-strong bg-ps-ground px-2.5 text-[13px] text-ps-text placeholder:text-ps-subtle";
@@ -62,6 +63,16 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
   const [buttons, setButtons] = useState<Array<{ label: string; url: string }>>(a?.dm_buttons.length ? a.dm_buttons : [{ label: "", url: "" }]);
   const [reply, setReply] = useState(a?.comment_reply ?? "");
   const [repeat, setRepeat] = useState<AutomationInput["repeat_mode"]>(a?.repeat_mode ?? "once");
+  // Steps after the first DM: a follow check (Instagram) and an email question, then the links.
+  const canCheckFollow = FOLLOW_CHECK_PLATFORMS.includes(platform);
+  const [wantsFollow, setWantsFollow] = useState(a?.require_follow ?? false);
+  const [collectEmail, setCollectEmail] = useState(a?.collect_email ?? false);
+  const [openingButton, setOpeningButton] = useState(a?.opening_button ?? "");
+  const [followMessage, setFollowMessage] = useState(a?.follow_message ?? "");
+  const [emailPrompt, setEmailPrompt] = useState(a?.email_prompt ?? "");
+  const [rewardMessage, setRewardMessage] = useState(a?.reward_message ?? "");
+  const requireFollow = wantsFollow && canCheckFollow;
+  const steps = !publicOnly && (requireFollow || collectEmail);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,6 +94,12 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
       comment_reply: reply.trim() || null,
       repeat_mode: repeat,
       is_active: a?.is_active ?? true,
+      require_follow: requireFollow,
+      collect_email: !publicOnly && collectEmail,
+      opening_button: openingButton.trim() || null,
+      follow_message: followMessage.trim() || null,
+      email_prompt: emailPrompt.trim() || null,
+      reward_message: rewardMessage.trim() || null,
     };
     const result = a ? await updateAutomation(a.id, input) : await createAutomation(props.workspaceId, { ...input, account_id: accountId });
     setBusy(false);
@@ -135,7 +152,7 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
               <span className="self-end font-mono text-[10.5px] text-ps-subtle">{dm.length} / 640</span>
             </Field>
             <div className="flex flex-col gap-2">
-              <span className="text-xs text-ps-muted">Link buttons <span className="text-ps-subtle">(up to 3, clicks are counted)</span></span>
+              <span className="text-xs text-ps-muted">Link buttons <span className="text-ps-subtle">({steps ? "sent with the last message, after the steps below" : "up to 3, clicks are counted"})</span></span>
               {buttons.map((b, i) => (
                 <div key={i} className="grid gap-2 sm:grid-cols-[160px_minmax(0,1fr)_auto]">
                   <input maxLength={20} value={b.label} onChange={(e) => setButtons(buttons.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} placeholder="Get the guide" aria-label={`Button ${i + 1} label`} className={field} />
@@ -150,7 +167,44 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
           </Section>
         )}
 
-        <Section step={publicOnly ? 2 : 3} title={publicOnly ? "Reply under their comment" : "And reply under their comment"} note={publicOnly ? undefined : "Optional"}>
+        {!publicOnly && (
+          <Section step={3} title="Before they get the links" note="Optional">
+            <div className="flex flex-col gap-2.5">
+              {canCheckFollow && (
+                <label className="flex items-start gap-2.5 text-[13px]">
+                  <input type="checkbox" role="switch" checked={wantsFollow} onChange={(e) => setWantsFollow(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#9B6CFF]" />
+                  <span>Only people who follow you <span className="block text-xs text-ps-subtle">Someone who doesn’t follow yet is asked to, then checked again when they tap.</span></span>
+                </label>
+              )}
+              <label className="flex items-start gap-2.5 text-[13px]">
+                <input type="checkbox" role="switch" checked={collectEmail} onChange={(e) => setCollectEmail(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#9B6CFF]" />
+                <span>Ask for their email <span className="block text-xs text-ps-subtle">Their reply is saved in Contacts. Say what you’ll send them.</span></span>
+              </label>
+            </div>
+            {steps && (
+              <>
+                <Field label="Button on the first DM" hint="They tap it to carry on. A typed reply counts too.">
+                  <input maxLength={20} value={openingButton} onChange={(e) => setOpeningButton(e.target.value)} placeholder={FLOW_DEFAULTS.opening_button} className={field} />
+                </Field>
+                {requireFollow && (
+                  <Field label="If they don’t follow yet">
+                    <textarea maxLength={640} rows={2} value={followMessage} onChange={(e) => setFollowMessage(e.target.value)} placeholder={FLOW_DEFAULTS.follow_message} className={cn(field, "h-auto resize-y py-2")} />
+                  </Field>
+                )}
+                {collectEmail && (
+                  <Field label="Email question">
+                    <textarea maxLength={640} rows={2} value={emailPrompt} onChange={(e) => setEmailPrompt(e.target.value)} placeholder={FLOW_DEFAULTS.email_prompt} className={cn(field, "h-auto resize-y py-2")} />
+                  </Field>
+                )}
+                <Field label="Last message" hint="Sent with your link buttons once the steps are passed.">
+                  <textarea maxLength={640} rows={2} value={rewardMessage} onChange={(e) => setRewardMessage(e.target.value)} placeholder={FLOW_DEFAULTS.reward_message} className={cn(field, "h-auto resize-y py-2")} />
+                </Field>
+              </>
+            )}
+          </Section>
+        )}
+
+        <Section step={publicOnly ? 2 : 4} title={publicOnly ? "Reply under their comment" : "And reply under their comment"} note={publicOnly ? undefined : "Optional"}>
           <Field label="Public reply" hint={publicOnly ? "Threads has no DMs for apps, so the automation replies under their comment." : "Posted under their comment after the DM goes out."}>
             <input required={publicOnly} maxLength={300} value={reply} onChange={(e) => setReply(e.target.value)} placeholder={publicOnly ? "Here it is, {username}: https://…" : "Sent you a DM."} className={field} />
           </Field>
@@ -176,7 +230,9 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
             <h2 className="m-0 text-[13px] font-medium">What they see</h2>
           </div>
           <div className="p-5">
-            <AutomationPreview platform={platform} account={account ? accountLabel(account) : "Your account"} keyword={splitWords(keywords)[0]?.toUpperCase() ?? ""} dm={dm} buttons={usedButtons} reply={reply} publicOnly={publicOnly} />
+            <AutomationPreview platform={platform} account={account ? accountLabel(account) : "Your account"} keyword={splitWords(keywords)[0]?.toUpperCase() ?? ""} dm={dm} buttons={usedButtons} reply={reply} publicOnly={publicOnly}
+              steps={steps ? { requireFollow, collectEmail, openingButton: openingButton.trim() || FLOW_DEFAULTS.opening_button, followMessage: followMessage.trim() || FLOW_DEFAULTS.follow_message, followButton: a?.follow_button ?? FLOW_DEFAULTS.follow_button, emailPrompt: emailPrompt.trim() || FLOW_DEFAULTS.email_prompt, rewardMessage: rewardMessage.trim() || FLOW_DEFAULTS.reward_message } : undefined}
+            />
           </div>
         </Card>
       </aside>

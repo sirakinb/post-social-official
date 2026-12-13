@@ -6,10 +6,13 @@
 // YouTube has no automations: its API policies want the channel's owner to approve each reply
 // before it is posted, which an automatic reply can't have. Its comments are answered by a
 // person in the Inbox.
+// With require_follow or collect_email on, the first DM carries a button and the automation
+// carries on after the tap (./flow.ts, worker/src/inbox/flow.ts).
 import { ApiError, membership, requireUuid, type Caller, type Sql } from "../access";
 import { automationPause, chargesFromSetting } from "../automation-billing";
 import type { Settings } from "../connections/platforms";
 import { liveAccountPosts, postOnAccount, type LiveAccount, type LivePost } from "./account-posts";
+import { FLOW_LIMITS, FLOW_PLATFORMS, FOLLOW_CHECK_PLATFORMS, type FlowSettings } from "./flow";
 import type { MatchMode } from "./match";
 
 // Where automations are switched on: INBOX_WORKSPACES lists workspace ids, or "all".
@@ -59,20 +62,26 @@ export type Automation = {
   is_active: boolean;
   created_at: string;
   updated_at: string;
-};
+} & FlowSettings;
+const FLOW_COLUMNS = ["require_follow", "collect_email", "opening_button", "follow_message", "follow_button", "email_prompt", "email_retry_message", "reward_message"] as const;
 const COLUMNS =
-  "id, workspace_id, connected_account_id, name, platform_post_id, post_id, keywords, match_mode, exclude_keywords, dm_message, dm_variations, dm_buttons, comment_reply, comment_reply_variations, repeat_mode, is_active, created_at, updated_at";
+  `id, workspace_id, connected_account_id, name, platform_post_id, post_id, keywords, match_mode, exclude_keywords, dm_message, dm_variations, dm_buttons, comment_reply, comment_reply_variations, repeat_mode, is_active, created_at, updated_at, ${FLOW_COLUMNS.join(", ")}`;
 const prefixed = (alias: string) => COLUMNS.split(", ").map((c) => `${alias}.${c}`).join(", ");
 
 // Per automation: comments it matched, DMs sent, failed and skipped, link clicks and the
-// people who clicked.
+// people who clicked; and for one with steps, how far people got (tapped the first DM's
+// button, passed the follow check, gave an email, got the reward message).
 const STATS_SQL = (alias: string) => `
   (SELECT count(*)::int FROM public.automation_runs r WHERE r.automation_id = ${alias}.id) AS triggered,
   (SELECT count(*)::int FROM public.automation_runs r WHERE r.automation_id = ${alias}.id AND r.status = 'sent') AS sent,
   (SELECT count(*)::int FROM public.automation_runs r WHERE r.automation_id = ${alias}.id AND r.status = 'failed') AS failed,
   (SELECT count(*)::int FROM public.automation_runs r WHERE r.automation_id = ${alias}.id AND r.status = 'skipped') AS skipped,
   (SELECT coalesce(sum(l.clicks), 0)::int FROM public.tracked_links l WHERE l.automation_id = ${alias}.id) AS clicks,
-  (SELECT count(DISTINCT l.run_id)::int FROM public.tracked_links l WHERE l.automation_id = ${alias}.id AND l.clicks > 0) AS people_clicked`;
+  (SELECT count(DISTINCT l.run_id)::int FROM public.tracked_links l WHERE l.automation_id = ${alias}.id AND l.clicks > 0) AS people_clicked,
+  (SELECT count(*)::int FROM public.automation_runs r WHERE r.automation_id = ${alias}.id AND r.tapped_at IS NOT NULL) AS tapped,
+  (SELECT count(*)::int FROM public.automation_runs r WHERE r.automation_id = ${alias}.id AND r.followed_at IS NOT NULL) AS followed,
+  (SELECT count(*)::int FROM public.automation_runs r WHERE r.automation_id = ${alias}.id AND r.email_at IS NOT NULL) AS emails,
+  (SELECT count(*)::int FROM public.automation_runs r WHERE r.automation_id = ${alias}.id AND r.completed_at IS NOT NULL) AS completed`;
 
 const ACCOUNT_SQL = `(SELECT jsonb_build_object('id', a.id, 'platform', a.platform, 'handle', a.handle, 'display_name', a.display_name, 'health', a.health)
    FROM public.connected_accounts a WHERE a.id = c.connected_account_id) AS account`;
@@ -134,6 +143,12 @@ function matchMode(value: unknown): MatchMode {
   return value as MatchMode;
 }
 
+function flag(value: unknown, label: string) {
+  if (value === undefined || value === null || value === "") return false;
+  if (typeof value !== "boolean") throw new ApiError(400, `${label} must be true or false.`);
+  return value;
+}
+
 function repeatMode(value: unknown): Automation["repeat_mode"] {
   if (value === undefined || value === null || value === "") return "once";
   if (value !== "once" && value !== "every_comment") throw new ApiError(400, "repeat_mode must be once or every_comment.");
@@ -166,7 +181,19 @@ function cleanValues(input: Record<string, unknown>, platform: string, before?: 
     comment_reply: pick("comment_reply", (v) => text(v, "the public reply", LIMITS.reply, false)),
     comment_reply_variations: pick("comment_reply_variations", (v) => variations(v, "Reply variations", LIMITS.reply)),
     repeat_mode: pick("repeat_mode", repeatMode),
+    // The steps after the first DM need DMs, so there are none on Threads and YouTube.
+    require_follow: publicOnly ? false : pick("require_follow", (v) => flag(v, "require_follow")),
+    collect_email: publicOnly ? false : pick("collect_email", (v) => flag(v, "collect_email")),
+    opening_button: publicOnly ? null : pick("opening_button", (v) => text(v, "the first DM's button", FLOW_LIMITS.button, false)),
+    follow_message: publicOnly ? null : pick("follow_message", (v) => text(v, "the follow message", FLOW_LIMITS.message, false)),
+    follow_button: publicOnly ? null : pick("follow_button", (v) => text(v, "the follow button", FLOW_LIMITS.button, false)),
+    email_prompt: publicOnly ? null : pick("email_prompt", (v) => text(v, "the email question", FLOW_LIMITS.message, false)),
+    email_retry_message: publicOnly ? null : pick("email_retry_message", (v) => text(v, "the email retry message", FLOW_LIMITS.message, false)),
+    reward_message: publicOnly ? null : pick("reward_message", (v) => text(v, "the reward message", FLOW_LIMITS.message, false)),
   };
+  if (values.require_follow && !FOLLOW_CHECK_PLATFORMS.includes(platform)) {
+    throw new ApiError(400, FLOW_PLATFORMS.includes(platform) ? "Only Instagram tells apps whether someone follows the account, so require_follow works on Instagram accounts only." : "require_follow works on Instagram accounts only.");
+  }
   if (values.comment_reply_variations.length && !values.comment_reply) throw new ApiError(400, "Add the public reply before its variations.");
   if (publicOnly && !values.comment_reply) throw new ApiError(400, `${REPLY_ONLY[platform]}, so a Threads automation needs the public reply.`);
   return values;
@@ -243,7 +270,10 @@ export async function getAutomation(deps: InboxDeps, caller: Caller, input: { au
   const [withStats] = await deps.sql(`SELECT ${prefixed("c")}, ${ACCOUNT_SQL}, ${STATS_SQL("c")} FROM public.comment_automations c WHERE c.id = $1`, [automation.id]);
   const activity = await deps.sql(
     `SELECT r.id, r.platform_comment_id, r.platform_post_id, r.commenter_username, r.comment_text, r.status, r.reason, r.dm_text, r.reply_status, r.created_at,
-            coalesce((SELECT sum(l.clicks) FROM public.tracked_links l WHERE l.run_id = r.id), 0)::int AS clicks
+            coalesce((SELECT sum(l.clicks) FROM public.tracked_links l WHERE l.run_id = r.id), 0)::int AS clicks,
+            r.stage, r.tapped_at, r.followed_at, r.email_at, r.completed_at,
+            CASE WHEN r.email_at IS NOT NULL THEN (SELECT ct.email FROM public.contacts ct
+              WHERE ct.connected_account_id = r.connected_account_id AND ct.platform_user_id = coalesce(r.dm_user_id, r.commenter_id) LIMIT 1) END AS email
      FROM public.automation_runs r WHERE r.automation_id = $1 ORDER BY r.created_at DESC LIMIT $2`,
     [automation.id, limit],
   );
@@ -264,8 +294,8 @@ export async function createAutomation(deps: InboxDeps, caller: Caller, input: R
   const [automation] = await deps.sql<Automation>(
     `WITH created AS (
        INSERT INTO public.comment_automations (workspace_id, connected_account_id, name, platform_post_id, post_id, keywords, match_mode, exclude_keywords,
-         dm_message, dm_variations, dm_buttons, comment_reply, comment_reply_variations, repeat_mode, is_active, created_by_actor_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15, $16)
+         dm_message, dm_variations, dm_buttons, comment_reply, comment_reply_variations, repeat_mode, is_active, created_by_actor_id, ${FLOW_COLUMNS.join(", ")})
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15, $16, ${FLOW_COLUMNS.map((_, i) => `$${18 + i}`).join(", ")})
        RETURNING ${COLUMNS}
      ), subscribe AS (
        INSERT INTO public.inbox_accounts (connected_account_id, workspace_id) SELECT connected_account_id, workspace_id FROM created
@@ -278,7 +308,7 @@ export async function createAutomation(deps: InboxDeps, caller: Caller, input: R
      SELECT * FROM created`,
     [workspaceId, account.id, values.name, values.platform_post_id, post, values.keywords, values.match_mode, values.exclude_keywords,
       values.dm_message, values.dm_variations, JSON.stringify(values.dm_buttons), values.comment_reply, values.comment_reply_variations, values.repeat_mode, active,
-      member.actor_id, caller.entryPoint],
+      member.actor_id, caller.entryPoint, ...FLOW_COLUMNS.map((column) => values[column])],
   );
   return { automation };
 }
@@ -294,7 +324,8 @@ export async function updateAutomation(deps: InboxDeps, caller: Caller, input: R
   const [automation] = await deps.sql<Automation>(
     `WITH updated AS (
        UPDATE public.comment_automations SET name = $2, platform_post_id = $3, post_id = $4, keywords = $5, match_mode = $6, exclude_keywords = $7,
-         dm_message = $8, dm_variations = $9, dm_buttons = $10::jsonb, comment_reply = $11, comment_reply_variations = $12, repeat_mode = $13, is_active = $14
+         dm_message = $8, dm_variations = $9, dm_buttons = $10::jsonb, comment_reply = $11, comment_reply_variations = $12, repeat_mode = $13, is_active = $14,
+         ${FLOW_COLUMNS.map((column, i) => `${column} = $${18 + i}`).join(", ")}
        WHERE id = $1
        RETURNING ${COLUMNS}
      ), subscribe AS (
@@ -308,7 +339,8 @@ export async function updateAutomation(deps: InboxDeps, caller: Caller, input: R
      )
      SELECT * FROM updated`,
     [before.id, values.name, values.platform_post_id, post, values.keywords, values.match_mode, values.exclude_keywords, values.dm_message, values.dm_variations,
-      JSON.stringify(values.dm_buttons), values.comment_reply, values.comment_reply_variations, values.repeat_mode, active, member.actor_id, caller.entryPoint, before.is_active],
+      JSON.stringify(values.dm_buttons), values.comment_reply, values.comment_reply_variations, values.repeat_mode, active, member.actor_id, caller.entryPoint, before.is_active,
+      ...FLOW_COLUMNS.map((column) => values[column])],
   );
   return { automation };
 }

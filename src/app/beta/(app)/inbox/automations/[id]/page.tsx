@@ -32,6 +32,9 @@ const outcome: Record<ActivityRow["status"], { tone: "live" | "failed" | "quiet"
 // (worker/src/inbox/runner.ts answerComment).
 const sending = (r: ActivityRow) => r.status === "skipped" && r.reason === "Sending";
 
+// Where a person is in an automation's steps (backend/lib/inbox/flow.ts).
+const STAGE: Record<NonNullable<ActivityRow["stage"]>, string> = { opened: "Waiting for their tap", follow: "Asked to follow", email: "Asked for their email", done: "Got the links" };
+
 // One automation: its numbers, every comment it answered, and editing.
 export default async function AutomationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ workspace?: string; edit?: string }> }) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
@@ -47,6 +50,8 @@ export default async function AutomationPage({ params, searchParams }: { params:
   // Threads has no DMs for apps: there the automation's answer is its public reply.
   const replyOnly = REPLY_ONLY_PLATFORMS.includes(a.account?.platform ?? "");
   const rate = a.sent && a.dm_buttons.length ? `${Math.round((a.people_clicked / a.sent) * 100)}% of people who got the DM` : undefined;
+  const steps = !replyOnly && (a.require_follow || a.collect_email);
+  const share = (n: number) => (a.sent ? `${Math.round((n / a.sent) * 100)}% of people who got the DM` : undefined);
 
   return (
     <div className="flex w-full max-w-[1180px] flex-col px-4 sm:px-8 pb-12 pt-6">
@@ -79,6 +84,14 @@ export default async function AutomationPage({ params, searchParams }: { params:
             <Tile label="Link clicks" value={a.dm_buttons.length ? count(a.clicks) : "—"} note={a.dm_buttons.length ? undefined : "No link buttons"} />
             <Tile label="People who clicked" value={a.dm_buttons.length ? count(a.people_clicked) : "—"} note={rate} />
           </div>
+          {steps && (
+            <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <Tile label="Tapped the button" value={count(a.tapped)} note={share(a.tapped)} />
+              {a.require_follow && <Tile label="Following" value={count(a.followed)} note={share(a.followed)} />}
+              {a.collect_email && <Tile label="Emails collected" value={count(a.emails)} note={share(a.emails)} />}
+              <Tile label="Got the links" value={count(a.completed)} note={share(a.completed)} />
+            </div>
+          )}
 
           <Card className="mt-6 overflow-x-auto">
             <div className="border-b border-ps-line px-4 py-3">
@@ -93,6 +106,7 @@ export default async function AutomationPage({ params, searchParams }: { params:
                     <th className="px-4 py-2.5 font-normal">When</th>
                     <th className="px-4 py-2.5 font-normal">Comment</th>
                     <th className="px-4 py-2.5 font-normal">{replyOnly ? "Answer" : "DM"}</th>
+                    {steps && <th className="px-4 py-2.5 font-normal">Step</th>}
                     <th className="px-4 py-2.5 font-normal">Public reply</th>
                     <th className="px-4 py-2.5 text-right font-normal">Clicks</th>
                   </tr>
@@ -115,6 +129,12 @@ export default async function AutomationPage({ params, searchParams }: { params:
                           </>
                         )}
                       </td>
+                      {steps && (
+                        <td className="px-4 py-3 text-ps-muted">
+                          {r.stage ? STAGE[r.stage] : "—"}
+                          {r.email && <p className="m-0 mt-1 break-all text-xs text-ps-subtle">{r.email}</p>}
+                        </td>
+                      )}
                       <td className="px-4 py-3 text-ps-muted">{r.reply_status === "sent" ? "Posted" : r.reply_status === "failed" ? "Didn't post" : "—"}</td>
                       <td className="px-4 py-3 text-right tabular-nums">{r.clicks}</td>
                     </tr>

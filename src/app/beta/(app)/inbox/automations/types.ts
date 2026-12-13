@@ -15,6 +15,15 @@ export type AutomationRow = {
   comment_reply: string | null;
   comment_reply_variations: string[];
   repeat_mode: "once" | "every_comment";
+  // Steps after the first DM (backend/lib/inbox/flow.ts). The words are null when the default is used.
+  require_follow: boolean;
+  collect_email: boolean;
+  opening_button: string | null;
+  follow_message: string | null;
+  follow_button: string | null;
+  email_prompt: string | null;
+  email_retry_message: string | null;
+  reward_message: string | null;
   is_active: boolean;
   created_at: string;
   account: { id: string; platform: string; handle: string | null; display_name: string; health: string } | null;
@@ -24,6 +33,10 @@ export type AutomationRow = {
   skipped: number;
   clicks: number;
   people_clicked: number;
+  tapped: number;
+  followed: number;
+  emails: number;
+  completed: number;
 };
 
 export type ActivityRow = {
@@ -36,6 +49,8 @@ export type ActivityRow = {
   reply_status: "sent" | "failed" | "none" | null;
   clicks: number;
   created_at: string;
+  stage: "opened" | "follow" | "email" | "done" | null;
+  email: string | null;
 };
 
 export type AccountOption = { id: string; platform?: string; handle: string | null; display_name: string };
