@@ -10,6 +10,8 @@ import { AutomationPreview } from "./preview";
 import { accountLabel, REPLY_ONLY_PLATFORMS } from "../account-label";
 import { FLOW_DEFAULTS, FOLLOW_CHECK_PLATFORMS } from "../../../../../../backend/lib/inbox/flow";
 import type { AccountOption, AutomationRow } from "./types";
+import { beehiivAutomations } from "../../integrations/actions";
+import type { BeehiivAutomation, IntegrationRow } from "../../integrations/types";
 
 const field = "h-9 w-full rounded-lg border border-ps-line-strong bg-ps-ground px-2.5 text-[13px] text-ps-text placeholder:text-ps-subtle";
 const MATCH_HELP: Record<AutomationInput["match_mode"], string> = {
@@ -45,7 +47,7 @@ function Section(props: { step: number; title: string; note?: string; children: 
   );
 }
 
-export function AutomationForm(props: { workspaceId: string; accounts: AccountOption[]; automation?: AutomationRow; backHref: string; loadPosts?: typeof automationPosts }) {
+export function AutomationForm(props: { workspaceId: string; accounts: AccountOption[]; automation?: AutomationRow; backHref: string; loadPosts?: typeof automationPosts; integrations?: IntegrationRow[] }) {
   const router = useRouter();
   const a = props.automation;
   const [accountId, setAccountId] = useState(a?.connected_account_id ?? props.accounts[0]?.id ?? "");
@@ -71,6 +73,26 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
   const [followMessage, setFollowMessage] = useState(a?.follow_message ?? "");
   const [emailPrompt, setEmailPrompt] = useState(a?.email_prompt ?? "");
   const [rewardMessage, setRewardMessage] = useState(a?.reward_message ?? "");
+  // Where each collected email goes (Integrations): the chosen tools, and for beehiiv the
+  // beehiiv automation a new subscriber is put into.
+  const integrations = props.integrations ?? [];
+  const [sendTo, setSendTo] = useState<Record<string, string>>(() => Object.fromEntries((a?.lead_destinations ?? []).map((d) => [d.integration_id, d.beehiiv_automation_ids[0] ?? ""])));
+  const [beehiivLists, setBeehiivLists] = useState<Record<string, BeehiivAutomation[] | "loading" | "failed">>({});
+  async function loadBeehiiv(integrationId: string) {
+    if (beehiivLists[integrationId]) return;
+    setBeehiivLists((lists) => ({ ...lists, [integrationId]: "loading" }));
+    const result = await beehiivAutomations(integrationId);
+    setBeehiivLists((lists) => ({ ...lists, [integrationId]: result.ok ? result.data.automations : "failed" }));
+  }
+  function toggleDestination(i: IntegrationRow, on: boolean) {
+    setSendTo((chosen) => {
+      const next = { ...chosen };
+      if (on) next[i.id] = chosen[i.id] ?? "";
+      else delete next[i.id];
+      return next;
+    });
+    if (on && i.kind === "beehiiv") void loadBeehiiv(i.id);
+  }
   const requireFollow = wantsFollow && canCheckFollow;
   const steps = !publicOnly && (requireFollow || collectEmail);
   const [busy, setBusy] = useState(false);
@@ -100,6 +122,7 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
       follow_message: followMessage.trim() || null,
       email_prompt: emailPrompt.trim() || null,
       reward_message: rewardMessage.trim() || null,
+      lead_destinations: !publicOnly && collectEmail ? Object.entries(sendTo).map(([integration_id, automationId]) => ({ integration_id, ...(automationId ? { beehiiv_automation_ids: [automationId] } : {}) })) : [],
     };
     const result = a ? await updateAutomation(a.id, input) : await createAutomation(props.workspaceId, { ...input, account_id: accountId });
     setBusy(false);
@@ -195,6 +218,39 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
                   <Field label="Email question">
                     <textarea maxLength={640} rows={2} value={emailPrompt} onChange={(e) => setEmailPrompt(e.target.value)} placeholder={FLOW_DEFAULTS.email_prompt} className={cn(field, "h-auto resize-y py-2")} />
                   </Field>
+                )}
+                {collectEmail && (
+                  <div className="flex flex-col gap-2">
+                    <span className="text-xs text-ps-muted">Send each email to <span className="text-ps-subtle">(always saved in Contacts too)</span></span>
+                    {integrations.length === 0 && (
+                      <span className="text-xs text-ps-subtle">
+                        Nothing connected yet. <a href="/beta/integrations" className="text-ps-plum hover:underline">Connect beehiiv or add a webhook</a> to send emails to your list.
+                      </span>
+                    )}
+                    {integrations.map((i) => {
+                      const on = i.id in sendTo;
+                      const list = beehiivLists[i.id];
+                      return (
+                        <div key={i.id} className="flex flex-col gap-2">
+                          <label className="flex items-center gap-2.5 text-[13px]">
+                            <input type="checkbox" checked={on} onChange={(e) => toggleDestination(i, e.target.checked)} className="h-4 w-4 accent-[#9B6CFF]" />
+                            <span>{i.name}{!i.is_active && <span className="text-ps-subtle"> (paused)</span>}</span>
+                          </label>
+                          {on && i.kind === "beehiiv" && (
+                            <label className="ml-[26px] flex flex-col gap-1.5">
+                              <span className="text-xs text-ps-muted">Then start this beehiiv automation <span className="text-ps-subtle">(optional, e.g. the one that emails the gift)</span></span>
+                              <select value={sendTo[i.id]} onFocus={() => void loadBeehiiv(i.id)} onChange={(e) => setSendTo({ ...sendTo, [i.id]: e.target.value })} className={field}>
+                                <option value="">None</option>
+                                {sendTo[i.id] && !Array.isArray(list) && <option value={sendTo[i.id]}>Current choice</option>}
+                                {Array.isArray(list) && list.map((b) => <option key={b.id} value={b.id} disabled={!b.api_trigger}>{b.name}{b.api_trigger ? "" : " (needs an “Add by API” trigger)"}</option>)}
+                              </select>
+                              {list === "failed" && <span className="text-xs text-ps-failed-text">beehiiv’s automations couldn’t be loaded. Try again in a minute.</span>}
+                            </label>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
                 <Field label="Last message" hint="Sent with your link buttons once the steps are passed.">
                   <textarea maxLength={640} rows={2} value={rewardMessage} onChange={(e) => setRewardMessage(e.target.value)} placeholder={FLOW_DEFAULTS.reward_message} className={cn(field, "h-auto resize-y py-2")} />

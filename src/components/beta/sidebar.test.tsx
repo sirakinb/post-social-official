@@ -18,7 +18,7 @@ describe("Sidebar", () => {
     expect(screen.getByRole("link", { name: "Connect your AI" })).toHaveAttribute("href", "/beta/api");
   });
 
-  it("keeps General and Billing in a Settings dropdown, with no phone setup page", async () => {
+  it("keeps General, Integrations and Billing in a Settings dropdown, with no phone setup page", async () => {
     const { fireEvent } = await import("@testing-library/react");
     render(<Sidebar {...props} />);
     const settings = screen.getByRole("button", { name: "Settings" });
@@ -29,6 +29,7 @@ describe("Sidebar", () => {
     const menu = within(document.getElementById("settings-menu")!);
     expect(menu.getAllByRole("link").map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
       ["General", "/beta/settings"],
+      ["Integrations", "/beta/integrations"],
       ["Billing", "/beta/billing"],
     ]);
   });
