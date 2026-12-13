@@ -124,6 +124,28 @@ describe("reading a whole Facebook Page", () => {
   });
 });
 
+describe("reading a whole Facebook Page: which posts are ours", () => {
+  it("names each post's video, Reel or photo, the id Post Social keeps for the videos and Reels it publishes", async () => {
+    const post = (id: string, more: Record<string, unknown>) => ({ id, created_time: ago(2), reactions: { summary: { total_count: 1 } }, comments: { summary: { total_count: 0 } }, ...more });
+    const { http } = fakeHttp([
+      [/published_posts/, { data: [
+        post("page1_10", { permalink_url: "https://www.facebook.com/reel/900/", attachments: { data: [{ media_type: "video", target: { id: "900" } }] } }),
+        // No id on the attachment: a Reel's link carries it.
+        post("page1_11", { permalink_url: "https://www.facebook.com/reel/901/", attachments: { data: [{ media_type: "video" }] } }),
+        post("page1_12", { permalink_url: "https://www.facebook.com/page/videos/902/", attachments: { data: [{ media_type: "video", target: { id: 902 } }] } }),
+        post("page1_13", { permalink_url: "https://www.facebook.com/photo/903", attachments: { data: [{ media_type: "photo", target: { id: "903" } }] } }),
+        // A text post carries nothing, and one whose attachment is the post itself adds nothing.
+        post("page1_14", { permalink_url: "https://www.facebook.com/page/posts/14" }),
+        post("page1_15", { permalink_url: "https://www.facebook.com/page/posts/15", attachments: { data: [{ media_type: "link", target: { id: "page1_15" } }] } }),
+      ] }],
+    ]);
+    const read = await ACCOUNT_READERS.facebook!(ctx(http, "page1"));
+    expect(read.posts.map((p) => [p.platformPostId, p.mediaId])).toEqual([
+      ["page1_10", "900"], ["page1_11", "901"], ["page1_12", "902"], ["page1_13", "903"], ["page1_14", undefined], ["page1_15", undefined],
+    ]);
+  });
+});
+
 describe("reading a whole Facebook Page: watch time", () => {
   const post = (id: string, more: Record<string, unknown>) => ({ id, created_time: ago(2), reactions: { summary: { total_count: 1 } }, comments: { summary: { total_count: 0 } }, ...more });
   const views = (id: string): [RegExp, unknown] => [new RegExp(`${id}/insights\\?metric=post_media_view`), { data: [{ name: "post_media_view", values: [{ value: 500 }] }] }];
@@ -378,8 +400,15 @@ describe("the whole-account sweep", () => {
     expect(n).toBe(1);
     expect(askedAudience).toBe(true);
     const posts = db.writes.find((w) => w.query.includes("INSERT INTO public.account_posts"))!;
-    expect(posts.query).toContain("NOT EXISTS (SELECT 1 FROM public.destinations d WHERE d.connected_account_id = $1 AND d.platform_request_id = p->>'platformPostId')");
+    // One of ours is known by the id kept at publishing: the post's own, or its video's (a Facebook video or Reel).
+    const ours = "EXISTS (SELECT 1 FROM public.destinations d WHERE d.connected_account_id = $1 AND d.platform_request_id IN (p->>'platformPostId', p->>'mediaId'))";
+    expect(posts.query).toContain(`WHERE NOT ${ours}`);
     expect(JSON.parse(String(posts.params[3]))).toEqual(read.posts);
+    // A copy of one of ours saved by an earlier read is removed first, so it isn't listed twice.
+    const removed = db.writes.find((w) => w.query.includes("DELETE FROM public.account_posts o USING jsonb_array_elements"))!;
+    expect(removed.query).toContain(`o.connected_account_id = $1 AND o.platform_post_id = p->>'platformPostId' AND ${ours}`);
+    expect(removed.params).toEqual(["a1", JSON.stringify(read.posts)]);
+    expect(db.writes.indexOf(removed)).toBeLessThan(db.writes.indexOf(posts));
     // Watch time is saved with the post, and a read that didn't get it keeps what was there.
     expect(posts.query).toContain("(p->>'watchMinutes')::numeric, (p->>'avgViewSeconds')::numeric, (p->>'avgViewPercent')::numeric");
     expect(posts.query).toContain("watch_minutes = coalesce(EXCLUDED.watch_minutes, account_posts.watch_minutes)");

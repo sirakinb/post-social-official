@@ -104,17 +104,17 @@ export default function BillingDocsPage() {
         {automationStartDay() && (
           <Section id="automations" title="Automated DMs">
             <p>
-              Comment-to-DM automations are billed by the people they message. A person counts once a calendar month, however many DMs they get. The first{" "}
+              Automations are billed by the people they message. A person counts once a calendar month, however many DMs they get. The first{" "}
               {AUTOMATION_PRICES.freePeople} people each month are free, with no card needed. After that it&apos;s {cents(AUTOMATION_PRICES.perPerson)} a person up to{" "}
               {AUTOMATION_PRICES.bandPeople.toLocaleString("en-US")} people, then half a cent a person. Automated DMs have been billed this way since {automationStartDay()}.
             </p>
             <p>
-              Only people an automation sent a DM to count. Comments that got no DM, DMs that failed, and replies you type yourself in the Inbox don&apos;t.
+              Only people an automation sent a DM to count. Comments and messages that got no DM, DMs that failed, and replies you type yourself in the Inbox don&apos;t.
             </p>
             <p>
               Past the free {AUTOMATION_PRICES.freePeople} you need a card. You set a monthly limit on the Billing page ({money(AUTOMATION_PRICES.defaultMonthlyCap)}{" "}to start), and the page warns you
               once you&apos;ve used 80%. At the limit, automations stop messaging new people until next month (or until you raise it); people already counted that month still get their DMs. Each
-              comment that was skipped shows in the automation&apos;s activity with the reason.
+              comment or message that was skipped shows in the automation&apos;s activity with the reason.
             </p>
           </Section>
         )}

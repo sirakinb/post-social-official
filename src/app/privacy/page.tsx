@@ -97,7 +97,7 @@ export default function PrivacyPage() {
                 Inbox: messages, comments and contacts
               </h2>
               <p className="mt-2 text-sm leading-relaxed">
-                If you use the Inbox or comment automations with Instagram,
+                If you use the Inbox or automations with Instagram,
                 Facebook or Threads, Post Social receives and stores the
                 following for the accounts you connected. Much of it is
                 information about other people: the ones who message you or
@@ -122,7 +122,7 @@ export default function PrivacyPage() {
                 </li>
                 <li>
                   <strong className="text-ink">Automations:</strong> the
-                  rules you set up, which comments they answered, the messages
+                  rules you set up, which comments and messages they answered, the messages
                   they sent and whether the link buttons in them were clicked.
                 </li>
               </ul>
