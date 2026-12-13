@@ -1,3 +1,5 @@
+import type { LeadDestination } from "../../integrations/types";
+
 // What the api function returns for automations (backend/lib/inbox/automations.ts).
 export type AutomationRow = {
   id: string;
@@ -24,6 +26,7 @@ export type AutomationRow = {
   email_prompt: string | null;
   email_retry_message: string | null;
   reward_message: string | null;
+  lead_destinations?: LeadDestination[]; // where collected emails are sent (Integrations)
   is_active: boolean;
   created_at: string;
   account: { id: string; platform: string; handle: string | null; display_name: string; health: string } | null;
@@ -51,6 +54,7 @@ export type ActivityRow = {
   created_at: string;
   stage: "opened" | "follow" | "email" | "done" | null;
   email: string | null;
+  deliveries?: Array<{ integration: string; kind: string; status: "queued" | "sent" | "failed"; error: string | null }>;
 };
 
 export type AccountOption = { id: string; platform?: string; handle: string | null; display_name: string };

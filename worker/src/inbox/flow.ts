@@ -78,6 +78,7 @@ export async function continueFlow(deps: InboxDeps, entryId: string, event: Mess
       await deps.sql(`UPDATE public.contacts SET email = $3 WHERE connected_account_id = $1 AND platform_user_id = $2`, [account.id, sender, email]);
       await deps.sql(`UPDATE public.automation_runs SET email_at = now() WHERE id = $1 AND email_at IS NULL`, [run.id]);
       run.email_at = new Date().toISOString();
+      await queueLead(deps, account, sender, run);
     } else if (run.stage === "email" && !run.email_at) {
       // A tap on an older button while we wait for the address changes nothing.
       if (event.postback) return "waiting for email";
@@ -92,6 +93,26 @@ export async function continueFlow(deps: InboxDeps, entryId: string, event: Mess
   } catch (error) {
     deps.log?.("inbox flow failed", { error: (error as Error).message });
     return "failed";
+  }
+}
+
+// A collected email is a lead: it is queued for each integration the automation sends its
+// leads to (worker/src/leads/deliver.ts delivers it). Once per run and integration. A
+// failure here never holds up the person's reward.
+async function queueLead(deps: InboxDeps, account: Account, sender: string, run: Run) {
+  try {
+    await deps.sql(
+      `INSERT INTO public.lead_deliveries (workspace_id, integration_id, automation_id, run_id, contact_id, options)
+       SELECT ad.workspace_id, ad.integration_id, ad.automation_id, $2, ct.id, ad.options
+       FROM public.automation_destinations ad
+       JOIN public.integrations i ON i.id = ad.integration_id AND i.is_active
+       JOIN public.contacts ct ON ct.connected_account_id = $3 AND ct.platform_user_id = $4 AND ct.email IS NOT NULL
+       WHERE ad.automation_id = $1
+       ON CONFLICT (integration_id, run_id) WHERE run_id IS NOT NULL DO NOTHING`,
+      [run.automation_id, run.id, account.id, sender],
+    );
+  } catch (error) {
+    deps.log?.("inbox lead queue failed", { automation: run.automation_id, error: (error as Error).message });
   }
 }
 
@@ -125,6 +146,7 @@ async function nextStep(deps: InboxDeps, account: Account, sender: string, run: 
     if (contact?.email) {
       // They gave it before (another automation, or typed in by hand): not asked twice.
       await deps.sql(`UPDATE public.automation_runs SET email_at = now() WHERE id = $1 AND email_at IS NULL`, [run.id]);
+      await queueLead(deps, account, sender, run);
     } else {
       const [claimed] = await deps.sql<{ id: string }>(
         `UPDATE public.automation_runs SET stage = 'email', stage_at = now(), email_asks = 1 WHERE id = $1 AND stage = $2 RETURNING id`,

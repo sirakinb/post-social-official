@@ -6,6 +6,7 @@ import { callServer, loadViewer } from "@/lib/beta/workspace";
 import { accountName, REPLY_ONLY_PLATFORMS } from "../../account-label";
 import { AutomationForm } from "../automation-form";
 import type { ActivityRow, AutomationRow } from "../types";
+import type { IntegrationRow } from "../../../integrations/types";
 import { AutomationControls } from "./controls";
 
 export const metadata = { title: "Automation · Post Social" };
@@ -47,6 +48,7 @@ export default async function AutomationPage({ params, searchParams }: { params:
   const ws = query.workspace ? `?workspace=${encodeURIComponent(query.workspace)}` : "";
   const back = `/beta/inbox/automations${ws}`;
   const editing = canEdit && query.edit === "1";
+  const integrations = editing ? ((await callServer<{ integrations: IntegrationRow[] }>("integrations", { workspace_id: workspace.id }))?.integrations ?? []) : [];
   // Threads has no DMs for apps: there the automation's answer is its public reply.
   const replyOnly = REPLY_ONLY_PLATFORMS.includes(a.account?.platform ?? "");
   const rate = a.sent && a.dm_buttons.length ? `${Math.round((a.people_clicked / a.sent) * 100)}% of people who got the DM` : undefined;
@@ -75,7 +77,7 @@ export default async function AutomationPage({ params, searchParams }: { params:
       </div>
 
       {editing ? (
-        <AutomationForm workspaceId={workspace.id} accounts={[]} automation={a} backHref={back} />
+        <AutomationForm workspaceId={workspace.id} accounts={[]} automation={a} backHref={back} integrations={integrations} />
       ) : (
         <>
           <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -133,6 +135,11 @@ export default async function AutomationPage({ params, searchParams }: { params:
                         <td className="px-4 py-3 text-ps-muted">
                           {r.stage ? STAGE[r.stage] : "—"}
                           {r.email && <p className="m-0 mt-1 break-all text-xs text-ps-subtle">{r.email}</p>}
+                          {(r.deliveries ?? []).map((d, n) => (
+                            <p key={n} className={d.status === "failed" ? "m-0 mt-1 text-xs text-ps-failed-text" : "m-0 mt-1 text-xs text-ps-subtle"}>
+                              {d.status === "sent" ? `Sent to ${d.integration}` : d.status === "queued" ? `On its way to ${d.integration}` : `Didn’t reach ${d.integration}${d.error ? `: ${d.error}` : ""}`}
+                            </p>
+                          ))}
                         </td>
                       )}
                       <td className="px-4 py-3 text-ps-muted">{r.reply_status === "sent" ? "Posted" : r.reply_status === "failed" ? "Didn't post" : "—"}</td>

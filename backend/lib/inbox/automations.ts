@@ -11,6 +11,7 @@
 import { ApiError, membership, requireUuid, type Caller, type Sql } from "../access";
 import { automationPause, chargesFromSetting } from "../automation-billing";
 import type { Settings } from "../connections/platforms";
+import { DESTINATIONS_SQL, cleanDestinations, saveDestinations } from "../integrations/integrations";
 import { liveAccountPosts, postOnAccount, type LiveAccount, type LivePost } from "./account-posts";
 import { FLOW_LIMITS, FLOW_PLATFORMS, FOLLOW_CHECK_PLATFORMS, type FlowSettings } from "./flow";
 import type { MatchMode } from "./match";
@@ -253,7 +254,7 @@ export async function listAutomations(deps: InboxDeps, caller: Caller, input: { 
   if (!inboxOn(deps.inbox, workspaceId)) return { enabled: false, automations: [] };
   const accountId = input.account_id === undefined || input.account_id === "" ? null : requireUuid(input.account_id, "Account");
   const automations = await deps.sql(
-    `SELECT ${prefixed("c")}, ${ACCOUNT_SQL}, ${STATS_SQL("c")}
+    `SELECT ${prefixed("c")}, ${ACCOUNT_SQL}, ${STATS_SQL("c")}, ${DESTINATIONS_SQL("c")}
      FROM public.comment_automations c
      WHERE c.workspace_id = $1 AND ($2::uuid IS NULL OR c.connected_account_id = $2)
      ORDER BY c.created_at DESC LIMIT 200`,
@@ -267,13 +268,15 @@ export async function listAutomations(deps: InboxDeps, caller: Caller, input: { 
 export async function getAutomation(deps: InboxDeps, caller: Caller, input: { automation_id?: unknown; limit?: unknown }) {
   const { automation } = await automationFor(deps, caller, input.automation_id, false);
   const limit = Math.min(100, Math.max(1, Number(input.limit ?? 50) || 50));
-  const [withStats] = await deps.sql(`SELECT ${prefixed("c")}, ${ACCOUNT_SQL}, ${STATS_SQL("c")} FROM public.comment_automations c WHERE c.id = $1`, [automation.id]);
+  const [withStats] = await deps.sql(`SELECT ${prefixed("c")}, ${ACCOUNT_SQL}, ${STATS_SQL("c")}, ${DESTINATIONS_SQL("c")} FROM public.comment_automations c WHERE c.id = $1`, [automation.id]);
   const activity = await deps.sql(
     `SELECT r.id, r.platform_comment_id, r.platform_post_id, r.commenter_username, r.comment_text, r.status, r.reason, r.dm_text, r.reply_status, r.created_at,
             coalesce((SELECT sum(l.clicks) FROM public.tracked_links l WHERE l.run_id = r.id), 0)::int AS clicks,
             r.stage, r.tapped_at, r.followed_at, r.email_at, r.completed_at,
             CASE WHEN r.email_at IS NOT NULL THEN (SELECT ct.email FROM public.contacts ct
-              WHERE ct.connected_account_id = r.connected_account_id AND ct.platform_user_id = coalesce(r.dm_user_id, r.commenter_id) LIMIT 1) END AS email
+              WHERE ct.connected_account_id = r.connected_account_id AND ct.platform_user_id = coalesce(r.dm_user_id, r.commenter_id) LIMIT 1) END AS email,
+            (SELECT coalesce(jsonb_agg(jsonb_build_object('integration', i.name, 'kind', i.kind, 'status', d.status, 'error', d.error) ORDER BY d.created_at, i.created_at), '[]'::jsonb)
+               FROM public.lead_deliveries d JOIN public.integrations i ON i.id = d.integration_id WHERE d.run_id = r.id) AS deliveries
      FROM public.automation_runs r WHERE r.automation_id = $1 ORDER BY r.created_at DESC LIMIT $2`,
     [automation.id, limit],
   );
@@ -291,6 +294,8 @@ export async function createAutomation(deps: InboxDeps, caller: Caller, input: R
   const post = await ourPostId(deps.sql, account.id, values.platform_post_id);
   if (!post) await requireOwnPost(deps, account, values.platform_post_id);
   const active = input.is_active === undefined ? true : Boolean(input.is_active);
+  const destinations = await cleanDestinations(deps.sql, workspaceId, input.lead_destinations);
+  if (destinations.length && !values.collect_email) throw new ApiError(400, "lead_destinations are where collected emails go, so turn on collect_email too.");
   const [automation] = await deps.sql<Automation>(
     `WITH created AS (
        INSERT INTO public.comment_automations (workspace_id, connected_account_id, name, platform_post_id, post_id, keywords, match_mode, exclude_keywords,
@@ -310,7 +315,14 @@ export async function createAutomation(deps: InboxDeps, caller: Caller, input: R
       values.dm_message, values.dm_variations, JSON.stringify(values.dm_buttons), values.comment_reply, values.comment_reply_variations, values.repeat_mode, active,
       member.actor_id, caller.entryPoint, ...FLOW_COLUMNS.map((column) => values[column])],
   );
-  return { automation };
+  if (destinations.length) await saveDestinations(deps.sql, automation.id, workspaceId, destinations);
+  return { automation: await withDestinations(deps.sql, automation) };
+}
+
+// The saved automation with where its leads go, as create and update return it.
+async function withDestinations(sql: Sql, automation: Automation) {
+  const [row] = await sql<{ lead_destinations: unknown[] }>(`SELECT ${DESTINATIONS_SQL("c")} FROM public.comment_automations c WHERE c.id = $1`, [automation.id]);
+  return { ...automation, lead_destinations: row?.lead_destinations ?? [] };
 }
 
 export async function updateAutomation(deps: InboxDeps, caller: Caller, input: Record<string, unknown>) {
@@ -321,6 +333,9 @@ export async function updateAutomation(deps: InboxDeps, caller: Caller, input: R
   const active = input.is_active === undefined ? before.is_active : Boolean(input.is_active);
   const post = values.platform_post_id === before.platform_post_id ? before.post_id : await ourPostId(deps.sql, before.connected_account_id, values.platform_post_id);
   if (values.platform_post_id !== before.platform_post_id && !post) await requireOwnPost(deps, account, values.platform_post_id);
+  // Left out: where its leads go stays as it is. An empty list stops sending them anywhere.
+  const destinations = input.lead_destinations === undefined ? null : await cleanDestinations(deps.sql, before.workspace_id, input.lead_destinations);
+  if (destinations?.length && !values.collect_email) throw new ApiError(400, "lead_destinations are where collected emails go, so turn on collect_email too.");
   const [automation] = await deps.sql<Automation>(
     `WITH updated AS (
        UPDATE public.comment_automations SET name = $2, platform_post_id = $3, post_id = $4, keywords = $5, match_mode = $6, exclude_keywords = $7,
@@ -342,7 +357,8 @@ export async function updateAutomation(deps: InboxDeps, caller: Caller, input: R
       JSON.stringify(values.dm_buttons), values.comment_reply, values.comment_reply_variations, values.repeat_mode, active, member.actor_id, caller.entryPoint, before.is_active,
       ...FLOW_COLUMNS.map((column) => values[column])],
   );
-  return { automation };
+  if (destinations) await saveDestinations(deps.sql, automation.id, before.workspace_id, destinations);
+  return { automation: await withDestinations(deps.sql, automation) };
 }
 
 export async function deleteAutomation(deps: InboxDeps, caller: Caller, input: { automation_id?: unknown }) {

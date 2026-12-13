@@ -5,6 +5,7 @@ import { callServer, loadViewer } from "@/lib/beta/workspace";
 import { pageReadsViaApi } from "@/lib/sign-in/rules";
 import { AutomationForm } from "../automation-form";
 import type { AccountOption } from "../types";
+import type { IntegrationRow } from "../../../integrations/types";
 
 export const metadata = { title: "New automation · Post Social" };
 
@@ -21,6 +22,7 @@ export default async function NewAutomationPage({ searchParams }: { searchParams
         .filter((a) => ["instagram", "facebook", "threads"].includes(String(a.platform)))
         .map(({ external_account_id: _, ...a }) => a as AccountOption)
     : (((await client.database.from("connected_accounts").select("id, platform, handle, display_name").eq("workspace_id", workspace.id).in("platform", ["instagram", "facebook", "threads"]).neq("health", "disconnected").order("display_name")).data ?? []) as AccountOption[]);
+  const integrations = (await callServer<{ integrations: IntegrationRow[] }>("integrations", { workspace_id: workspace.id }))?.integrations ?? [];
   const back = `/beta/inbox/automations${params.workspace ? `?workspace=${encodeURIComponent(params.workspace)}` : ""}`;
 
   return (
@@ -29,7 +31,7 @@ export default async function NewAutomationPage({ searchParams }: { searchParams
       <h1 className="m-0 mt-2 text-lg font-medium">New automation</h1>
       <p className="mt-1 text-ps-muted">Someone comments your keyword, and they get your DM.</p>
       {accounts.length ? (
-        <AutomationForm workspaceId={workspace.id} accounts={accounts} backHref={back} />
+        <AutomationForm workspaceId={workspace.id} accounts={accounts} backHref={back} integrations={integrations} />
       ) : (
         <Card className="mt-6 p-8 text-center">
           <p className="m-0 text-[15px] font-medium">Connect an Instagram, Facebook or Threads account first</p>
