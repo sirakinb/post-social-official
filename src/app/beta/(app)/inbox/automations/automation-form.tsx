@@ -231,7 +231,7 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
                     <span className="text-xs text-ps-muted">Send each email to <span className="text-ps-subtle">(always saved in Contacts too)</span></span>
                     {integrations.length === 0 && (
                       <span className="text-xs text-ps-subtle">
-                        Nothing connected yet. <a href="/beta/integrations" className="text-ps-plum hover:underline">Connect beehiiv or add a webhook</a> to send emails to your list.
+                        Nothing connected yet. <a href="/beta/integrations" className="text-ps-plum hover:underline">Connect beehiiv or Mailchimp</a> to send emails to your list.
                       </span>
                     )}
                     {integrations.map((i) => {

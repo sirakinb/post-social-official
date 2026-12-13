@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { LocalTime } from "@/components/beta/local-time";
 import { Card, Status } from "@/components/beta/ui";
-import { deleteIntegration, mailchimpAudiences, setIntegrationActive, setMailchimpAudience, testIntegration } from "./actions";
+import { deleteIntegration, mailchimpAudiences, setIntegrationActive, setMailchimpAudience } from "./actions";
+import { IntegrationMark } from "./mark";
 import type { IntegrationRow, MailchimpAudience } from "./types";
 
 const KIND: Record<IntegrationRow["kind"], string> = { beehiiv: "beehiiv", webhook: "Webhook", mailchimp: "Mailchimp" };
@@ -43,7 +44,9 @@ function Row({ integration: i, canEdit }: { integration: IntegrationRow; canEdit
   return (
     <li className="flex flex-col gap-3 border-b border-ps-line px-5 py-4 last:border-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-start gap-3">
+          <IntegrationMark kind={i.kind} />
+          <div className="min-w-0">
           <p className="m-0 flex flex-wrap items-center gap-2 text-[13px] font-medium">
             {i.name} {i.is_active ? <Status tone="live" label="On" /> : <Status tone="quiet" label="Paused" />}
           </p>
@@ -55,12 +58,10 @@ function Row({ integration: i, canEdit }: { integration: IntegrationRow; canEdit
             {i.leads_failed ? ` · ${count(i.leads_failed)} didn’t arrive` : ""} · used by {count(i.automations)} {i.automations === 1 ? "automation" : "automations"}
             {i.last_delivery_at && <> · last sent <LocalTime iso={i.last_delivery_at} /></>}
           </p>
+          </div>
         </div>
         {canEdit && (
           <div className="flex flex-wrap items-center gap-2">
-            {i.kind === "webhook" && (
-              <button type="button" disabled={busy || !i.is_active} onClick={() => run(() => testIntegration(i.id), "Test sent. It arrives within a few seconds.")} className={quiet}>Send a test</button>
-            )}
             {i.kind === "mailchimp" && !audiences && <button type="button" disabled={busy} onClick={loadAudiences} className={quiet}>Change audience</button>}
             <button type="button" disabled={busy} onClick={() => run(() => setIntegrationActive(i.id, !i.is_active))} className={quiet}>{i.is_active ? "Pause" : "Turn on"}</button>
             {confirm ? (
@@ -95,7 +96,7 @@ export function IntegrationList(props: { integrations: IntegrationRow[]; canEdit
     return (
       <Card className="mt-6 p-6">
         <p className="m-0 text-[13px] font-medium">Nothing connected yet</p>
-        <p className="m-0 mt-1 text-ps-muted">{props.canEdit ? "Connect beehiiv, or add a webhook to reach any other tool." : "Someone who can edit this workspace can connect a tool here."}</p>
+        <p className="m-0 mt-1 text-ps-muted">{props.canEdit ? "Connect beehiiv or Mailchimp below." : "Someone who can edit this workspace can connect a tool here."}</p>
       </Card>
     );
   }

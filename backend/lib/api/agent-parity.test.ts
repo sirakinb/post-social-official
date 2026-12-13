@@ -43,7 +43,7 @@ beforeEach(() => {
 describe("agent tools for integrations", () => {
   it("offers them where automations are switched on, each with its own route, and never a way to paste a beehiiv key", () => {
     const names = availableOperations(deps(noSql)).map((o) => o.name);
-    const tools = ["list_integrations", "create_webhook", "update_integration", "delete_integration", "test_webhook", "list_integration_deliveries", "list_beehiiv_automations", "list_mailchimp_audiences", "set_mailchimp_audience"];
+    const tools = ["list_integrations", "update_integration", "delete_integration", "list_integration_deliveries", "list_beehiiv_automations", "list_mailchimp_audiences", "set_mailchimp_audience"];
     for (const name of tools) expect(names, name).toContain(name);
     const off = availableOperations({ analyticsPlatforms: [] }).map((o) => o.name);
     for (const name of tools) expect(off, name).not.toContain(name);
@@ -52,10 +52,8 @@ describe("agent tools for integrations", () => {
       return hit && "operation" in hit ? hit.operation.name : null;
     };
     expect(route("GET", "/v1/integrations")).toBe("list_integrations");
-    expect(route("POST", "/v1/integrations/webhooks")).toBe("create_webhook");
     expect(route("PATCH", `/v1/integrations/${ACCOUNT}`)).toBe("update_integration");
     expect(route("DELETE", `/v1/integrations/${ACCOUNT}`)).toBe("delete_integration");
-    expect(route("POST", `/v1/integrations/${ACCOUNT}/test`)).toBe("test_webhook");
     expect(route("GET", `/v1/integrations/${ACCOUNT}/deliveries`)).toBe("list_integration_deliveries");
     expect(route("GET", `/v1/integrations/${ACCOUNT}/beehiiv-automations`)).toBe("list_beehiiv_automations");
     expect(route("GET", `/v1/integrations/${ACCOUNT}/mailchimp-audiences`)).toBe("list_mailchimp_audiences");
@@ -65,7 +63,8 @@ describe("agent tools for integrations", () => {
     // Connecting beehiiv needs the person's key: it stays on the Integrations page.
     expect(operations.some((o) => JSON.stringify(o.input).includes("api_key"))).toBe(false);
     // Tools that send people's addresses somewhere, or stop doing so, are marked for a confirmation.
-    expect(op("create_webhook")).toMatchObject({ sensitive: true, openWorld: true, creates: true });
+    // Adding a webhook was taken off the page as too technical: no tool adds or tests one either.
+    expect(operations.some((o) => /webhook/.test(o.name))).toBe(false);
     expect(op("delete_integration").destructive).toBe(true);
     expect(op("list_integrations").readOnly).toBe(true);
     // An automation can be told where its collected emails go.
