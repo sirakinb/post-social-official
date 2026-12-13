@@ -281,8 +281,13 @@ More gotchas:
   automated DMs this month against their limits, what each has paid (from
   Stripe) and where revenue comes from (accounts, X posts, automated DMs), plus
   what X posts cost us next to what they bill (an estimate from `X_COSTS` in
-  `backend/lib/pricing.ts`). The API decides who may read it: the sign-in
-  email must be confirmed and listed in the API's own `ADMIN_EMAILS` setting
+  `backend/lib/pricing.ts`). Each row also shows posts published this month on
+  every platform and automated DMs sent (PEN-83). The Stripe account bills other
+  work too, so only Post Social's invoices count: a customer one of our
+  workspaces has, or an invoice from a subscription that carries a
+  `workspace_id`; the page says how much it left out. The API decides who may
+  read it: the sign-in email must be confirmed and listed in the API's own
+  `ADMIN_EMAILS` setting
   (`backend/lib/billing-overview.ts`); API keys and AI apps are always refused,
   and it is not an agent tool, because every customer's agent would be offered
   it. Workspaces of an admin, or at an admin's company domain, are marked
