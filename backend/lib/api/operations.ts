@@ -19,7 +19,7 @@ import { automationNote, xPriceText } from "../pricing";
 import { deleteComment, dmCommenter, getConversation, hideComment, listComments, exportContactEmails, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../inbox/inbox";
 import { FLOW_DEFAULTS, FLOW_LIMITS } from "../inbox/flow";
 import { mailchimpAudiences, setMailchimpAudience } from "../integrations/mailchimp";
-import { INTEGRATION_LIMITS, beehiivAutomations, createWebhook, deleteIntegration, integrationDeliveries, listIntegrations, testIntegration, updateIntegration } from "../integrations/integrations";
+import { INTEGRATION_LIMITS, beehiivAutomations, deleteIntegration, integrationDeliveries, listIntegrations, updateIntegration } from "../integrations/integrations";
 import { LIMITS, MATCH_MODES, automationPosts, createAutomation, deleteAutomation, getAutomation, listAutomations, updateAutomation, type InboxSwitch } from "../inbox/automations";
 import { YOUTUBE_CATEGORIES } from "../publishing/validate";
 import { listYouTubeCaptions } from "../youtube/captions";
@@ -201,7 +201,7 @@ const automationFields = {
         mailchimp_tags: { type: "array", maxItems: INTEGRATION_LIMITS.mailchimpTags, items: { type: "string", maxLength: INTEGRATION_LIMITS.mailchimpTag }, description: "Mailchimp only: tags added to each person, e.g. [\"guide\"]. A tag can start one of the person's Mailchimp automations, such as the one that emails the gift." },
       },
     },
-    description: "With collect_email: the integrations each collected email is sent to (a beehiiv publication, a Mailchimp audience, a webhook). Replaces the list; [] stops sending leads anywhere. Emails are saved on the contact either way.",
+    description: "With collect_email: the integrations each collected email is sent to (a beehiiv publication, a Mailchimp audience). Replaces the list; [] stops sending leads anywhere. Emails are saved on the contact either way.",
   },
   is_active: { type: "boolean", default: true, description: "false saves it paused." },
 };
@@ -210,14 +210,16 @@ const AUTOMATION_STATS =
 const INBOX_OFF: InboxSwitch = { all: false, workspaces: [] };
 
 // Integrations: where automations send the emails they collect (backend/lib/integrations).
-// Connecting beehiiv is on the Integrations page only: its key must not pass through a chat.
+// Connecting is on the Integrations page only: beehiiv's key must not pass through a chat, and
+// Mailchimp is a sign-in. There is no tool for adding a webhook: the option was taken off the
+// page as too technical (PEN-87); one connected before then still delivers and can be removed.
 const integrationOperations: Operation[] = [
   {
     name: "list_integrations",
     inbox: true,
     title: "Integrations",
     description:
-      "Lists the tools the workspace sends collected emails to: beehiiv publications, Mailchimp audiences and webhooks. Each has its name, kind, whether it is on, how many leads reached it (leads_sent) or didn't (leads_failed), the last problem (last_error) and how many automations send to it. To send an automation's leads to one, put its id in that automation's lead_destinations. beehiiv and Mailchimp are connected by the person on the Integrations page in Post Social (beehiiv needs their API key, which must never be pasted into a chat; Mailchimp needs them to sign in at Mailchimp); a webhook can be added with create_webhook. available says which tools can be connected here.",
+      "Lists the tools the workspace sends collected emails to: beehiiv publications and Mailchimp audiences. Each has its name, kind, whether it is on, how many leads reached it (leads_sent) or didn't (leads_failed), the last problem (last_error) and how many automations send to it. To send an automation's leads to one, put its id in that automation's lead_destinations. beehiiv and Mailchimp are connected by the person on the Integrations page in Post Social (beehiiv needs their API key, which must never be pasted into a chat; Mailchimp needs them to sign in at Mailchimp). available says which tools can be connected here.",
     method: "GET",
     path: "/v1/integrations",
     input: { properties: {} },
@@ -225,31 +227,10 @@ const integrationOperations: Operation[] = [
     run: (deps, caller) => listIntegrations({ sql: deps.sql, setting: deps.setting, webAppUrl: deps.webAppUrl }, caller, { workspace_id: caller.workspaceId }),
   },
   {
-    name: "create_webhook",
-    inbox: true,
-    title: "Add a webhook for new leads",
-    description:
-      "Adds a webhook: each email an automation collects is POSTed to this https address as JSON (event lead.created, with the lead's email and handle, the automation and the comment), for Zapier, Make or the person's own code. Returns signing_secret once: the receiver checks the X-PostSocial-Signature header (sha256= HMAC of \"<X-PostSocial-Timestamp>.<body>\" with that secret); give it to the person and don't keep it. Then add the integration to an automation's lead_destinations. Only when the person asked for it: it sends people's email addresses to that address.",
-    method: "POST",
-    path: "/v1/integrations/webhooks",
-    input: {
-      properties: {
-        url: { type: "string", description: "The https address that receives each lead. It must be reachable from the internet." },
-        name: { type: "string", maxLength: INTEGRATION_LIMITS.name, description: "A label, e.g. \"Zapier: new leads\". Left out: the address's host." },
-      },
-      required: ["url"],
-    },
-    creates: true,
-    strict: true,
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => createWebhook({ sql: deps.sql, setting: deps.setting }, caller, { ...input, workspace_id: caller.workspaceId }),
-  },
-  {
     name: "update_integration",
     inbox: true,
-    title: "Rename, pause or repoint an integration",
-    description: "Changes an integration: its name, is_active (false pauses it: leads stop going there, and are still saved on contacts), or a webhook's url. Send only the fields to change.",
+    title: "Rename or pause an integration",
+    description: "Changes an integration: its name, or is_active (false pauses it: leads stop going there, and are still saved on contacts). Send only the fields to change.",
     method: "PATCH",
     path: "/v1/integrations/{integration_id}",
     input: {
@@ -257,7 +238,6 @@ const integrationOperations: Operation[] = [
         integration_id: id("integration"),
         name: { type: "string", maxLength: INTEGRATION_LIMITS.name, description: "A new label." },
         is_active: { type: "boolean", description: "false pauses it; true turns it back on." },
-        url: { type: "string", description: "Webhooks only: the new https address." },
       },
       required: ["integration_id"],
     },
@@ -277,19 +257,6 @@ const integrationOperations: Operation[] = [
     input: { properties: { integration_id: id("integration") }, required: ["integration_id"] },
     destructive: true,
     run: (deps, caller, input) => deleteIntegration({ sql: deps.sql, setting: deps.setting }, caller, input),
-  },
-  {
-    name: "test_webhook",
-    inbox: true,
-    title: "Send a test lead to a webhook",
-    description: "Sends a made-up lead (test@example.com, with test: true) to a webhook so the person can see their tool receive it. It goes out within a few seconds: read the result with list_integration_deliveries.",
-    method: "POST",
-    path: "/v1/integrations/{integration_id}/test",
-    input: { properties: { integration_id: id("integration") }, required: ["integration_id"] },
-    destructive: true, // it sends something to an outside address that can't be taken back
-    openWorld: true,
-    sensitive: true,
-    run: (deps, caller, input) => testIntegration({ sql: deps.sql, setting: deps.setting }, caller, input),
   },
   {
     name: "list_integration_deliveries",
