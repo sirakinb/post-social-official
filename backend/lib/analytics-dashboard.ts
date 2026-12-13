@@ -33,7 +33,8 @@ export type PostRow = {
   fetched_at: string | null;
   next_fetch_at: string | null;
   // How long it was watched, over its life: minutes watched, and how long and how much of it
-  // people watch on average (YouTube videos; Instagram Reels, without the percent).
+  // people watch on average (YouTube videos; Instagram Reels and Facebook videos, without
+  // the percent).
   watch_minutes?: number | string | null;
   avg_view_seconds?: number | string | null;
   avg_view_percent?: number | string | null;

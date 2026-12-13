@@ -108,6 +108,39 @@ describe("Facebook stats", () => {
     expect(await FETCHERS.facebook(video)).toEqual({ likes: 2, comments: 0, views: 90, extra: { reach: 70 }, unavailable: [] });
   });
 
+  describe("watch time", () => {
+    const basic = (id: string) => (u: URL) => (u.pathname === `/v25.0/${id}` ? json({ likes: { summary: { total_count: 2 } }, comments: { summary: { total_count: 0 } } }) : undefined);
+    // Each video_insights call answers only for the exact list of metrics it was asked.
+    const insights = (id: string, answers: Record<string, Record<string, number>>) => (u: URL) => {
+      const values = u.pathname === `/v25.0/${id}/video_insights` ? answers[u.searchParams.get("metric")!] : undefined;
+      return values ? json({ data: Object.entries(values).map(([name, value]) => ({ name, period: "lifetime", values: [{ value }] })) }) : undefined;
+    };
+
+    it("adds a Reel's and a video's watch time, each by its own names, turning Facebook's milliseconds into minutes watched and seconds per view", async () => {
+      const reel = ctx("r1", [basic("r1"), insights("r1", { blue_reels_play_count: { blue_reels_play_count: 300 }, "post_video_view_time,post_video_avg_time_watched": { post_video_view_time: 7_614_000, post_video_avg_time_watched: 8_460 } })], "reel");
+      expect(await FETCHERS.facebook(reel)).toEqual({ likes: 2, comments: 0, views: 300, extra: { watch_minutes: 126.9, avg_view_seconds: 8.5 }, unavailable: [] });
+      const video = ctx("v1", [basic("v1"), insights("v1", { total_video_views: { total_video_views: 90 }, "total_video_view_total_time,total_video_avg_time_watched": { total_video_view_total_time: 1_800_000, total_video_avg_time_watched: 20_000 } })], "video");
+      expect(await FETCHERS.facebook(video)).toEqual({ likes: 2, comments: 0, views: 90, extra: { watch_minutes: 30, avg_view_seconds: 20 }, unavailable: [] });
+    });
+
+    it("keeps the plays when Facebook won't give the watch time, and shows nothing for a zero", async () => {
+      const refused = ctx("r2", [basic("r2"), insights("r2", { blue_reels_play_count: { blue_reels_play_count: 40 } }), (u) => (u.pathname === "/v25.0/r2/video_insights" ? denied() : undefined)], "reel");
+      expect(await FETCHERS.facebook(refused)).toEqual({ likes: 2, comments: 0, views: 40, extra: {}, unavailable: [] });
+      // Facebook answers 0 for a video shared again from another Page.
+      const zero = ctx("r3", [basic("r3"), insights("r3", { blue_reels_play_count: { blue_reels_play_count: 40 }, "post_video_view_time,post_video_avg_time_watched": { post_video_view_time: 0, post_video_avg_time_watched: 0 } })], "reel");
+      expect(await FETCHERS.facebook(zero)).toEqual({ likes: 2, comments: 0, views: 40, extra: {}, unavailable: [] });
+    });
+
+    it("doesn't ask for watch time on posts that aren't videos", async () => {
+      const c = ctx("p_1", [
+        (u) => (u.pathname === "/v25.0/p_1" ? json({ reactions: { summary: { total_count: 3 } }, comments: { summary: { total_count: 0 } } }) : undefined),
+        (u) => (u.pathname === "/v25.0/p_1/insights" ? json({ data: [{ name: u.searchParams.get("metric"), values: [{ value: 90 }] }] }) : undefined),
+      ], "image");
+      await FETCHERS.facebook(c);
+      expect(c.calls.some((call) => call.includes("video_insights"))).toBe(false);
+    });
+  });
+
   it("keeps a video's views when its reach can't be read", async () => {
     const c = ctx("v2", [
       (u) => (u.pathname === "/v25.0/v2" ? json({ likes: { summary: { total_count: 1 } }, comments: { summary: { total_count: 0 } } }) : undefined),
