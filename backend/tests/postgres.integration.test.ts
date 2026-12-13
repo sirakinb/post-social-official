@@ -33,6 +33,7 @@ import { YOUTUBE_COMMENTS_PERSON_ONLY, deleteComment, hideComment, exportContact
 import { beehiivAutomations, beehiivPublications, connectBeehiiv, createWebhook, deleteIntegration, listIntegrations, testIntegration, updateIntegration } from "../lib/integrations/integrations";
 import { mailchimpAudiences, mailchimpFinish, mailchimpStart, setMailchimpAudience } from "../lib/integrations/mailchimp";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { runLeadDeliveries, webhookSignature } from "../../worker/src/leads/deliver";
 import type { SafePost } from "../../worker/src/leads/safe-post";
 
@@ -1020,6 +1021,58 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       expect(await comments()).toEqual([]);
     } finally {
       await sql(`DELETE FROM public.connected_accounts WHERE id = $1`, [account.id]);
+    }
+  }, 60_000);
+
+  // Posts Post Social published stay out of the account's own posts (worker/src/analytics/account.ts,
+  // migration 20261213170000_facebook-posts-saved-twice.sql). A Facebook video or Reel is known
+  // by its video's id, which is what publishing keeps, not by the post's id the Page lists.
+  it("a Facebook Reel posted through Post Social isn't saved again as one of the Page's own posts", async () => {
+    const ws = people.ada.workspaceId;
+    const digits = suffix.replace(/\D/g, "");
+    const [ourReel, ourVideo, theirReel] = [`9001${digits}`, `9002${digits}`, `9003${digits}`];
+    const [page] = await sql<{ id: string }>(
+      `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, capabilities) VALUES ($1, 'facebook', $2, 'Maker Page', 'Maker Page', '{}') RETURNING id`,
+      [ws, `page-twice-${suffix}`],
+    );
+    try {
+      // Two posts went out through Post Social: a Reel and a video, each kept by its video's id.
+      for (const kept of [ourReel, ourVideo]) {
+        const [post] = await sql<{ id: string }>(`INSERT INTO public.posts (workspace_id, entry_point, caption, effective_approval_policy, status) VALUES ($1, 'ui', 'Ours', 'autonomous', 'draft') RETURNING id`, [ws]);
+        await sql(`INSERT INTO public.destinations (workspace_id, post_id, connected_account_id, platform, effective_approval_policy, platform_request_id) VALUES ($1, $2, $3, 'facebook', 'autonomous', $4)`, [ws, post.id, page.id, kept]);
+      }
+      const saved = () => sql<{ platform_post_id: string }>(`SELECT platform_post_id FROM public.account_posts WHERE connected_account_id = $1 ORDER BY platform_post_id`, [page.id]);
+      const copy = (postId: string, link: string) =>
+        sql(`INSERT INTO public.account_posts (connected_account_id, workspace_id, platform, platform_post_id, published_at, permalink, format, views) VALUES ($1, $2, 'facebook', $3, now() - interval '2 days', $4, 'video', 10)`, [page.id, ws, postId, link]);
+
+      // Copies saved by earlier reads, as prod had them, are removed by the migration's statement: ours go, the Page's own stays.
+      await copy("pg_10", `https://www.facebook.com/reel/${ourReel}/`);
+      await copy("pg_11", `https://www.facebook.com/maker/videos/${ourVideo}/`);
+      await copy("pg_12", `https://www.facebook.com/reel/${theirReel}/`);
+      await sql(readFileSync(new URL("../../migrations/20261213170000_facebook-posts-saved-twice.sql", import.meta.url), "utf8"), []);
+      expect(await saved()).toEqual([{ platform_post_id: "pg_12" }]);
+
+      // A read of the Page: the two that are ours are left out (and a copy is cleared), the rest are saved.
+      await copy("pg_10", `https://www.facebook.com/reel/${ourReel}/`);
+      const at = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+      const read: AccountRead = {
+        posts: [
+          { platformPostId: "pg_10", mediaId: ourReel, publishedAt: at(2), caption: "Ours", permalink: `https://www.facebook.com/reel/${ourReel}/`, format: "video", views: 300, watchMinutes: 9.3, avgViewSeconds: 2.2 },
+          { platformPostId: "pg_11", mediaId: ourVideo, publishedAt: at(3), caption: "Ours too", permalink: `https://www.facebook.com/maker/videos/${ourVideo}/`, format: "video", views: 80 },
+          { platformPostId: "pg_12", mediaId: theirReel, publishedAt: at(4), caption: "Made on Facebook", permalink: `https://www.facebook.com/reel/${theirReel}/`, format: "video", views: 120, watchMinutes: 4.1, avgViewSeconds: 3 },
+          { platformPostId: "pg_13", publishedAt: at(5), caption: "A text post", permalink: null, format: "text" },
+        ],
+        insights: null,
+        audience: null,
+        followers: null,
+      };
+      expect(await runAccountSweep({ sql, setting: () => "", platforms: ["facebook"], readers: { facebook: async () => read }, token: async () => "tok", onlyWorkspace: ws })).toBe(1);
+      expect(await saved()).toEqual([{ platform_post_id: "pg_12" }, { platform_post_id: "pg_13" }]);
+      expect(await sql(`SELECT views::int AS views, watch_minutes::float8 AS watch_minutes FROM public.account_posts WHERE connected_account_id = $1 AND platform_post_id = 'pg_12'`, [page.id])).toEqual([{ views: 120, watch_minutes: 4.1 }]);
+    } finally {
+      // An account with posts can't be deleted on its own: its posts go first.
+      await sql(`DELETE FROM public.posts WHERE workspace_id = $1 AND id IN (SELECT post_id FROM public.destinations WHERE connected_account_id = $2)`, [ws, page.id]);
+      await sql(`DELETE FROM public.connected_accounts WHERE id = $1`, [page.id]);
     }
   }, 60_000);
 
