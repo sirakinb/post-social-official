@@ -42,8 +42,8 @@ export const UPDATE_EMAILS: UpdateEmail[] = [
     ],
   },
   {
-    id: "2026-12-14",
-    sendAt: "2026-12-14T10:00:00-05:00",
+    id: "2026-12-13",
+    sendAt: "2026-12-13T15:00:00-05:00",
     subject: "New in Post Social: collect emails from your comments",
     preheader: "Follow checks, beehiiv and Mailchimp, and a file of every email you collect.",
     headline: "New in Post Social",
