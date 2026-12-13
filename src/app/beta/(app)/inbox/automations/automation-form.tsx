@@ -9,6 +9,8 @@ import { PostPicker } from "./post-picker";
 import { AutomationPreview } from "./preview";
 import { accountLabel, REPLY_ONLY_PLATFORMS } from "../account-label";
 import { FLOW_DEFAULTS, FOLLOW_CHECK_PLATFORMS } from "../../../../../../backend/lib/inbox/flow";
+import { triggersFor, type Trigger } from "../../../../../../backend/lib/inbox/match";
+import { TRIGGER_UI, triggerOf } from "./triggers";
 import type { AccountOption, AutomationRow } from "./types";
 import { beehiivAutomations } from "../../integrations/actions";
 import type { BeehiivAutomation, IntegrationRow } from "../../integrations/types";
@@ -17,7 +19,7 @@ const field = "h-9 w-full rounded-lg border border-ps-line-strong bg-ps-ground p
 const MATCH_HELP: Record<AutomationInput["match_mode"], string> = {
   word: "The keyword as a whole word: GUIDE fires on “send the guide!”, not “guidebook”.",
   contains: "The keyword anywhere, even inside another word.",
-  exact: "Only when the whole comment is the keyword.",
+  exact: "Only when the whole comment or message is the keyword.",
 };
 const splitWords = (text: string) => text.split(",").map((w) => w.trim()).filter(Boolean);
 
@@ -56,6 +58,14 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
   // Threads has no DMs for apps: there the automation only replies publicly.
   const publicOnly = REPLY_ONLY_PLATFORMS.includes(platform);
   const [name, setName] = useState(a?.name ?? "");
+  // What starts it: a comment, or (where the platform has DMs) a DM with a keyword, a story
+  // reply or a story mention. From a message there is no post to pick and no public reply.
+  const triggers = triggersFor(platform);
+  const [chosenTrigger, setChosenTrigger] = useState<Trigger>(a ? triggerOf(a) : "comment");
+  const trigger = triggers.includes(chosenTrigger) ? chosenTrigger : "comment";
+  const fromMessage = trigger !== "comment";
+  const hasKeywords = trigger !== "story_mention";
+  const ui = TRIGGER_UI[trigger];
   const [postId, setPostId] = useState<string>(a?.platform_post_id ?? "");
   const [onePost, setOnePost] = useState(Boolean(a?.platform_post_id));
   const [keywords, setKeywords] = useState((a?.keywords ?? []).join(", ").toUpperCase());
@@ -104,18 +114,20 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (onePost && !postId) return setError("Pick the post, or choose Every post.");
+    if (!fromMessage && onePost && !postId) return setError("Pick the post, or choose Every post.");
+    if (trigger === "dm" && !splitWords(keywords).length) return setError("Add a keyword. A DM with it starts this automation.");
     setBusy(true);
     setError(null);
     const input: AutomationInput = {
       name,
-      platform_post_id: onePost && postId ? postId : null,
-      keywords: splitWords(keywords),
+      trigger,
+      platform_post_id: !fromMessage && onePost && postId ? postId : null,
+      keywords: hasKeywords ? splitWords(keywords) : [],
       match_mode: matchMode,
-      exclude_keywords: splitWords(exclude),
+      exclude_keywords: hasKeywords ? splitWords(exclude) : [],
       dm_message: dm,
       dm_buttons: usedButtons,
-      comment_reply: reply.trim() || null,
+      comment_reply: fromMessage ? null : reply.trim() || null,
       repeat_mode: repeat,
       is_active: a?.is_active ?? true,
       require_follow: requireFollow,
@@ -141,7 +153,7 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
   return (
     <form onSubmit={save} className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="flex flex-col gap-4">
-        <Section step={1} title="When someone comments">
+        <Section step={1} title={ui.title}>
           <div className={cn("grid gap-4", !a && "sm:grid-cols-2")}>
             <Field label="Name" hint="Only you see this.">
               <input required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="Free guide" className={field} />
@@ -154,29 +166,44 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
               </Field>
             )}
           </div>
-          <div className="flex flex-col gap-1.5">
-            <span className="text-xs text-ps-muted">On</span>
-            <PostPicker key={accountId} workspaceId={props.workspaceId} accountId={accountId} platform={platform} onePost={onePost} onOnePost={setOnePost} value={postId} onChange={(id) => (setPostId(id), setError(null))} loadPosts={props.loadPosts} />
-          </div>
-          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_180px]">
-            <Field label="Keywords" hint="Separate with commas. Leave empty to answer every comment.">
-              <input value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="GUIDE, LINK" className={cn(field, "font-mono uppercase placeholder:normal-case")} />
-            </Field>
-            <Field label="Match" hint={MATCH_HELP[matchMode]}>
-              <select value={matchMode} onChange={(e) => setMatchMode(e.target.value as AutomationInput["match_mode"])} className={field}>
-                <option value="word">Whole word</option>
-                <option value="contains">Anywhere</option>
-                <option value="exact">Exact comment</option>
+          {triggers.length > 1 && (
+            <Field label="Starts when someone">
+              <select value={trigger} onChange={(e) => (setChosenTrigger(e.target.value as Trigger), setError(null))} className={field}>
+                {triggers.map((t) => <option key={t} value={t}>{TRIGGER_UI[t].option}</option>)}
               </select>
             </Field>
-          </div>
-          <Field label="Ignore comments with" optional hint="Separate with commas.">
-            <input value={exclude} onChange={(e) => setExclude(e.target.value)} placeholder="unsubscribe" className={field} />
-          </Field>
+          )}
+          {!fromMessage && (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs text-ps-muted">On</span>
+              <PostPicker key={accountId} workspaceId={props.workspaceId} accountId={accountId} platform={platform} onePost={onePost} onOnePost={setOnePost} value={postId} onChange={(id) => (setPostId(id), setError(null))} loadPosts={props.loadPosts} />
+            </div>
+          )}
+          {hasKeywords ? (
+            <>
+              <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_180px]">
+                <Field label="Keywords" hint={ui.keywordsHint}>
+                  <input value={keywords} onChange={(e) => (setKeywords(e.target.value), setError(null))} placeholder="GUIDE, LINK" className={cn(field, "font-mono uppercase placeholder:normal-case")} />
+                </Field>
+                <Field label="Match" hint={MATCH_HELP[matchMode]}>
+                  <select value={matchMode} onChange={(e) => setMatchMode(e.target.value as AutomationInput["match_mode"])} className={field}>
+                    <option value="word">Whole word</option>
+                    <option value="contains">Anywhere</option>
+                    <option value="exact">{ui.exact}</option>
+                  </select>
+                </Field>
+              </div>
+              <Field label={ui.ignore} optional hint="Separate with commas.">
+                <input value={exclude} onChange={(e) => setExclude(e.target.value)} placeholder="unsubscribe" className={field} />
+              </Field>
+            </>
+          ) : (
+            <p className="m-0 text-xs text-ps-subtle">Everyone who mentions you in their story gets your DM. A mention has no words in it, so there are no keywords.</p>
+          )}
         </Section>
 
         {!publicOnly && (
-          <Section step={2} title="Send them this DM" note="One DM per comment">
+          <Section step={2} title="Send them this DM" note={fromMessage ? "Sent in the same chat" : "One DM per comment"}>
             <Field label="Message" hint={`{username} becomes ${platform === "facebook" ? "their name" : "their @handle"}.`}>
               <textarea required maxLength={640} rows={4} value={dm} onChange={(e) => setDm(e.target.value)} placeholder="Hey {username}! Here's the free guide." className={cn(field, "h-auto resize-y py-2")} />
               <span className="self-end font-mono text-[10.5px] text-ps-subtle">{dm.length} / 640</span>
@@ -274,11 +301,13 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
           </Section>
         )}
 
-        <Section step={publicOnly ? 2 : 4} title={publicOnly ? "Reply under their comment" : "And reply under their comment"} note={publicOnly ? undefined : "Optional"}>
-          <Field label="Public reply" hint={publicOnly ? "Threads has no DMs for apps, so the automation replies under their comment." : "Posted under their comment after the DM goes out."}>
-            <input required={publicOnly} maxLength={300} value={reply} onChange={(e) => setReply(e.target.value)} placeholder={publicOnly ? "Here it is, {username}: https://…" : "Sent you a DM."} className={field} />
-          </Field>
-          <Field label="If someone comments again">
+        <Section step={publicOnly ? 2 : 4} title={fromMessage ? "If it happens again" : publicOnly ? "Reply under their comment" : "And reply under their comment"} note={publicOnly || fromMessage ? undefined : "Optional"}>
+          {!fromMessage && (
+            <Field label="Public reply" hint={publicOnly ? "Threads has no DMs for apps, so the automation replies under their comment." : "Posted under their comment after the DM goes out."}>
+              <input required={publicOnly} maxLength={300} value={reply} onChange={(e) => setReply(e.target.value)} placeholder={publicOnly ? "Here it is, {username}: https://…" : "Sent you a DM."} className={field} />
+            </Field>
+          )}
+          <Field label={ui.again}>
             <select value={repeat} onChange={(e) => setRepeat(e.target.value as AutomationInput["repeat_mode"])} className={field}>
               <option value="once">{publicOnly ? "Don't reply to them again" : "Don't DM them again"}</option>
               <option value="every_comment">{publicOnly ? "Reply every time" : "DM them every time"}</option>
@@ -300,7 +329,7 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
             <h2 className="m-0 text-[13px] font-medium">What they see</h2>
           </div>
           <div className="p-5">
-            <AutomationPreview platform={platform} account={account ? accountLabel(account) : "Your account"} keyword={splitWords(keywords)[0]?.toUpperCase() ?? ""} dm={dm} buttons={usedButtons} reply={reply} publicOnly={publicOnly}
+            <AutomationPreview platform={platform} account={account ? accountLabel(account) : "Your account"} trigger={trigger} keyword={hasKeywords ? (splitWords(keywords)[0]?.toUpperCase() ?? "") : ""} dm={dm} buttons={usedButtons} reply={fromMessage ? "" : reply} publicOnly={publicOnly}
               steps={steps ? { requireFollow, collectEmail, openingButton: openingButton.trim() || FLOW_DEFAULTS.opening_button, followMessage: followMessage.trim() || FLOW_DEFAULTS.follow_message, followButton: a?.follow_button ?? FLOW_DEFAULTS.follow_button, emailPrompt: emailPrompt.trim() || FLOW_DEFAULTS.email_prompt, rewardMessage: rewardMessage.trim() || FLOW_DEFAULTS.reward_message } : undefined}
             />
           </div>

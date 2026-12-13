@@ -1,3 +1,4 @@
+import type { Trigger } from "../../../../../../backend/lib/inbox/match";
 import type { LeadDestination } from "../../integrations/types";
 
 // What the api function returns for automations (backend/lib/inbox/automations.ts).
@@ -6,6 +7,7 @@ export type AutomationRow = {
   workspace_id: string;
   connected_account_id: string;
   name: string;
+  trigger?: Trigger; // what starts it; a comment when left out
   platform_post_id: string | null;
   post_id: string | null;
   keywords: string[];

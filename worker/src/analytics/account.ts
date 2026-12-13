@@ -17,6 +17,10 @@ export { purgeYouTubeStats };
 export type Format = "video" | "carousel" | "photo" | "text";
 export type AccountPost = {
   platformPostId: string;
+  // The id of what the post carries, where it has one of its own (a Facebook post's video,
+  // Reel or photo). Post Social keeps that id, not the post's, for the Facebook videos and
+  // Reels it publishes, so it is how one of ours is recognised among the Page's posts.
+  mediaId?: string;
   publishedAt: string; // ISO
   caption: string | null;
   permalink: string | null;
@@ -235,12 +239,10 @@ async function fbMetric(ctx: ReadContext, token: string, path: string, names: st
 // names for Reels and another for other videos; a post's own insights know the Reel pair
 // too, which is what is left to ask when the video can't be found or won't answer. The
 // first answer with a number is kept.
-async function fbWatchTime(ctx: ReadContext, token: string, postId: string, attached: unknown, permalink: string | null): Promise<{ watchMinutes?: number; avgViewSeconds?: number }> {
-  const inLink = /\/reel\/(\d+)/.exec(permalink ?? "")?.[1];
-  const videoId = typeof attached === "string" || typeof attached === "number" ? String(attached) : inLink;
+async function fbWatchTime(ctx: ReadContext, token: string, postId: string, videoId: string | undefined, reel: boolean): Promise<{ watchMinutes?: number; avgViewSeconds?: number }> {
   const onVideo = (kind: "reel" | "video") => `${FB}/${videoId}/video_insights?metric=${FB_WATCH_METRICS[kind]}`;
   const urls = [
-    ...(videoId ? (inLink ? [onVideo("reel"), onVideo("video")] : [onVideo("video"), onVideo("reel")]) : []),
+    ...(videoId ? (reel ? [onVideo("reel"), onVideo("video")] : [onVideo("video"), onVideo("reel")]) : []),
     `${FB}/${postId}/insights?metric=${FB_WATCH_METRICS.reel}&period=lifetime`,
   ];
   for (const url of urls) {
@@ -264,11 +266,17 @@ async function facebook(ctx: ReadContext): Promise<AccountRead> {
   const posts: AccountPost[] = [];
   let insightCalls = 0;
   for (const p of items) {
+    // The video, Reel or photo the post carries: named by the attachment, or by a Reel's link.
+    const permalink = typeof p.permalink_url === "string" ? p.permalink_url : null;
+    const attached = p.attachments?.data?.[0]?.target?.id;
+    const inLink = /\/reel\/(\d+)/.exec(permalink ?? "")?.[1];
+    const mediaId = typeof attached === "string" || typeof attached === "number" ? String(attached) : inLink;
     const post: AccountPost = {
       platformPostId: String(p.id),
+      ...(mediaId && mediaId !== String(p.id) ? { mediaId } : {}),
       publishedAt: new Date(String(p.created_time)).toISOString(),
       caption: clip(p.message),
-      permalink: typeof p.permalink_url === "string" ? p.permalink_url : null,
+      permalink,
       format: fbFormat(p.attachments?.data?.[0]?.media_type),
       likes: num(p.reactions?.summary?.total_count),
       comments: num(p.comments?.summary?.total_count),
@@ -280,7 +288,7 @@ async function facebook(ctx: ReadContext): Promise<AccountRead> {
       post.views = await fbMetric(ctx, token, post.platformPostId, ["post_media_view", "post_impressions"]);
       if (post.views !== undefined) post.reach = await fbMetric(ctx, token, post.platformPostId, ["post_total_media_view_unique", "post_impressions_unique"]);
       if (post.views !== undefined && post.format === "video") {
-        Object.assign(post, await fbWatchTime(ctx, token, post.platformPostId, p.attachments?.data?.[0]?.target?.id, post.permalink));
+        Object.assign(post, await fbWatchTime(ctx, token, post.platformPostId, mediaId, Boolean(inLink)));
       }
     }
     posts.push(post);
@@ -584,6 +592,10 @@ type Claimed = { connected_account_id: string; workspace_id: string; platform: P
 const SYNC_EVERY = 12 * HOUR;
 const AUDIENCE_EVERY = 7 * DAY;
 
+// Whether a post just read (p, one element of the read's posts) is one Post Social published
+// on this account ($1): its own id, or its video's, is the id kept at publishing.
+const OURS = `EXISTS (SELECT 1 FROM public.destinations d WHERE d.connected_account_id = $1 AND d.platform_request_id IN (p->>'platformPostId', p->>'mediaId'))`;
+
 export async function runAccountSweep(deps: AccountDeps): Promise<number> {
   const platforms = WHOLE_ACCOUNT_PLATFORMS.filter((p) => deps.platforms.includes(p));
   if (!platforms.length) return 0;
@@ -645,9 +657,16 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
     token: () => (deps.token ? deps.token(account.connected_account_id) : accountToken(deps, { id: account.connected_account_id, platform: account.platform, displayName: account.display_name }, now)),
   });
 
-  // Posts Post Social published are already in post_metrics (by the platform's id for them),
-  // so they're left out here.
+  // Posts Post Social published are already in post_metrics, so they're left out here. They
+  // are known by the platform's id kept at publishing, which is the post's own id or, for a
+  // Facebook video or Reel, the video's (mediaId). A copy saved before that id was known
+  // (or before the video's was compared) is removed, so no post is listed or counted twice.
   if (read.posts.length) {
+    await deps.sql(
+      `DELETE FROM public.account_posts o USING jsonb_array_elements($2::jsonb) p
+       WHERE o.connected_account_id = $1 AND o.platform_post_id = p->>'platformPostId' AND ${OURS}`,
+      [account.connected_account_id, JSON.stringify(read.posts)],
+    );
     await deps.sql(
       `INSERT INTO public.account_posts (connected_account_id, workspace_id, platform, platform_post_id, published_at, caption, permalink, format,
          views, likes, comments, shares, saves, reposts, quotes, reach, watch_minutes, avg_view_seconds, avg_view_percent, source, fetched_at)
@@ -656,7 +675,7 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
          (p->>'reposts')::bigint, (p->>'quotes')::bigint, (p->>'reach')::bigint,
          (p->>'watchMinutes')::numeric, (p->>'avgViewSeconds')::numeric, (p->>'avgViewPercent')::numeric, 'official', now()
        FROM jsonb_array_elements($4::jsonb) p
-       WHERE NOT EXISTS (SELECT 1 FROM public.destinations d WHERE d.connected_account_id = $1 AND d.platform_request_id = p->>'platformPostId')
+       WHERE NOT ${OURS}
        ON CONFLICT (connected_account_id, platform_post_id) DO UPDATE SET
          caption = EXCLUDED.caption, permalink = EXCLUDED.permalink, format = EXCLUDED.format,
          views = coalesce(EXCLUDED.views, account_posts.views), likes = coalesce(EXCLUDED.likes, account_posts.likes),

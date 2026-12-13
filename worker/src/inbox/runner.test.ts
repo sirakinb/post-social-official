@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Sql } from "../../../backend/lib/access";
-import { answerComment, facebookComment, runInboxSweep, subscribeAccounts, threadsComment, type InboxDeps } from "./runner";
+import type { MessagingEvent } from "./inbox";
+import { answerComment, answerMessage, facebookComment, messageTrigger, runInboxSweep, subscribeAccounts, threadsComment, type InboxDeps } from "./runner";
 
 const account = { id: "acc", workspace_id: "w1", platform: "instagram", display_name: "Maker", external_account_id: "app-scoped", webhook_id: "1784" };
 const automation = {
@@ -10,12 +11,17 @@ const automation = {
 };
 
 // A stand-in database for one account and one automation; records every write.
-function fakeSql(opts: { alreadySent?: number; claimed?: boolean; platform?: string; counted?: string | Error; rule?: Record<string, unknown> } = {}) {
+function fakeSql(opts: { alreadySent?: number; claimed?: boolean; platform?: string; counted?: string | Error; rule?: Record<string, unknown>; contact?: { username: string | null; name: string | null } } = {}) {
   const acct = { ...account, platform: opts.platform ?? "instagram", ...(opts.platform === "facebook" ? { external_account_id: "page1", webhook_id: "page1" } : {}), ...(opts.platform === "threads" ? { external_account_id: "t1", webhook_id: "t1", handle: "maker" } : {}) };
   const writes: Array<{ query: string; params: unknown[] }> = [];
+  const asked: unknown[] = []; // which trigger's automations were looked up
   const sql = (async (query: string, params: unknown[]) => {
     if (query.includes("FROM public.connected_accounts a LEFT JOIN public.inbox_accounts")) return [acct];
-    if (query.includes("FROM public.comment_automations WHERE connected_account_id")) return [{ ...automation, ...opts.rule }];
+    if (query.includes("FROM public.comment_automations WHERE connected_account_id")) {
+      asked.push(params[1]);
+      return [{ ...automation, ...opts.rule }];
+    }
+    if (query.includes("SELECT username, name FROM public.contacts")) return opts.contact ? [opts.contact] : [];
     if (query.includes("count(*)::int AS n FROM public.automation_runs")) return [{ n: opts.alreadySent ?? 0 }];
     if (query.includes("INSERT INTO public.automation_runs")) {
       writes.push({ query, params });
@@ -37,7 +43,7 @@ function fakeSql(opts: { alreadySent?: number; claimed?: boolean; platform?: str
     writes.push({ query, params });
     return [];
   }) as Sql;
-  return { sql, writes };
+  return { sql, writes, asked };
 }
 
 function fakeGraph() {
@@ -45,6 +51,7 @@ function fakeGraph() {
   const http = (async (url: string, init: RequestInit = {}) => {
     calls.push({ url: String(url), body: init.body ? JSON.parse(String(init.body)) : null });
     if (String(url).includes("me?fields=user_id")) return new Response(JSON.stringify({ user_id: "1784" }));
+    if (/\/fan\?fields=name/.test(String(url))) return new Response(JSON.stringify({ name: "Jay Doe", username: "jay" }));
     return new Response(JSON.stringify({ success: true, message_id: "m1", id: "r1" }));
   }) as typeof fetch;
   return { http, calls };
@@ -284,5 +291,191 @@ describe("comment-to-DM", () => {
     ]);
     expect(db.writes.find((w) => w.query.includes("UPDATE public.automation_runs SET status"))!.params).toEqual(["run1", "sent", null, null, "sent"]);
     expect(await answerComment(deps(fakeSql({ platform: "threads" }), fakeGraph()), "t1", { ...reply, from: { id: "Maker", username: "Maker" } }, "threads")).toBe("own comment");
+  });
+});
+
+describe("automations that start from a message", () => {
+  const dmRule = { comment_reply: null, comment_reply_variations: [] };
+  const from = (message: MessagingEvent["message"], more: Partial<MessagingEvent> = {}): MessagingEvent => ({ sender: { id: "fan" }, recipient: { id: "1784" }, timestamp: 1_797_000_000_000, message, ...more });
+  const dm = from({ mid: "mid1", text: "Guide please" });
+  const storyReply = from({ mid: "mid2", text: "love this, guide?", reply_to: { story: { id: "s1", url: "https://cdn.example/s1" } } });
+  const storyMention = from({ mid: "mid3", attachments: [{ type: "story_mention", payload: { url: "https://cdn.example/m1" } }] });
+
+  it("tells a typed DM, a story reply and a story mention apart, and leaves everything else alone", () => {
+    expect(messageTrigger(dm, "instagram")).toEqual({ trigger: "dm", text: "Guide please" });
+    expect(messageTrigger(storyReply, "instagram")).toEqual({ trigger: "story_reply", text: "love this, guide?" });
+    expect(messageTrigger(storyMention, "instagram")).toEqual({ trigger: "story_mention", text: "" });
+    // A reply to a message (not a story) is a DM like any other.
+    expect(messageTrigger(from({ mid: "m", text: "guide", reply_to: { mid: "earlier" } }), "instagram")).toEqual({ trigger: "dm", text: "guide" });
+    // Stories reach apps on Instagram only: on a Page the same shapes are a DM, or nothing.
+    expect(messageTrigger(storyReply, "facebook")).toEqual({ trigger: "dm", text: "love this, guide?" });
+    expect(messageTrigger(storyMention, "facebook")).toBeNull();
+    for (const nothing of [
+      from({ mid: "m", text: "guide", is_echo: true }), // our own send
+      from({ mid: "m", text: "guide", is_deleted: true }),
+      from({ mid: "m", is_unsupported: true }),
+      from({ mid: "m", text: "Yes", quick_reply: { payload: "x" } }),
+      from({ mid: "m", attachments: [{ type: "image", payload: { url: "https://cdn.example/i" } }] }), // a photo, no words
+      from({ mid: "m", text: "   " }),
+      from(undefined, { postback: { mid: "m", title: "Send it to me", payload: "flow:x" } }), // a button tap
+      from(undefined), // a read receipt or a reaction
+    ]) expect(messageTrigger(nothing, "instagram")).toBeNull();
+  });
+
+  it("DMs someone who sends the keyword, straight into their chat, with no public reply", async () => {
+    const db = fakeSql({ rule: dmRule });
+    const graph = fakeGraph();
+    expect(await answerMessage(deps(db, graph), "1784", dm)).toBe("sent");
+    expect(db.asked).toEqual(["dm"]);
+    // Their handle isn't in the message, so it is read from Instagram for {username}.
+    expect(graph.calls.map((c) => c.url)).toEqual(["https://graph.instagram.com/v25.0/fan?fields=name,username", "https://graph.instagram.com/v25.0/me/messages"]);
+    const sent = graph.calls[1].body as { recipient: unknown; message: { attachment: { payload: { text: string; buttons: Array<{ title: string }> } } } };
+    expect(sent.recipient).toEqual({ id: "fan" });
+    expect(sent.message.attachment.payload.text).toBe("Hi @jay, here you go");
+    expect(sent.message.attachment.payload.buttons[0].title).toBe("Get it");
+    // The run is claimed by the message's id, with what they wrote.
+    const run = db.writes.find((w) => w.query.includes("INSERT INTO public.automation_runs"))!;
+    expect(run.params).toEqual(["w1", "auto1", "acc", "mid1", null, "fan", "jay", "Guide please", "Sending"]);
+    expect(db.writes.find((w) => w.query.includes("UPDATE public.automation_runs SET status"))!.params.slice(1)).toEqual(["sent", null, "Hi @jay, here you go", "none"]);
+    // It shows in their conversation, and no comment is marked as answered.
+    expect(db.writes.find((w) => w.query.includes("INSERT INTO public.messages"))!.params.slice(2, 7)).toEqual(["out", "m1", "Hi @jay, here you go", "[]", "automation"]);
+    expect(db.writes.some((w) => w.query.includes("UPDATE public.inbox_comments"))).toBe(false);
+    // The person counts toward the month like anyone an automation DMs.
+    expect(db.writes.find((w) => w.query.includes("reserve_automation_person"))!.params.slice(0, 3)).toEqual(["w1", "acc", "fan"]);
+  });
+
+  it("uses the handle already on the contact, and still sends when Instagram won't give one", async () => {
+    const known = fakeGraph();
+    await answerMessage(deps(fakeSql({ rule: dmRule, contact: { username: "jaydoe", name: null } }), known), "1784", dm);
+    expect(known.calls.map((c) => c.url)).toEqual(["https://graph.instagram.com/v25.0/me/messages"]);
+    expect((known.calls[0].body as { message: { attachment: { payload: { text: string } } } }).message.attachment.payload.text).toBe("Hi @jaydoe, here you go");
+    const graph = fakeGraph();
+    const http = (async (url: string, init?: RequestInit) =>
+      String(url).includes("?fields=name") ? new Response(JSON.stringify({ error: { message: "No profile", code: 100 } }), { status: 400 }) : graph.http(url, init)) as typeof fetch;
+    expect(await answerMessage({ ...deps(fakeSql({ rule: dmRule }), graph), http }, "1784", dm)).toBe("sent");
+    expect((graph.calls[0].body as { message: { attachment: { payload: { text: string } } } }).message.attachment.payload.text).toBe("Hi there, here you go");
+  });
+
+  it("answers a story reply and a story mention by the automations set up for each", async () => {
+    const reply = fakeSql({ rule: dmRule });
+    expect(await answerMessage(deps(reply, fakeGraph()), "1784", storyReply)).toBe("sent");
+    expect(reply.asked).toEqual(["story_reply"]);
+    expect(reply.writes.find((w) => w.query.includes("INSERT INTO public.automation_runs"))!.params.slice(3, 8)).toEqual(["mid2", null, "fan", "jay", "love this, guide?"]);
+    // A mention has no text: the automation for it has no keywords, so it answers every one.
+    const mention = fakeSql({ rule: { ...dmRule, keywords: [] } });
+    const graph = fakeGraph();
+    expect(await answerMessage(deps(mention, graph), "1784", storyMention)).toBe("sent");
+    expect(mention.asked).toEqual(["story_mention"]);
+    expect(mention.writes.find((w) => w.query.includes("INSERT INTO public.automation_runs"))!.params.slice(3, 8)).toEqual(["mid3", null, "fan", "jay", ""]);
+    expect((graph.calls.at(-1)!.body as { recipient: unknown }).recipient).toEqual({ id: "fan" });
+  });
+
+  it("with steps, the first DM carries the tap button and the run waits, as it does for a comment", async () => {
+    const db = fakeSql({ rule: { ...dmRule, collect_email: true } });
+    const graph = fakeGraph();
+    expect(await answerMessage(deps(db, graph), "1784", dm)).toBe("sent");
+    const sent = graph.calls.at(-1)!.body as { recipient: unknown; message: { attachment: { payload: { buttons: unknown[] } } } };
+    expect(sent.recipient).toEqual({ id: "fan" });
+    expect(sent.message.attachment.payload.buttons).toEqual([{ type: "postback", title: "Send it to me", payload: "flow:run1" }]);
+    expect(db.writes.find((w) => w.query.includes("UPDATE public.automation_runs SET status"))!.query).toContain("stage = CASE WHEN $2 = 'sent' THEN 'opened' END");
+  });
+
+  it("starts nothing for a DM without the keyword, the account's own messages, or a message that isn't one", async () => {
+    const graph = fakeGraph();
+    expect(await answerMessage(deps(fakeSql({ rule: dmRule }), graph), "1784", from({ mid: "m", text: "how are you?" }))).toBe("no match");
+    expect(await answerMessage(deps(fakeSql({ rule: dmRule }), graph), "1784", { ...dm, sender: { id: "1784" }, recipient: { id: "fan" } })).toBe("own message");
+    const echo = fakeSql({ rule: dmRule });
+    expect(await answerMessage(deps(echo, graph), "1784", from({ mid: "m", text: "guide", is_echo: true }))).toBe("not a trigger");
+    expect(await answerMessage(deps(echo, graph), "1784", from(undefined, { postback: { mid: "m", title: "Send it to me", payload: "flow:x" } }))).toBe("not a trigger");
+    expect(echo.asked).toEqual([]);
+    expect(graph.calls).toHaveLength(0);
+  });
+
+  it("DMs each person once, and never twice for one message", async () => {
+    const graph = fakeGraph();
+    expect(await answerMessage(deps(fakeSql({ rule: dmRule, alreadySent: 1, contact: { username: "jay", name: null } }), graph), "1784", dm)).toBe("skipped");
+    expect(await answerMessage(deps(fakeSql({ rule: dmRule, claimed: false, contact: { username: "jay", name: null } }), graph), "1784", dm)).toBe("already handled");
+    expect(graph.calls).toHaveLength(0);
+  });
+
+  it("set to answer every time, it still stops at five DMs to one person in an hour, so two auto-repliers can't keep each other going", async () => {
+    const everyTime = { ...dmRule, repeat_mode: "every_comment" };
+    const known = { username: "jay", name: null };
+    const graph = fakeGraph();
+    // Four in the last hour: the fifth goes.
+    const under = fakeSql({ rule: everyTime, alreadySent: 4, contact: known });
+    expect(await answerMessage(deps(under, graph), "1784", dm)).toBe("sent");
+    // Five: this one is skipped, with the reason in the activity.
+    const over = fakeSql({ rule: everyTime, alreadySent: 5, contact: known });
+    expect(await answerMessage(deps(over, graph), "1784", dm)).toBe("skipped");
+    expect(over.writes.find((w) => w.query.includes("INSERT INTO public.automation_runs"))!.params[8]).toBe("Already sent this person the DM 5 times in the last hour");
+    expect(graph.calls).toHaveLength(1);
+    // A comment automation set to every comment is not held back: each comment gets its one DM.
+    const comments = fakeSql({ rule: { repeat_mode: "every_comment" }, alreadySent: 9 });
+    expect(await answerComment(deps(comments, fakeGraph()), "1784", comment)).toBe("sent");
+  });
+
+  it("answers a Facebook Page DM through the Page, by name", async () => {
+    const db = fakeSql({ platform: "facebook", rule: dmRule, contact: { username: null, name: "Jay Doe" } });
+    const graph = fakeGraph();
+    expect(await answerMessage(deps(db, graph), "page1", from({ mid: "fb1", text: "GUIDE" }, { recipient: { id: "page1" } }), "facebook")).toBe("sent");
+    expect(graph.calls[0].url).toBe("https://graph.facebook.com/v25.0/me/messages");
+    const sent = graph.calls[0].body as { recipient: unknown; message: { attachment: { payload: { text: string } } } };
+    expect(sent.recipient).toEqual({ id: "fan" });
+    expect(sent.message.attachment.payload.text).toBe("Hi Jay Doe, here you go");
+  });
+
+  it("is logged and left, never thrown, when something breaks on the way", async () => {
+    const db = fakeSql({ rule: dmRule });
+    const logs: string[] = [];
+    const sql = (async (query: string, params: unknown[]) => {
+      if (query.includes("FROM public.comment_automations")) throw new Error("database is away");
+      return db.sql(query, params);
+    }) as Sql;
+    expect(await answerMessage({ ...deps(db, fakeGraph()), sql, log: (message) => logs.push(message) }, "1784", dm)).toBe("failed");
+    expect(logs).toEqual(["inbox message trigger failed"]);
+  });
+
+  describe("in the sweep", () => {
+    const event = (payload: MessagingEvent) => ({ id: 31, platform: "instagram", entry_id: "1784", field: "messages", payload });
+    const sweep = (db: ReturnType<typeof fakeSql>, graph: ReturnType<typeof fakeGraph>, payload: MessagingEvent, waiting?: Record<string, unknown>) => {
+      const sql = (async (query: string, params: unknown[]) => {
+        if (query.includes("claim_inbox_events")) return [event(payload)];
+        // The steps look for a run this person was left waiting on.
+        if (query.includes("FROM public.automation_runs r JOIN public.comment_automations c")) return waiting ? [waiting] : [];
+        return db.sql(query, params);
+      }) as Sql;
+      return runInboxSweep({ ...deps(db, graph), sql });
+    };
+
+    it("a first-seen message that no step was waiting for starts its automation", async () => {
+      const db = fakeSql({ rule: dmRule });
+      const graph = fakeGraph();
+      expect(await sweep(db, graph, dm)).toBe(1);
+      expect(db.asked).toEqual(["dm"]);
+      expect(graph.calls.at(-1)!.url).toBe("https://graph.instagram.com/v25.0/me/messages");
+      // Their message is in the inbox too.
+      expect(db.writes.filter((w) => w.query.includes("INSERT INTO public.messages")).map((w) => w.params[2])).toEqual(["in", "out"]);
+    });
+
+    it("a reply a step was waiting for stays with that step, keyword or not", async () => {
+      const db = fakeSql({ rule: dmRule });
+      const graph = fakeGraph();
+      // Asked for their email three times already: the step answers nothing more, and the DM automation stays out of it.
+      const waiting = { id: "run9", automation_id: "auto1", workspace_id: "w1", commenter_username: "jay", stage: "email", followed_at: null, email_at: null, follow_asks: 0, email_asks: 3, dm_buttons: [], require_follow: false, collect_email: true };
+      expect(await sweep(db, graph, dm, waiting)).toBe(1);
+      expect(db.asked).toEqual([]);
+      expect(graph.calls).toHaveLength(0);
+    });
+
+    it("a message seen before (Meta delivered it twice) starts nothing", async () => {
+      const db = fakeSql({ rule: dmRule });
+      const graph = fakeGraph();
+      const seen = (async (query: string, params: unknown[]) =>
+        query.includes("claim_inbox_events") ? [event(dm)] : query.includes("INSERT INTO public.messages") ? [] : db.sql(query, params)) as Sql;
+      expect(await runInboxSweep({ ...deps(db, graph), sql: seen })).toBe(1);
+      expect(db.asked).toEqual([]);
+      expect(graph.calls).toHaveLength(0);
+    });
   });
 });

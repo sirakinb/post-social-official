@@ -24,7 +24,18 @@ export type MessagingEvent = {
   sender?: { id?: string };
   recipient?: { id?: string };
   timestamp?: number;
-  message?: { mid?: string; text?: string; is_echo?: boolean; is_deleted?: boolean; attachments?: Array<{ type?: string; payload?: { url?: string } }> };
+  message?: {
+    mid?: string;
+    text?: string;
+    is_echo?: boolean;
+    is_deleted?: boolean;
+    is_unsupported?: boolean;
+    quick_reply?: { payload?: string };
+    // A reply to the account's story names the story; a reply to a message names the message.
+    reply_to?: { mid?: string; story?: { id?: string; url?: string } };
+    // A mention in the person's own story arrives as an attachment of type story_mention.
+    attachments?: Array<{ type?: string; payload?: { url?: string } }>;
+  };
   postback?: { mid?: string; title?: string; payload?: string };
 };
 
