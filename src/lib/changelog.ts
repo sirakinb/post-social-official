@@ -28,8 +28,8 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     at: "2026-12-12T22:18:00-05:00",
     kind: "New",
-    title: "Integrations: send collected emails to beehiiv or any tool",
-    body: "Settings has a new Integrations page. Connect beehiiv and every email an automation collects becomes a subscriber of your publication, and can start one of your beehiiv automations, for example the one that emails the gift. Or add a webhook to send each lead to Zapier, Make or your own code. In an automation, turn on “Ask for their email” and choose where each email goes. Each lead shows whether it arrived, and one that couldn't be delivered is tried again. Your AI agent can choose where an automation's emails go and read the results; connecting beehiiv stays on the page, so your key never passes through a chat.",
+    title: "Integrations: send collected emails to beehiiv",
+    body: "Settings has a new Integrations page. Connect beehiiv and every email an automation collects becomes a subscriber of your publication, and can start one of your beehiiv automations, for example the one that emails the gift. In an automation, turn on “Ask for their email” and choose where each email goes. Each lead shows whether it arrived, and one that couldn't be delivered is tried again. Your AI agent can choose where an automation's emails go and read the results; connecting beehiiv stays on the page, so your key never passes through a chat.",
   },
   {
     at: "2026-12-12T22:17:00-05:00",

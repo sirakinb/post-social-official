@@ -68,7 +68,7 @@ Build, Cursor and Gemini CLI.
 
 ## What your agent can do
 
-The server offers 65 tools. Each one is marked read, write or sensitive write, so your app
+The server offers 63 tools. Each one is marked read, write or sensitive write, so your app
 knows when to ask you first.
 
 | Area | Tools |
@@ -79,7 +79,7 @@ knows when to ask you first.
 | Stats | `list_analytics`, `get_analytics_overview`, `get_post_analytics`, `refresh_analytics` |
 | Comments and messages | `list_comments`, `reply_to_comment`, `dm_commenter`, `hide_comment`, `delete_comment`, `list_conversations`, `get_conversation`, `send_message`, `update_conversation`, `list_contacts`, `export_contact_emails`, `update_contact` |
 | Automations | `list_automations`, `get_automation`, `create_automation`, `update_automation`, `delete_automation`, `list_automation_posts` |
-| Integrations | `list_integrations`, `create_webhook`, `update_integration`, `delete_integration`, `test_webhook`, `list_integration_deliveries`, `list_beehiiv_automations`, `list_mailchimp_audiences`, `set_mailchimp_audience` |
+| Integrations | `list_integrations`, `update_integration`, `delete_integration`, `list_integration_deliveries`, `list_beehiiv_automations`, `list_mailchimp_audiences`, `set_mailchimp_audience` |
 | Usage and billing | `get_usage`, `get_billing`, `set_x_monthly_limit`, `set_automation_monthly_limit` |
 
 What each tool takes and sends back is in the

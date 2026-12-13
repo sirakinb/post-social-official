@@ -44,7 +44,7 @@ import { tiktokCreatorInfo } from "../../lib/connections/tiktok-creator";
 import { listAnalytics, postAnalytics, refreshAnalytics } from "../../lib/analytics";
 import { analyticsDashboard } from "../../lib/analytics-dashboard";
 import { deleteComment, dmCommenter, getConversation, hideComment, listComments, exportContactEmails, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../../lib/inbox/inbox";
-import { beehiivAutomations, beehiivPublications, connectBeehiiv, createWebhook, deleteIntegration, integrationDeliveries, listIntegrations, testIntegration, updateIntegration } from "../../lib/integrations/integrations";
+import { beehiivAutomations, beehiivPublications, connectBeehiiv, deleteIntegration, integrationDeliveries, listIntegrations, updateIntegration } from "../../lib/integrations/integrations";
 import { mailchimpAudiences, mailchimpFinish, mailchimpStart, setMailchimpAudience } from "../../lib/integrations/mailchimp";
 import { automationPosts, createAutomation, deleteAutomation, getAutomation, inboxOn, listAutomations, updateAutomation, type InboxDeps } from "../../lib/inbox/automations";
 import { addYouTubeCaptions, deleteYouTubeCaptions, listYouTubeCaptions } from "../../lib/youtube/captions";
@@ -486,10 +486,8 @@ async function personRoute(deps: ApiHandlerDeps, request: Request) {
       beehiiv_publications: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => beehiivPublications(integrations, caller, input),
       connect_beehiiv: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => connectBeehiiv(integrations, caller, input),
       beehiiv_automations: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => beehiivAutomations(integrations, caller, input),
-      create_webhook: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => createWebhook(integrations, caller, input),
       update_integration: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => updateIntegration(integrations, caller, input),
       delete_integration: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => deleteIntegration(integrations, caller, input),
-      test_integration: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => testIntegration(integrations, caller, input),
       integration_deliveries: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => integrationDeliveries(integrations, caller, input),
       // Mailchimp is connected by signing in at Mailchimp (backend/lib/integrations/mailchimp.ts).
       mailchimp_start: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => mailchimpStart(integrations, caller, input),

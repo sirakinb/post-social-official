@@ -52,10 +52,6 @@ export async function setMailchimpAudience(integrationId: string, audienceId: st
   return call<{ integration: IntegrationRow }>({ action: "set_mailchimp_audience", integration_id: integrationId, audience_id: audienceId });
 }
 
-export async function createWebhook(workspaceId: string, url: string, name: string) {
-  return call<{ integration: IntegrationRow; signing_secret: string }>({ action: "create_webhook", workspace_id: workspaceId, url, ...(name.trim() ? { name } : {}) });
-}
-
 export async function setIntegrationActive(integrationId: string, active: boolean) {
   return call<{ integration: IntegrationRow }>({ action: "update_integration", integration_id: integrationId, is_active: active });
 }
@@ -64,6 +60,3 @@ export async function deleteIntegration(integrationId: string) {
   return call<{ deleted: boolean }>({ action: "delete_integration", integration_id: integrationId });
 }
 
-export async function testIntegration(integrationId: string) {
-  return call<{ queued: boolean }>({ action: "test_integration", integration_id: integrationId });
-}
