@@ -504,13 +504,25 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       const paidAt = Math.floor(Date.now() / 1000);
       const invoices: Stripe = {
         async request(_method, _path, params) {
-          const mine = params?.status === "paid" ? [{ id: `in_pg_${suffix}`, customer, amount_paid: 1500 + xLines, created: paidAt, status_transitions: { paid_at: paidAt } }] : [];
+          // Ada's invoice, and one for other work billed through the same Stripe account.
+          const mine = params?.status === "paid"
+            ? [{ id: `in_pg_${suffix}`, customer, amount_paid: 1500 + xLines, created: paidAt, status_transitions: { paid_at: paidAt } }, { id: `in_pg_other_${suffix}`, customer: `cus_other_${suffix}`, amount_paid: 99900, created: paidAt, parent: null }]
+            : [];
           return { data: mine, has_more: false } as never;
         },
       };
+      let published: string | null = null;
       try {
+        const before = (await billingOverview({ sql, stripe: invoices, admins: [benEmail], automationChargesFrom: "2026-12-04" }, ben)).workspaces.find((w) => w.id === ws)!;
+        [{ id: published }] = await sql<{ id: string }>(`INSERT INTO public.usage_events (workspace_id, event_type, quantity) VALUES ($1, 'post_published', 3) RETURNING id`, [ws]);
+        const [{ sent }] = await sql<{ sent: number }>(`SELECT count(*)::int AS sent FROM public.automation_runs WHERE workspace_id = $1 AND status = 'sent' AND dm_text IS NOT NULL AND created_at >= date_trunc('month', now())`, [ws]);
         const overview = await billingOverview({ sql, stripe: invoices, admins: [benEmail], automationChargesFrom: "2026-12-04" }, ben);
         const mine = overview.workspaces.find((w) => w.id === ws)!;
+        // Posts published this month on every platform, and automated DMs sent.
+        expect(mine.posts).toBe(before.posts + 3);
+        expect(mine.dms.sent).toBe(sent);
+        // The other invoice is named, and in nobody's totals.
+        expect(overview.other_payments).toEqual({ invoices: 1, paid: 999 });
         expect(mine).toMatchObject({
           owner_email: `pg-ada-${suffix}@postsocial.test`,
           // The same company domain as the admin: one of ours.
@@ -532,6 +544,7 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       } finally {
         await sql(`UPDATE auth.users SET email_verified = true WHERE id = $1`, [people.ben.id]);
         await sql(`DELETE FROM public.x_charges WHERE destination_id = $1`, [post]);
+        if (published) await sql(`DELETE FROM public.usage_events WHERE id = $1`, [published]);
       }
     });
   });
