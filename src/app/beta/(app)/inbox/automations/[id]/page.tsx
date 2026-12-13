@@ -96,8 +96,11 @@ export default async function AutomationPage({ params, searchParams }: { params:
           )}
 
           <Card className="mt-6 overflow-x-auto">
-            <div className="border-b border-ps-line px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ps-line px-4 py-3">
               <h2 className="m-0 text-[13px] font-medium">Activity</h2>
+              {a.collect_email && a.emails > 0 && (
+                <a href={`/beta/inbox/contacts/export?${new URLSearchParams({ workspace_id: workspace.id, automation: a.id })}`} download className="text-xs text-ps-plum hover:underline">Download emails (CSV)</a>
+              )}
             </div>
             {activity.length === 0 ? (
               <p className="m-0 px-4 py-8 text-center text-ps-muted">Nothing yet. Comments that match show up here within seconds.</p>

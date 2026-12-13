@@ -35,6 +35,8 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
   if (!data) notFound();
   const ws = inboxQuery(params.workspace, account);
   const canEdit = workspace.role !== "reviewer";
+  // The file holds every contact with an email, for the account and tag being looked at.
+  const download = `/beta/inbox/contacts/export?${new URLSearchParams({ workspace_id: workspace.id, ...(account ? { account } : {}), ...(params.tag ? { tag: params.tag } : {}) })}`;
 
   return (
     <div className="flex w-full max-w-[1180px] flex-col px-4 sm:px-8 pb-12 pt-6">
@@ -44,12 +46,15 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
           <h1 className="m-0 text-lg font-medium">Contacts</h1>
           <p className="mt-1 text-ps-muted">Everyone who commented on or messaged your Instagram, Facebook or Threads accounts.</p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <a href={download} download className="flex h-9 items-center rounded-lg border border-ps-line-strong px-3 text-[13px] hover:border-ps-fg/30">Download emails (CSV)</a>
         <form className="flex gap-2" action="/beta/inbox/contacts">
           {params.workspace && <input type="hidden" name="workspace" value={params.workspace} />}
           {account && <input type="hidden" name="account" value={account} />}
           {params.tag && <input type="hidden" name="tag" value={params.tag} />}
           <input name="q" defaultValue={params.q ?? ""} placeholder="Search handle, name or email" aria-label="Search contacts" className="h-9 w-64 rounded-lg border border-ps-line-strong bg-ps-ground px-2.5 text-[13px] text-ps-text placeholder:text-ps-subtle" />
         </form>
+        </div>
       </div>
       {params.tag && (
         <p className="mt-3 text-xs text-ps-muted">
