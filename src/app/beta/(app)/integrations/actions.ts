@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { sessionToken } from "@/lib/sign-in/session";
 import { OUR_SIDE, UNREACHABLE, requestError } from "../../../../../backend/lib/support";
-import type { BeehiivAutomation, IntegrationRow } from "./types";
+import type { BeehiivAutomation, IntegrationRow, MailchimpAudience } from "./types";
 
 // Integrations are changed through the `api` function with the person's own session, so the
 // same checks (no reviewers) and audit trail apply as for the API and MCP. A beehiiv key
@@ -36,6 +36,20 @@ export async function connectBeehiiv(workspaceId: string, apiKey: string, public
 
 export async function beehiivAutomations(integrationId: string) {
   return call<{ automations: BeehiivAutomation[] }>({ action: "beehiiv_automations", integration_id: integrationId });
+}
+
+// The address at Mailchimp where the person approves Post Social; they come back to
+// /oauth/mailchimp/callback, which finishes the connection.
+export async function mailchimpStart(workspaceId: string) {
+  return call<{ url: string }>({ action: "mailchimp_start", workspace_id: workspaceId });
+}
+
+export async function mailchimpAudiences(integrationId: string) {
+  return call<{ audiences: MailchimpAudience[]; audience_id: string | null }>({ action: "mailchimp_audiences", integration_id: integrationId });
+}
+
+export async function setMailchimpAudience(integrationId: string, audienceId: string) {
+  return call<{ integration: IntegrationRow }>({ action: "set_mailchimp_audience", integration_id: integrationId, audience_id: audienceId });
 }
 
 export async function createWebhook(workspaceId: string, url: string, name: string) {

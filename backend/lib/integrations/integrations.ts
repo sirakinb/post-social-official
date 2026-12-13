@@ -1,6 +1,7 @@
 // Integrations: the tools a workspace sends its collected emails to. beehiiv is connected with
-// a key pasted on the Integrations page (web only, so a key never passes through a chat); a
-// webhook sends each lead to any https address, signed. Secrets are sealed like platform
+// a key pasted on the Integrations page (web only, so a key never passes through a chat);
+// Mailchimp by signing in at Mailchimp (./mailchimp.ts); a webhook sends each lead to any
+// https address, signed. Secrets are sealed like platform
 // tokens and never returned. Each automation names the integrations its leads go to
 // (automation_destinations); the worker delivers them (worker/src/leads/deliver.ts).
 // Open to anyone who can change automations (not reviewers); every change is audited.
@@ -9,9 +10,10 @@ import { importKey, open, randomToken, seal } from "../connections/crypto";
 import type { Settings } from "../connections/platforms";
 import { webhookAddress } from "./addresses";
 
-export type IntegrationKind = "beehiiv" | "webhook";
-export type IntegrationDeps = { sql: Sql; setting?: Settings; http?: typeof fetch };
-export const INTEGRATION_LIMITS = { name: 80, perWorkspace: 20, beehiivAutomations: 5, destinations: 5 };
+export type IntegrationKind = "beehiiv" | "webhook" | "mailchimp";
+// webAppUrl: where Mailchimp sends the person back after they sign in.
+export type IntegrationDeps = { sql: Sql; setting?: Settings; http?: typeof fetch; webAppUrl?: string };
+export const INTEGRATION_LIMITS = { name: 80, perWorkspace: 20, beehiivAutomations: 5, destinations: 5, mailchimpTags: 5, mailchimpTag: 100 };
 export const BEEHIIV_API = "https://api.beehiiv.com/v2";
 
 export type Integration = {
@@ -19,20 +21,21 @@ export type Integration = {
   workspace_id: string;
   kind: IntegrationKind;
   name: string;
-  config: { publication_id?: string; publication_name?: string; url?: string };
+  // beehiiv: publication_*; webhook: url; Mailchimp: account_name, api_endpoint, audience_*.
+  config: { publication_id?: string; publication_name?: string; url?: string; account_name?: string; api_endpoint?: string; audience_id?: string; audience_name?: string };
   is_active: boolean;
   last_delivery_at: string | null;
   last_error: string | null;
   created_at: string;
 };
 // What may be read back: never the sealed secret.
-const COLUMNS = "id, workspace_id, kind, name, config, is_active, last_delivery_at, last_error, created_at";
+export const COLUMNS = "id, workspace_id, kind, name, config, is_active, last_delivery_at, last_error, created_at";
 const STATS = (alias: string) => `
   (SELECT count(*)::int FROM public.lead_deliveries d WHERE d.integration_id = ${alias}.id AND d.status = 'sent' AND d.contact_id IS NOT NULL) AS leads_sent,
   (SELECT count(*)::int FROM public.lead_deliveries d WHERE d.integration_id = ${alias}.id AND d.status = 'failed' AND d.contact_id IS NOT NULL) AS leads_failed,
   (SELECT count(*)::int FROM public.automation_destinations ad WHERE ad.integration_id = ${alias}.id) AS automations`;
 
-function name(value: unknown, fallback?: string) {
+export function name(value: unknown, fallback?: string) {
   const text = typeof value === "string" ? value.trim() : "";
   if (!text && fallback) return fallback.slice(0, INTEGRATION_LIMITS.name);
   if (!text) throw new ApiError(400, "Add a name.");
@@ -40,12 +43,12 @@ function name(value: unknown, fallback?: string) {
   return text;
 }
 
-async function sealingKey(deps: IntegrationDeps) {
+export async function sealingKey(deps: IntegrationDeps) {
   if (!deps.setting) throw new ApiError(503, "Integrations can't be saved here. Contact support.");
   return importKey(deps.setting("CREDENTIAL_ENCRYPTION_KEY"));
 }
 
-async function integrationFor(deps: IntegrationDeps, caller: Caller, integrationId: unknown, write: boolean) {
+export async function integrationFor(deps: IntegrationDeps, caller: Caller, integrationId: unknown, write: boolean) {
   const id = requireUuid(integrationId, "Integration");
   const [integration] = await deps.sql<Integration & { encrypted_payload: string; initialization_vector: string }>(
     `SELECT ${COLUMNS}, encrypted_payload, initialization_vector FROM public.integrations WHERE id = $1`,
@@ -66,7 +69,7 @@ const shown = (row: Record<string, unknown>) => {
   return rest;
 };
 
-async function belowLimit(sql: Sql, workspaceId: string) {
+export async function belowLimit(sql: Sql, workspaceId: string) {
   const [{ count }] = await sql<{ count: number }>(`SELECT count(*)::int AS count FROM public.integrations WHERE workspace_id = $1`, [workspaceId]);
   if (Number(count) >= INTEGRATION_LIMITS.perWorkspace) throw new ApiError(409, `A workspace can have up to ${INTEGRATION_LIMITS.perWorkspace} integrations.`);
 }
@@ -75,7 +78,20 @@ export async function listIntegrations(deps: IntegrationDeps, caller: Caller, in
   const workspaceId = requireUuid(input.workspace_id, "Workspace");
   await membership(deps.sql, caller, workspaceId, false);
   const integrations = await deps.sql(`SELECT ${COLUMNS.split(", ").map((c) => `i.${c}`).join(", ")}, ${STATS("i")} FROM public.integrations i WHERE i.workspace_id = $1 ORDER BY i.created_at`, [workspaceId]);
-  return { integrations };
+  // available: the tools that can be connected here (Mailchimp needs its app's settings).
+  return { integrations, available: { beehiiv: true, webhook: true, mailchimp: mailchimpReady(deps) } };
+}
+
+// Mailchimp can be connected where its app's client id and secret are set.
+export function mailchimpReady(deps: IntegrationDeps) {
+  const read = (key: string) => {
+    try {
+      return deps.setting?.(key) ?? "";
+    } catch {
+      return ""; // not set
+    }
+  };
+  return Boolean(read("MAILCHIMP_CLIENT_ID") && read("MAILCHIMP_CLIENT_SECRET") && deps.webAppUrl);
 }
 
 // ---- beehiiv ----
@@ -223,7 +239,7 @@ export async function deleteIntegration(deps: IntegrationDeps, caller: Caller, i
 // their tool receive it. The result shows on the integration within a few seconds.
 export async function testIntegration(deps: IntegrationDeps, caller: Caller, input: { integration_id?: unknown }) {
   const { integration } = await integrationFor(deps, caller, input.integration_id, true);
-  if (integration.kind !== "webhook") throw new ApiError(400, "A test lead would add a made-up subscriber to your beehiiv list, so tests are for webhooks only. beehiiv's key was checked when you connected it.");
+  if (integration.kind !== "webhook") throw new ApiError(400, "A test lead would add a made-up subscriber to your list, so tests are for webhooks only. The connection was checked when you made it.");
   const [recent] = await deps.sql<{ n: number }>(`SELECT count(*)::int AS n FROM public.lead_deliveries WHERE integration_id = $1 AND contact_id IS NULL AND created_at > now() - interval '1 minute'`, [integration.id]);
   if (Number(recent?.n) >= 5) throw new ApiError(429, "That's a lot of tests. Wait a minute and try again.");
   const [delivery] = await deps.sql<{ id: string }>(`INSERT INTO public.lead_deliveries (workspace_id, integration_id) VALUES ($1, $2) RETURNING id`, [integration.workspace_id, integration.id]);
@@ -246,10 +262,19 @@ export async function integrationDeliveries(deps: IntegrationDeps, caller: Calle
 
 // ---- an automation's destinations ----
 
-export type Destination = { integration_id: string; options: { automation_ids?: string[] } };
+export type Destination = { integration_id: string; options: { automation_ids?: string[]; tags?: string[] } };
+
+function mailchimpTags(value: unknown) {
+  if (value === undefined || value === null) return [];
+  const limit = INTEGRATION_LIMITS;
+  if (!Array.isArray(value) || value.length > limit.mailchimpTags || value.some((t) => typeof t !== "string" || !t.trim() || t.trim().length > limit.mailchimpTag)) {
+    throw new ApiError(400, `mailchimp_tags must be up to ${limit.mailchimpTags} tag names, each up to ${limit.mailchimpTag} characters.`);
+  }
+  return [...new Set((value as string[]).map((t) => t.trim()))];
+}
 
 // Checks the list an automation was given: each integration is this workspace's, named once;
-// beehiiv_automation_ids only on a beehiiv one.
+// beehiiv_automation_ids only on a beehiiv one, mailchimp_tags only on a Mailchimp one.
 export async function cleanDestinations(sql: Sql, workspaceId: string, value: unknown): Promise<Destination[]> {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw new ApiError(400, "lead_destinations must be a list of { integration_id }.");
@@ -260,7 +285,7 @@ export async function cleanDestinations(sql: Sql, workspaceId: string, value: un
     if (ids !== undefined && ids !== null && (!Array.isArray(ids) || ids.length > INTEGRATION_LIMITS.beehiivAutomations || ids.some((id) => typeof id !== "string" || !/^aut_[0-9A-Za-z-]{1,80}$/.test(id)))) {
       throw new ApiError(400, `beehiiv_automation_ids must be up to ${INTEGRATION_LIMITS.beehiivAutomations} beehiiv automation ids (aut_…).`);
     }
-    return { integration_id: requireUuid(row.integration_id, "Integration"), automation_ids: (ids as string[] | null | undefined) ?? [] };
+    return { integration_id: requireUuid(row.integration_id, "Integration"), automation_ids: (ids as string[] | null | undefined) ?? [], tags: mailchimpTags(row.mailchimp_tags) };
   });
   if (new Set(wanted.map((w) => w.integration_id)).size !== wanted.length) throw new ApiError(400, "Each integration can be listed once.");
   if (!wanted.length) return [];
@@ -270,7 +295,8 @@ export async function cleanDestinations(sql: Sql, workspaceId: string, value: un
     const kind = kinds.get(w.integration_id);
     if (!kind) throw new ApiError(404, "That integration was not found in this workspace.");
     if (w.automation_ids.length && kind !== "beehiiv") throw new ApiError(400, "beehiiv_automation_ids only applies to a beehiiv integration.");
-    return { integration_id: w.integration_id, options: w.automation_ids.length ? { automation_ids: w.automation_ids } : {} };
+    if (w.tags.length && kind !== "mailchimp") throw new ApiError(400, "mailchimp_tags only applies to a Mailchimp integration.");
+    return { integration_id: w.integration_id, options: { ...(w.automation_ids.length ? { automation_ids: w.automation_ids } : {}), ...(w.tags.length ? { tags: w.tags } : {}) } };
   });
 }
 
@@ -288,5 +314,6 @@ export async function saveDestinations(sql: Sql, automationId: string, workspace
 // An automation's destinations as the API shows them.
 export const DESTINATIONS_SQL = (alias: string) => `
   (SELECT coalesce(jsonb_agg(jsonb_build_object('integration_id', i.id, 'kind', i.kind, 'name', i.name, 'is_active', i.is_active,
-            'beehiiv_automation_ids', coalesce(ad.options->'automation_ids', '[]'::jsonb)) ORDER BY i.created_at), '[]'::jsonb)
+            'beehiiv_automation_ids', coalesce(ad.options->'automation_ids', '[]'::jsonb),
+            'mailchimp_tags', coalesce(ad.options->'tags', '[]'::jsonb)) ORDER BY i.created_at), '[]'::jsonb)
    FROM public.automation_destinations ad JOIN public.integrations i ON i.id = ad.integration_id WHERE ad.automation_id = ${alias}.id) AS lead_destinations`;

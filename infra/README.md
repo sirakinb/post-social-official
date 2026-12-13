@@ -83,6 +83,9 @@ website), never in the repo.
   `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `LINKEDIN_CLIENT_ID`,
   `LINKEDIN_CLIENT_SECRET`, `LINKEDIN_PAGES_CLIENT_ID`, `LINKEDIN_PAGES_CLIENT_SECRET`,
   `X_CLIENT_ID`, `X_CLIENT_SECRET`, `BLUESKY_CLIENT_JWK`
+- **Integrations:** `MAILCHIMP_CLIENT_ID`, `MAILCHIMP_CLIENT_SECRET` (optional, API only: the
+  app registered at Mailchimp, whose redirect address is `<website>/oauth/mailchimp/callback`;
+  without them the Integrations page doesn't offer Mailchimp)
 - **Backend:** `CREDENTIAL_ENCRYPTION_KEY`, `EMAIL_LINK_SECRET`, `CONNECTIONS_PUBLIC_URL`,
   `WEB_APP_HOME`, `WEB_APP_ORIGINS`, `INTERNAL_PROXY_SECRET`. Set on the containers by the
   stack, not kept as settings: the database's address, `DATABASE_PASSWORD`, `AUTH_SECRET`,

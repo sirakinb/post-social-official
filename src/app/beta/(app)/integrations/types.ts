@@ -2,9 +2,9 @@
 // The saved key or signing secret is never part of it.
 export type IntegrationRow = {
   id: string;
-  kind: "beehiiv" | "webhook";
+  kind: "beehiiv" | "webhook" | "mailchimp";
   name: string;
-  config: { publication_id?: string; publication_name?: string; url?: string };
+  config: { publication_id?: string; publication_name?: string; url?: string; account_name?: string | null; audience_id?: string; audience_name?: string };
   is_active: boolean;
   last_delivery_at: string | null;
   last_error: string | null;
@@ -14,7 +14,9 @@ export type IntegrationRow = {
   automations: number;
 };
 
+export type MailchimpAudience = { id: string; name: string; members: number; double_optin: boolean };
+
 export type BeehiivAutomation = { id: string; name: string; status: string | null; api_trigger: boolean };
 
 // One place an automation sends its collected emails (an automation's lead_destinations).
-export type LeadDestination = { integration_id: string; kind?: "beehiiv" | "webhook"; name?: string; is_active?: boolean; beehiiv_automation_ids: string[] };
+export type LeadDestination = { integration_id: string; kind?: IntegrationRow["kind"]; name?: string; is_active?: boolean; beehiiv_automation_ids: string[]; mailchimp_tags?: string[] };

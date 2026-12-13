@@ -82,7 +82,7 @@ describe("operations list", () => {
     }
     const openWorld = operations.filter((o) => o.openWorld).map((o) => o.name).sort();
     expect(openWorld).toEqual(
-      [...sends, "create_automation", "update_automation", "create_webhook", "update_integration", "test_webhook", "hide_comment", "delete_comment", "import_media", "reschedule_post"].sort(),
+      [...sends, "create_automation", "update_automation", "create_webhook", "update_integration", "test_webhook", "set_mailchimp_audience", "hide_comment", "delete_comment", "import_media", "reschedule_post"].sort(),
     );
     for (const op of operations) if (op.readOnly) expect(op.openWorld, op.name).toBeFalsy();
   });
@@ -97,7 +97,7 @@ describe("operations list", () => {
         "create_post", "update_post", "publish_post", "reschedule_post", "retry_post",
         "send_message", "reply_to_comment", "dm_commenter", "hide_comment", "delete_comment",
         "create_automation", "update_automation",
-        "create_webhook", "update_integration", "test_webhook",
+        "create_webhook", "update_integration", "test_webhook", "set_mailchimp_audience",
         "disconnect_account", "set_x_monthly_limit", "set_automation_monthly_limit",
       ].sort(),
     );
