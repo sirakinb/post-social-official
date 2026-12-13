@@ -45,6 +45,7 @@ import { listAnalytics, postAnalytics, refreshAnalytics } from "../../lib/analyt
 import { analyticsDashboard } from "../../lib/analytics-dashboard";
 import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../../lib/inbox/inbox";
 import { beehiivAutomations, beehiivPublications, connectBeehiiv, createWebhook, deleteIntegration, integrationDeliveries, listIntegrations, testIntegration, updateIntegration } from "../../lib/integrations/integrations";
+import { mailchimpAudiences, mailchimpFinish, mailchimpStart, setMailchimpAudience } from "../../lib/integrations/mailchimp";
 import { automationPosts, createAutomation, deleteAutomation, getAutomation, inboxOn, listAutomations, updateAutomation, type InboxDeps } from "../../lib/inbox/automations";
 import { addYouTubeCaptions, deleteYouTubeCaptions, listYouTubeCaptions } from "../../lib/youtube/captions";
 import { deleteYouTubePlaylist, listYouTubePlaylistVideos, moveInYouTubePlaylist, removeFromYouTubePlaylist, removeYouTubePlaylistCover, setYouTubePlaylistCover, updateYouTubePlaylist } from "../../lib/youtube/playlists";
@@ -472,7 +473,7 @@ async function personRoute(deps: ApiHandlerDeps, request: Request) {
     };
     const inbox: InboxDeps = { sql: deps.sql, inbox: deps.inbox ?? { all: false, workspaces: [] }, setting: deps.setting };
     // The service's own database access: integrations are server-only tables, like automations.
-    const integrations = { sql: deps.sql, setting: deps.setting };
+    const integrations = { sql: deps.sql, setting: deps.setting, webAppUrl: deps.webAppUrl };
     const inboxActions = {
       inbox_status: async (_sql: Sql, _caller: Caller, input: Record<string, unknown>) => ({ enabled: typeof input.workspace_id === "string" && inboxOn(inbox.inbox, input.workspace_id) }),
       automations: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listAutomations(inbox, caller, input),
@@ -490,6 +491,11 @@ async function personRoute(deps: ApiHandlerDeps, request: Request) {
       delete_integration: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => deleteIntegration(integrations, caller, input),
       test_integration: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => testIntegration(integrations, caller, input),
       integration_deliveries: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => integrationDeliveries(integrations, caller, input),
+      // Mailchimp is connected by signing in at Mailchimp (backend/lib/integrations/mailchimp.ts).
+      mailchimp_start: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => mailchimpStart(integrations, caller, input),
+      mailchimp_finish: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => mailchimpFinish(integrations, caller, input),
+      mailchimp_audiences: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => mailchimpAudiences(integrations, caller, input),
+      set_mailchimp_audience: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => setMailchimpAudience(integrations, caller, input),
       automation_posts: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => automationPosts(inbox, caller, input),
       conversations: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => listConversations(inbox, caller, input),
       conversation: (_sql: Sql, caller: Caller, input: Record<string, unknown>) => getConversation(inbox, caller, input),

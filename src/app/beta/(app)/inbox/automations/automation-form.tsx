@@ -76,7 +76,9 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
   // Where each collected email goes (Integrations): the chosen tools, and for beehiiv the
   // beehiiv automation a new subscriber is put into.
   const integrations = props.integrations ?? [];
-  const [sendTo, setSendTo] = useState<Record<string, string>>(() => Object.fromEntries((a?.lead_destinations ?? []).map((d) => [d.integration_id, d.beehiiv_automation_ids[0] ?? ""])));
+  // Per chosen tool: beehiiv's automation id, or Mailchimp's tags as typed (comma separated).
+  const [sendTo, setSendTo] = useState<Record<string, string>>(() => Object.fromEntries((a?.lead_destinations ?? []).map((d) => [d.integration_id, d.kind === "mailchimp" ? (d.mailchimp_tags ?? []).join(", ") : (d.beehiiv_automation_ids[0] ?? "")])));
+  const kindOf = (integrationId: string) => integrations.find((i) => i.id === integrationId)?.kind ?? a?.lead_destinations?.find((d) => d.integration_id === integrationId)?.kind;
   const [beehiivLists, setBeehiivLists] = useState<Record<string, BeehiivAutomation[] | "loading" | "failed">>({});
   async function loadBeehiiv(integrationId: string) {
     if (beehiivLists[integrationId]) return;
@@ -122,7 +124,12 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
       follow_message: followMessage.trim() || null,
       email_prompt: emailPrompt.trim() || null,
       reward_message: rewardMessage.trim() || null,
-      lead_destinations: !publicOnly && collectEmail ? Object.entries(sendTo).map(([integration_id, automationId]) => ({ integration_id, ...(automationId ? { beehiiv_automation_ids: [automationId] } : {}) })) : [],
+      lead_destinations: !publicOnly && collectEmail
+        ? Object.entries(sendTo).map(([integration_id, extra]) => ({
+            integration_id,
+            ...(kindOf(integration_id) === "mailchimp" ? (splitWords(extra).length ? { mailchimp_tags: splitWords(extra) } : {}) : extra ? { beehiiv_automation_ids: [extra] } : {}),
+          }))
+        : [],
     };
     const result = a ? await updateAutomation(a.id, input) : await createAutomation(props.workspaceId, { ...input, account_id: accountId });
     setBusy(false);
@@ -245,6 +252,13 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
                                 {Array.isArray(list) && list.map((b) => <option key={b.id} value={b.id} disabled={!b.api_trigger}>{b.name}{b.api_trigger ? "" : " (needs an “Add by API” trigger)"}</option>)}
                               </select>
                               {list === "failed" && <span className="text-xs text-ps-failed-text">beehiiv’s automations couldn’t be loaded. Try again in a minute.</span>}
+                            </label>
+                          )}
+                          {on && i.kind === "mailchimp" && (
+                            <label className="ml-[26px] flex flex-col gap-1.5">
+                              <span className="text-xs text-ps-muted">Tags to add <span className="text-ps-subtle">(optional, separate with commas)</span></span>
+                              <input value={sendTo[i.id]} onChange={(e) => setSendTo({ ...sendTo, [i.id]: e.target.value })} placeholder="guide" className={field} />
+                              <span className="text-xs text-ps-subtle">A tag can start one of your Mailchimp automations, e.g. the one that emails the gift.</span>
                             </label>
                           )}
                         </div>

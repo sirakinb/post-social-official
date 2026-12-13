@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-13T00:30:00-05:00",
+    kind: "New",
+    title: "Connect Mailchimp to your automations",
+    body: "The Integrations page has a Connect Mailchimp button. Sign in at Mailchimp, approve Post Social, and you're back in a few seconds with nothing to copy or paste. Every email an automation collects then joins your Mailchimp audience, and you can pick which audience if you have several. An automation can also add tags to each person, which is how you start a Mailchimp automation, for example the one that emails the gift. An audience that asks people to confirm by email keeps doing that.",
+  },
+  {
     at: "2026-12-12T22:45:00-05:00",
     kind: "New",
     title: "Integrations: send collected emails to beehiiv or any tool",

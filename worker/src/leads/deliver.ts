@@ -1,19 +1,21 @@
 // Delivers collected emails to a workspace's integrations (backend/lib/integrations): adds a
-// subscriber to a beehiiv publication, or POSTs a signed "lead.created" to a webhook. Leads
+// subscriber to a beehiiv publication or a Mailchimp audience, or POSTs a signed
+// "lead.created" to a webhook. Leads
 // wait in lead_deliveries (queued by worker/src/inbox/flow.ts when an address is collected);
 // each is leased, tried, and tried again later when the other side is busy or down. The
 // address is read from the contact at send time and never logged.
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import type { Sql } from "../../../backend/lib/access";
 import { importKey, open } from "../../../backend/lib/connections/crypto";
 import type { Settings } from "../../../backend/lib/connections/platforms";
 import { BEEHIIV_API } from "../../../backend/lib/integrations/integrations";
+import { MAILCHIMP_API } from "../../../backend/lib/integrations/mailchimp";
 import { safePost, type SafePost } from "./safe-post";
 
 export type LeadDeps = {
   sql: Sql;
   setting: Settings;
-  http?: typeof fetch; // beehiiv (a fixed address)
+  http?: typeof fetch; // beehiiv and Mailchimp (their own addresses)
   post?: SafePost; // webhooks (any address): refuses private networks
   now?: () => number;
   log?: (message: string, details?: Record<string, unknown>) => void;
@@ -23,10 +25,10 @@ export type LeadDeps = {
 export const RETRY_AFTER_SECONDS = [60, 300, 1800, 7200, 21600];
 const MAX_ATTEMPTS = RETRY_AFTER_SECONDS.length + 1;
 
-type Claimed = { id: string; workspace_id: string; integration_id: string; automation_id: string | null; run_id: string | null; contact_id: string | null; options: { automation_ids?: string[] } | null; attempts: number };
+type Claimed = { id: string; workspace_id: string; integration_id: string; automation_id: string | null; run_id: string | null; contact_id: string | null; options: { automation_ids?: string[]; tags?: string[] } | null; attempts: number };
 type Details = {
-  kind: "beehiiv" | "webhook";
-  config: { publication_id?: string; url?: string };
+  kind: "beehiiv" | "webhook" | "mailchimp";
+  config: { publication_id?: string; url?: string; api_endpoint?: string; audience_id?: string };
   is_active: boolean;
   encrypted_payload: string;
   initialization_vector: string;
@@ -71,6 +73,41 @@ async function toBeehiiv(deps: LeadDeps, d: Claimed, x: Details, apiKey: string)
   // beehiiv's reason, without the address it may repeat back.
   const reason = String(answer.errors?.[0]?.message ?? "").split(x.email ?? "\u0000").join("the address").slice(0, 200);
   return fail(reason ? `beehiiv refused it: ${reason}` : `beehiiv answered ${response.status}.`);
+}
+
+// Adds the person to the Mailchimp audience, then the tags this automation names (a tag is
+// how a Mailchimp automation is started, e.g. the one that emails the gift). An audience
+// that asks people to confirm by email keeps doing so: they are added as pending and
+// Mailchimp sends its confirmation. Mailchimp's reason for a refusal is kept by its title
+// only, which never holds the address.
+async function toMailchimp(deps: LeadDeps, d: Claimed, x: Details, token: string): Promise<Outcome> {
+  const api = x.config.api_endpoint ?? "";
+  const audience = x.config.audience_id ?? "";
+  if (!MAILCHIMP_API.test(api) || !/^[0-9a-z]{1,40}$/i.test(audience)) return fail("This Mailchimp connection has no audience. Disconnect it and connect Mailchimp again.");
+  const http = deps.http ?? fetch;
+  const email = String(x.email).toLowerCase();
+  const member = `${api}/3.0/lists/${audience}/members/${createHash("md5").update(email).digest("hex")}`;
+  const call = (url: string, method: string, body?: unknown) =>
+    http(url, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  const refused = async (response: Response | null, doing: string): Promise<Outcome> => {
+    if (!response) return later("Mailchimp didn't answer.");
+    if (response.status === 401 || response.status === 403) return fail("Mailchimp no longer accepts this connection. Disconnect it and connect Mailchimp again.");
+    if (response.status === 429 || response.status >= 500) return later(`Mailchimp answered ${response.status}.`);
+    const title = String(((await response.json().catch(() => ({}))) as { title?: unknown }).title ?? "").slice(0, 120);
+    return fail(title ? `Mailchimp refused ${doing}: ${title}` : `Mailchimp answered ${response.status}.`);
+  };
+
+  const list = await call(`${api}/3.0/lists/${audience}?fields=double_optin`, "GET");
+  if (!list?.ok) return list?.status === 404 ? fail("That Mailchimp audience no longer exists. Choose another on the Integrations page.") : refused(list, "it");
+  const confirm = ((await list.json().catch(() => ({}))) as { double_optin?: unknown }).double_optin === true;
+  const added = await call(member, "PUT", { email_address: email, status_if_new: confirm ? "pending" : "subscribed" });
+  if (!added?.ok) return refused(added, "the address");
+  const tags = d.options?.tags ?? [];
+  if (tags.length) {
+    const tagged = await call(`${member}/tags`, "POST", { tags: tags.map((tag) => ({ name: tag, status: "active" })) });
+    if (!tagged?.ok) return refused(tagged, "the tags");
+  }
+  return { ok: true };
 }
 
 // What a webhook receives. `test` is set on the Integrations page's test, with made-up values.
@@ -130,8 +167,10 @@ async function deliverOne(deps: LeadDeps, d: Claimed): Promise<Outcome> {
   if (!x.is_active) return fail("The integration is paused.");
   const test = !d.contact_id;
   if (!test && !x.email) return fail("The contact no longer has an email.");
-  const secrets = await open<{ apiKey?: string; secret?: string }>({ encryptedPayload: x.encrypted_payload, initializationVector: x.initialization_vector }, await importKey(deps.setting("CREDENTIAL_ENCRYPTION_KEY")));
-  if (x.kind === "beehiiv") return test ? fail("Tests are for webhooks only.") : toBeehiiv(deps, d, x, secrets.apiKey ?? "");
+  const secrets = await open<{ apiKey?: string; secret?: string; accessToken?: string }>({ encryptedPayload: x.encrypted_payload, initializationVector: x.initialization_vector }, await importKey(deps.setting("CREDENTIAL_ENCRYPTION_KEY")));
+  if (x.kind !== "webhook" && test) return fail("Tests are for webhooks only.");
+  if (x.kind === "beehiiv") return toBeehiiv(deps, d, x, secrets.apiKey ?? "");
+  if (x.kind === "mailchimp") return toMailchimp(deps, d, x, secrets.accessToken ?? "");
   return toWebhook(deps, d, x, secrets.secret ?? "");
 }
 

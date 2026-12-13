@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/beta/ui";
-import { beehiivPublications, connectBeehiiv, createWebhook } from "./actions";
+import { beehiivPublications, connectBeehiiv, createWebhook, mailchimpStart } from "./actions";
 
 const field = "h-9 w-full rounded-lg border border-ps-line-strong bg-ps-ground px-2.5 text-[13px] text-ps-text placeholder:text-ps-subtle";
 const primary = "h-9 self-start rounded-lg bg-ps-plum px-3.5 text-[13px] font-medium text-ps-ground hover:bg-ps-plum-hover disabled:opacity-60";
@@ -74,6 +74,32 @@ export function ConnectBeehiiv({ workspaceId }: { workspaceId: string }) {
           <button type="button" disabled={busy || !publicationId} onClick={connect} className={primary}>{busy ? "Connecting…" : "Connect beehiiv"}</button>
         </>
       )}
+      {error && <p role="alert" className="m-0 text-xs text-ps-failed-text">{error}</p>}
+    </Panel>
+  );
+}
+
+// Mailchimp: one button. The person signs in at Mailchimp and approves Post Social, then
+// comes back here connected. There is no key to copy.
+export function ConnectMailchimp({ workspaceId }: { workspaceId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function connect() {
+    setBusy(true);
+    setError(null);
+    const result = await mailchimpStart(workspaceId);
+    if (!result.ok) {
+      setBusy(false);
+      return setError(result.error);
+    }
+    window.location.assign(result.data.url);
+  }
+
+  return (
+    <Panel title="Connect Mailchimp" note="Each collected email joins your Mailchimp audience.">
+      <p className="m-0 text-xs text-ps-subtle">You’ll sign in at Mailchimp and approve Post Social, then come straight back. Nothing to copy or paste.</p>
+      <button type="button" disabled={busy} onClick={connect} className={primary}>{busy ? "Opening Mailchimp…" : "Connect Mailchimp"}</button>
       {error && <p role="alert" className="m-0 text-xs text-ps-failed-text">{error}</p>}
     </Panel>
   );

@@ -18,6 +18,7 @@ import { PERIODS, usageReport } from "../usage";
 import { automationNote, xPriceText } from "../pricing";
 import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../inbox/inbox";
 import { FLOW_DEFAULTS, FLOW_LIMITS } from "../inbox/flow";
+import { mailchimpAudiences, setMailchimpAudience } from "../integrations/mailchimp";
 import { INTEGRATION_LIMITS, beehiivAutomations, createWebhook, deleteIntegration, integrationDeliveries, listIntegrations, testIntegration, updateIntegration } from "../integrations/integrations";
 import { LIMITS, MATCH_MODES, automationPosts, createAutomation, deleteAutomation, getAutomation, listAutomations, updateAutomation, type InboxSwitch } from "../inbox/automations";
 import { YOUTUBE_CATEGORIES } from "../publishing/validate";
@@ -197,9 +198,10 @@ const automationFields = {
       properties: {
         integration_id: { type: "string", format: "uuid", description: "An integration from list_integrations." },
         beehiiv_automation_ids: { type: "array", maxItems: INTEGRATION_LIMITS.beehiivAutomations, items: { type: "string" }, description: "beehiiv only: the beehiiv automations (aut_… from list_beehiiv_automations) each new subscriber is put into, e.g. the one that emails the gift." },
+        mailchimp_tags: { type: "array", maxItems: INTEGRATION_LIMITS.mailchimpTags, items: { type: "string", maxLength: INTEGRATION_LIMITS.mailchimpTag }, description: "Mailchimp only: tags added to each person, e.g. [\"guide\"]. A tag can start one of the person's Mailchimp automations, such as the one that emails the gift." },
       },
     },
-    description: "With collect_email: the integrations each collected email is sent to (a beehiiv publication, a webhook). Replaces the list; [] stops sending leads anywhere. Emails are saved on the contact either way.",
+    description: "With collect_email: the integrations each collected email is sent to (a beehiiv publication, a Mailchimp audience, a webhook). Replaces the list; [] stops sending leads anywhere. Emails are saved on the contact either way.",
   },
   is_active: { type: "boolean", default: true, description: "false saves it paused." },
 };
@@ -215,12 +217,12 @@ const integrationOperations: Operation[] = [
     inbox: true,
     title: "Integrations",
     description:
-      "Lists the tools the workspace sends collected emails to: beehiiv publications and webhooks. Each has its name, kind, whether it is on, how many leads reached it (leads_sent) or didn't (leads_failed), the last problem (last_error) and how many automations send to it. To send an automation's leads to one, put its id in that automation's lead_destinations. beehiiv is connected by the person on the Integrations page in Post Social (it needs their beehiiv API key, which must never be pasted into a chat); a webhook can be added with create_webhook.",
+      "Lists the tools the workspace sends collected emails to: beehiiv publications, Mailchimp audiences and webhooks. Each has its name, kind, whether it is on, how many leads reached it (leads_sent) or didn't (leads_failed), the last problem (last_error) and how many automations send to it. To send an automation's leads to one, put its id in that automation's lead_destinations. beehiiv and Mailchimp are connected by the person on the Integrations page in Post Social (beehiiv needs their API key, which must never be pasted into a chat; Mailchimp needs them to sign in at Mailchimp); a webhook can be added with create_webhook. available says which tools can be connected here.",
     method: "GET",
     path: "/v1/integrations",
     input: { properties: {} },
     readOnly: true,
-    run: (deps, caller) => listIntegrations({ sql: deps.sql, setting: deps.setting }, caller, { workspace_id: caller.workspaceId }),
+    run: (deps, caller) => listIntegrations({ sql: deps.sql, setting: deps.setting, webAppUrl: deps.webAppUrl }, caller, { workspace_id: caller.workspaceId }),
   },
   {
     name: "create_webhook",
@@ -299,6 +301,31 @@ const integrationOperations: Operation[] = [
     input: { properties: { integration_id: id("integration"), limit: { type: "integer", minimum: 1, maximum: 100, default: 25, description: "How many recent deliveries to return." } }, required: ["integration_id"] },
     readOnly: true,
     run: (deps, caller, input) => integrationDeliveries({ sql: deps.sql, setting: deps.setting }, caller, input),
+  },
+  {
+    name: "list_mailchimp_audiences",
+    inbox: true,
+    title: "A Mailchimp account's audiences",
+    description: "Lists the audiences of a connected Mailchimp account (name, members, and whether it asks people to confirm by email), and audience_id, the one collected emails join now. Change it with set_mailchimp_audience.",
+    method: "GET",
+    path: "/v1/integrations/{integration_id}/mailchimp-audiences",
+    input: { properties: { integration_id: id("integration") }, required: ["integration_id"] },
+    readOnly: true,
+    run: (deps, caller, input) => mailchimpAudiences({ sql: deps.sql, setting: deps.setting }, caller, input),
+  },
+  {
+    name: "set_mailchimp_audience",
+    inbox: true,
+    title: "Choose the Mailchimp audience",
+    description: "Changes which audience of a connected Mailchimp account collected emails join, from now on. Only when the person asked: it changes where people's email addresses go.",
+    method: "POST",
+    path: "/v1/integrations/{integration_id}/mailchimp-audience",
+    input: { properties: { integration_id: id("integration"), audience_id: { type: "string", description: "An audience id from list_mailchimp_audiences." } }, required: ["integration_id", "audience_id"] },
+    strict: true,
+    destructive: true,
+    openWorld: true,
+    sensitive: true,
+    run: (deps, caller, input) => setMailchimpAudience({ sql: deps.sql, setting: deps.setting }, caller, input),
   },
   {
     name: "list_beehiiv_automations",
