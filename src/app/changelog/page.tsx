@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 export const metadata = {
   title: "Changelog — Post Social",
-  description: "What's new and improved in Post Social, with the date and time each change shipped.",
+  description: "What's new and improved in Post Social, with the date and time each change went live.",
 };
 
 const TIME_ZONE = "America/New_York";

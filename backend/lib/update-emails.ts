@@ -34,11 +34,25 @@ export const UPDATE_EMAILS: UpdateEmail[] = [
     subject: "New in Post Social: Continue with Google and official YouTube stats",
     preheader: "Plus a move to new servers.",
     headline: "New in Post Social",
-    intro: "Here's what shipped this week:",
+    intro: "Here's what's new this week:",
     items: [
       { title: "Continue with Google", line: "Sign in or start an account with Google. We ask for your name and email only." },
       { title: "Official YouTube stats", line: "Views, likes and comments now come straight from YouTube. Channels connected earlier reconnect once from Accounts." },
       { title: "Post Social moved to new servers", line: "If you have a Bluesky account connected, you may need to reconnect it. Everything else carried over." },
+    ],
+  },
+  {
+    id: "2026-12-13",
+    sendAt: "2026-12-13T15:00:00-05:00",
+    subject: "New in Post Social: collect emails from your comments",
+    preheader: "Follow checks, beehiiv and Mailchimp, and a file of every email you collect.",
+    headline: "New in Post Social",
+    intro: "Here's what's new this week:",
+    items: [
+      { title: "Automations can check follows and collect emails", line: "A comment-to-DM automation can now check that someone follows you and ask for their email before it sends your link. Your first 100 people each month are still free." },
+      { title: "Integrations: send collected emails to beehiiv", line: "Connect beehiiv under Settings, Integrations, and each email you collect becomes a subscriber." },
+      { title: "Connect Mailchimp to your automations", line: "Sign in at Mailchimp once and collected emails join your audience, with tags if you want them." },
+      { title: "Download your collected emails as a file", line: "One button on Contacts saves every email as a CSV, for a spreadsheet or a tool like Substack." },
     ],
   },
 ];
