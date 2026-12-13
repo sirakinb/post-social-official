@@ -12,6 +12,7 @@ const CARDS = [
   { href: "/docs/concepts", title: "Concepts", text: "Workspaces, profiles, accounts, post states and API keys in plain language." },
   { href: "/docs/connect", title: "Connect your AI", text: "Set up Claude, ChatGPT, Claude Code, Codex, Cursor, Grok, Muse or another MCP app." },
   { href: "/docs/platforms", title: "Platforms", text: "What each of the eight platforms can post, and the limits Post Social checks." },
+  { href: "/docs/automations", title: "Automations", text: "DM people who comment or DM you a keyword, reply to your story or mention you. Collect their email and send it to beehiiv or Mailchimp." },
   { href: "/docs/troubleshooting", title: "Troubleshooting", text: "Fix failed posts and accounts that need attention." },
   { href: "/docs/cli", title: "API and CLI reference", text: "The command line, the REST API and every tool your AI can use." },
   { href: "/docs/billing", title: "Billing", text: "Your first 2 accounts are free. See how pricing and X posts work." },
