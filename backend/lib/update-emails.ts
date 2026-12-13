@@ -41,6 +41,21 @@ export const UPDATE_EMAILS: UpdateEmail[] = [
       { title: "Post Social moved to new servers", line: "If you have a Bluesky account connected, you may need to reconnect it. Everything else carried over." },
     ],
   },
+  {
+    id: "2026-12-14",
+    sendAt: "2026-12-14T10:00:00-05:00",
+    subject: "New in Post Social: collect emails from your comments",
+    preheader: "Follow checks, beehiiv and Mailchimp, and a file of every email you collect.",
+    headline: "New in Post Social",
+    intro: "Here's what shipped these past two weeks:",
+    items: [
+      { title: "Automations can check follows and collect emails", line: "A comment-to-DM automation can now check that someone follows you and ask for their email before it sends your link. Your first 100 people each month are still free." },
+      { title: "Integrations: send collected emails to beehiiv or any tool", line: "Connect beehiiv under Settings, Integrations, and each email you collect becomes a subscriber." },
+      { title: "Connect Mailchimp to your automations", line: "Sign in at Mailchimp once and collected emails join your audience, with tags if you want them." },
+      { title: "Download your collected emails as a file", line: "One button on Contacts saves every email as a CSV, for a spreadsheet or a tool like Substack." },
+      { title: "Long YouTube videos, up to 20 GB", line: "Full-length videos now fit once a card is on file. The Free plan stays at 1 GB a file." },
+    ],
+  },
 ];
 
 // How long after `sendAt` an email may still go out.
