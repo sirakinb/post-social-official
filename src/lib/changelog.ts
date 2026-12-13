@@ -16,8 +16,8 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     at: "2026-12-13T10:46:00-05:00",
     kind: "New",
-    title: "Watch time for Instagram Reels",
-    body: "Analytics now shows how long people watched each Reel you posted through Post Social: the total time watched and the average view. Instagram can take up to two days to report them. Your AI agent gets the same numbers.",
+    title: "Watch time for Instagram Reels and every YouTube video",
+    body: "Analytics now shows how long people watched each Instagram Reel: the total time watched and the average view. It covers every Reel on your account, whether you posted it through Post Social, in the Instagram app or with another tool. YouTube videos you posted outside Post Social now show their watch time too. Instagram can take up to two days to report a new Reel's numbers. Your AI agent gets the same numbers.",
   },
   {
     at: "2026-12-13T10:45:00-05:00",

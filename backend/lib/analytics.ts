@@ -83,7 +83,8 @@ export async function listAnalytics(
     UNION ALL
     SELECT NULL, NULL, o.platform, o.published_at,
       ${COUNTERS.map((c) => `o.${c}`).join(", ")},
-      CASE WHEN o.reach IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('reach', o.reach) END, '{}'::text[], o.source, o.fetched_at, NULL,
+      jsonb_strip_nulls(jsonb_build_object('reach', o.reach, 'watch_minutes', o.watch_minutes, 'avg_view_seconds', o.avg_view_seconds, 'avg_view_percent', o.avg_view_percent)),
+      '{}'::text[], o.source, o.fetched_at, NULL,
       left(o.caption, 200), o.permalink, a.display_name, true
     FROM public.account_posts o
     JOIN public.connected_accounts a ON a.id = o.connected_account_id
