@@ -16,7 +16,10 @@ import { listAccounts, listMedia, listPosts, listResults } from "./reads";
 import { createProfile, deleteProfile, listProfiles, moveAccount, setTiktokDelivery, updateProfile } from "../connections/profiles";
 import { PERIODS, usageReport } from "../usage";
 import { automationNote, xPriceText } from "../pricing";
-import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../inbox/inbox";
+import { deleteComment, dmCommenter, getConversation, hideComment, listComments, exportContactEmails, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../inbox/inbox";
+import { FLOW_DEFAULTS, FLOW_LIMITS } from "../inbox/flow";
+import { mailchimpAudiences, setMailchimpAudience } from "../integrations/mailchimp";
+import { INTEGRATION_LIMITS, beehiivAutomations, createWebhook, deleteIntegration, integrationDeliveries, listIntegrations, testIntegration, updateIntegration } from "../integrations/integrations";
 import { LIMITS, MATCH_MODES, automationPosts, createAutomation, deleteAutomation, getAutomation, listAutomations, updateAutomation, type InboxSwitch } from "../inbox/automations";
 import { YOUTUBE_CATEGORIES } from "../publishing/validate";
 import { listYouTubeCaptions } from "../youtube/captions";
@@ -160,8 +163,24 @@ const automationFields = {
       required: ["label", "url"],
       properties: { label: { type: "string", maxLength: LIMITS.buttonLabel, description: "The words on the button." }, url: { type: "string", description: "The web address the button opens." } },
     },
-    description: "Up to 3 link buttons on the DM. Clicks are counted.",
+    description: "Up to 3 link buttons on the DM. Clicks are counted. With require_follow or collect_email on, they go on the reward message instead of the first DM.",
   },
+  require_follow: {
+    type: "boolean",
+    default: false,
+    description: "Instagram only. Send the links only to people who follow the account: the first DM carries a button, and when they tap it Post Social checks. Someone who doesn't follow yet is asked to (follow_message) and checked again when they tap.",
+  },
+  collect_email: {
+    type: "boolean",
+    default: false,
+    description: "Instagram and Facebook. Ask for the person's email before sending the links: after they tap the first DM's button they get email_prompt, and their reply is saved as the contact's email (list_contacts, and email on get_automation's activity). Someone whose email is already known isn't asked again. The question must say what the email is for, since the person is agreeing to hear from the account.",
+  },
+  opening_button: { type: "string", maxLength: FLOW_LIMITS.button, description: `With require_follow or collect_email: the words on the first DM's button. Default "${FLOW_DEFAULTS.opening_button}". A typed reply counts as a tap.` },
+  follow_message: { type: "string", maxLength: FLOW_LIMITS.message, description: `With require_follow: what someone who doesn't follow yet is told. Default "${FLOW_DEFAULTS.follow_message}"` },
+  follow_button: { type: "string", maxLength: FLOW_LIMITS.button, description: `With require_follow: the button under follow_message that checks again. Default "${FLOW_DEFAULTS.follow_button}".` },
+  email_prompt: { type: "string", maxLength: FLOW_LIMITS.message, description: `With collect_email: the question asking for their email. Default "${FLOW_DEFAULTS.email_prompt}"` },
+  email_retry_message: { type: "string", maxLength: FLOW_LIMITS.message, description: `With collect_email: sent when their reply holds no email address (up to twice). Default "${FLOW_DEFAULTS.email_retry_message}"` },
+  reward_message: { type: "string", maxLength: FLOW_LIMITS.message, description: `With require_follow or collect_email: the last message, sent with dm_buttons once the steps are passed. Default "${FLOW_DEFAULTS.reward_message}" {username} works here too.` },
   comment_reply: { type: "string", maxLength: LIMITS.reply, description: "A public reply to the comment. Optional on Instagram and Facebook, where it is posted after the DM; required on Threads, where it is the automation's whole answer. {username} becomes the person's @handle." },
   comment_reply_variations: { type: "array", maxItems: LIMITS.variations, items: { type: "string", maxLength: LIMITS.reply }, description: "Other versions of the public reply, picked at random." },
   repeat_mode: {
@@ -170,11 +189,156 @@ const automationFields = {
     default: "once",
     description: "once: each person gets the DM once, however often they comment; every_comment: every matching comment gets one.",
   },
+  lead_destinations: {
+    type: "array",
+    maxItems: INTEGRATION_LIMITS.destinations,
+    items: {
+      type: "object",
+      required: ["integration_id"],
+      properties: {
+        integration_id: { type: "string", format: "uuid", description: "An integration from list_integrations." },
+        beehiiv_automation_ids: { type: "array", maxItems: INTEGRATION_LIMITS.beehiivAutomations, items: { type: "string" }, description: "beehiiv only: the beehiiv automations (aut_… from list_beehiiv_automations) each new subscriber is put into, e.g. the one that emails the gift." },
+        mailchimp_tags: { type: "array", maxItems: INTEGRATION_LIMITS.mailchimpTags, items: { type: "string", maxLength: INTEGRATION_LIMITS.mailchimpTag }, description: "Mailchimp only: tags added to each person, e.g. [\"guide\"]. A tag can start one of the person's Mailchimp automations, such as the one that emails the gift." },
+      },
+    },
+    description: "With collect_email: the integrations each collected email is sent to (a beehiiv publication, a Mailchimp audience, a webhook). Replaces the list; [] stops sending leads anywhere. Emails are saved on the contact either way.",
+  },
   is_active: { type: "boolean", default: true, description: "false saves it paused." },
 };
 const AUTOMATION_STATS =
-  "Each automation comes with its stats: triggered (comments it matched), sent, failed, skipped (e.g. the person already got the DM), clicks and people_clicked (on its link buttons).";
+  "Each automation comes with its stats: triggered (comments it matched), sent, failed, skipped (e.g. the person already got the DM), clicks and people_clicked (on its link buttons). One with steps (require_follow or collect_email) also has tapped (people who tapped the first DM's button or replied), followed (passed the follow check), emails (addresses collected) and completed (got the reward message).";
 const INBOX_OFF: InboxSwitch = { all: false, workspaces: [] };
+
+// Integrations: where automations send the emails they collect (backend/lib/integrations).
+// Connecting beehiiv is on the Integrations page only: its key must not pass through a chat.
+const integrationOperations: Operation[] = [
+  {
+    name: "list_integrations",
+    inbox: true,
+    title: "Integrations",
+    description:
+      "Lists the tools the workspace sends collected emails to: beehiiv publications, Mailchimp audiences and webhooks. Each has its name, kind, whether it is on, how many leads reached it (leads_sent) or didn't (leads_failed), the last problem (last_error) and how many automations send to it. To send an automation's leads to one, put its id in that automation's lead_destinations. beehiiv and Mailchimp are connected by the person on the Integrations page in Post Social (beehiiv needs their API key, which must never be pasted into a chat; Mailchimp needs them to sign in at Mailchimp); a webhook can be added with create_webhook. available says which tools can be connected here.",
+    method: "GET",
+    path: "/v1/integrations",
+    input: { properties: {} },
+    readOnly: true,
+    run: (deps, caller) => listIntegrations({ sql: deps.sql, setting: deps.setting, webAppUrl: deps.webAppUrl }, caller, { workspace_id: caller.workspaceId }),
+  },
+  {
+    name: "create_webhook",
+    inbox: true,
+    title: "Add a webhook for new leads",
+    description:
+      "Adds a webhook: each email an automation collects is POSTed to this https address as JSON (event lead.created, with the lead's email and handle, the automation and the comment), for Zapier, Make or the person's own code. Returns signing_secret once: the receiver checks the X-PostSocial-Signature header (sha256= HMAC of \"<X-PostSocial-Timestamp>.<body>\" with that secret); give it to the person and don't keep it. Then add the integration to an automation's lead_destinations. Only when the person asked for it: it sends people's email addresses to that address.",
+    method: "POST",
+    path: "/v1/integrations/webhooks",
+    input: {
+      properties: {
+        url: { type: "string", description: "The https address that receives each lead. It must be reachable from the internet." },
+        name: { type: "string", maxLength: INTEGRATION_LIMITS.name, description: "A label, e.g. \"Zapier: new leads\". Left out: the address's host." },
+      },
+      required: ["url"],
+    },
+    creates: true,
+    strict: true,
+    openWorld: true,
+    sensitive: true,
+    run: (deps, caller, input) => createWebhook({ sql: deps.sql, setting: deps.setting }, caller, { ...input, workspace_id: caller.workspaceId }),
+  },
+  {
+    name: "update_integration",
+    inbox: true,
+    title: "Rename, pause or repoint an integration",
+    description: "Changes an integration: its name, is_active (false pauses it: leads stop going there, and are still saved on contacts), or a webhook's url. Send only the fields to change.",
+    method: "PATCH",
+    path: "/v1/integrations/{integration_id}",
+    input: {
+      properties: {
+        integration_id: id("integration"),
+        name: { type: "string", maxLength: INTEGRATION_LIMITS.name, description: "A new label." },
+        is_active: { type: "boolean", description: "false pauses it; true turns it back on." },
+        url: { type: "string", description: "Webhooks only: the new https address." },
+      },
+      required: ["integration_id"],
+    },
+    strict: true,
+    destructive: true,
+    openWorld: true,
+    sensitive: true,
+    run: (deps, caller, input) => updateIntegration({ sql: deps.sql, setting: deps.setting }, caller, input),
+  },
+  {
+    name: "delete_integration",
+    inbox: true,
+    title: "Disconnect an integration",
+    description: "Removes an integration and its delivery history; automations stop sending leads to it. The emails already collected stay on the contacts. To stop it for a while, pause it with update_integration instead.",
+    method: "DELETE",
+    path: "/v1/integrations/{integration_id}",
+    input: { properties: { integration_id: id("integration") }, required: ["integration_id"] },
+    destructive: true,
+    run: (deps, caller, input) => deleteIntegration({ sql: deps.sql, setting: deps.setting }, caller, input),
+  },
+  {
+    name: "test_webhook",
+    inbox: true,
+    title: "Send a test lead to a webhook",
+    description: "Sends a made-up lead (test@example.com, with test: true) to a webhook so the person can see their tool receive it. It goes out within a few seconds: read the result with list_integration_deliveries.",
+    method: "POST",
+    path: "/v1/integrations/{integration_id}/test",
+    input: { properties: { integration_id: id("integration") }, required: ["integration_id"] },
+    destructive: true, // it sends something to an outside address that can't be taken back
+    openWorld: true,
+    sensitive: true,
+    run: (deps, caller, input) => testIntegration({ sql: deps.sql, setting: deps.setting }, caller, input),
+  },
+  {
+    name: "list_integration_deliveries",
+    inbox: true,
+    title: "An integration's recent deliveries",
+    description: "Shows the last leads sent to one integration, newest first: when, from which automation, whether it was sent, is waiting to be tried again (queued) or failed, and why. Email addresses aren't listed here; they are on the contacts (list_contacts) and on an automation's activity (get_automation).",
+    method: "GET",
+    path: "/v1/integrations/{integration_id}/deliveries",
+    input: { properties: { integration_id: id("integration"), limit: { type: "integer", minimum: 1, maximum: 100, default: 25, description: "How many recent deliveries to return." } }, required: ["integration_id"] },
+    readOnly: true,
+    run: (deps, caller, input) => integrationDeliveries({ sql: deps.sql, setting: deps.setting }, caller, input),
+  },
+  {
+    name: "list_mailchimp_audiences",
+    inbox: true,
+    title: "A Mailchimp account's audiences",
+    description: "Lists the audiences of a connected Mailchimp account (name, members, and whether it asks people to confirm by email), and audience_id, the one collected emails join now. Change it with set_mailchimp_audience.",
+    method: "GET",
+    path: "/v1/integrations/{integration_id}/mailchimp-audiences",
+    input: { properties: { integration_id: id("integration") }, required: ["integration_id"] },
+    readOnly: true,
+    run: (deps, caller, input) => mailchimpAudiences({ sql: deps.sql, setting: deps.setting }, caller, input),
+  },
+  {
+    name: "set_mailchimp_audience",
+    inbox: true,
+    title: "Choose the Mailchimp audience",
+    description: "Changes which audience of a connected Mailchimp account collected emails join, from now on. Only when the person asked: it changes where people's email addresses go.",
+    method: "POST",
+    path: "/v1/integrations/{integration_id}/mailchimp-audience",
+    input: { properties: { integration_id: id("integration"), audience_id: { type: "string", description: "An audience id from list_mailchimp_audiences." } }, required: ["integration_id", "audience_id"] },
+    strict: true,
+    destructive: true,
+    openWorld: true,
+    sensitive: true,
+    run: (deps, caller, input) => setMailchimpAudience({ sql: deps.sql, setting: deps.setting }, caller, input),
+  },
+  {
+    name: "list_beehiiv_automations",
+    inbox: true,
+    title: "A beehiiv publication's automations",
+    description: "Lists the beehiiv automations of a connected beehiiv publication, to choose which ones an automation's new subscribers are put into (beehiiv_automation_ids in lead_destinations). beehiiv only accepts one with an \"Add by API\" trigger: api_trigger says whether it has it.",
+    method: "GET",
+    path: "/v1/integrations/{integration_id}/beehiiv-automations",
+    input: { properties: { integration_id: id("integration") }, required: ["integration_id"] },
+    readOnly: true,
+    run: (deps, caller, input) => beehiivAutomations({ sql: deps.sql, setting: deps.setting }, caller, input),
+  },
+];
 const automationOperations: Operation[] = [
   {
     name: "list_automations",
@@ -191,7 +355,7 @@ const automationOperations: Operation[] = [
     name: "get_automation",
     inbox: true,
     title: "One automation and its activity",
-    description: `Shows one automation, its stats and its recent activity: each comment it matched (who, what they wrote), whether the DM went out (or why not), the public reply, and link clicks. ${AUTOMATION_STATS}`,
+    description: `Shows one automation, its stats and its recent activity: each comment it matched (who, what they wrote), whether the DM went out (or why not), the public reply, and link clicks, and deliveries (whether the collected email reached each integration in lead_destinations, or why not). For an automation with steps each row also has stage (opened: waiting for the tap; follow: asked to follow; email: asked for their email; done), when each step was passed, and the email collected. ${AUTOMATION_STATS}`,
     method: "GET",
     path: "/v1/automations/{automation_id}",
     input: { properties: { automation_id: id("automation"), limit: { type: "integer", minimum: 1, maximum: 100, default: 50, description: "How much recent activity to return." } }, required: ["automation_id"] },
@@ -203,7 +367,7 @@ const automationOperations: Operation[] = [
     inbox: true,
     title: "Set up comment-to-DM",
     description:
-      "Creates an automation on an Instagram account or Facebook Page: when someone comments one of the keywords (on one post, or every post), Post Social DMs them, with optional link buttons and an optional public reply. dm_message is required there. Threads has no DMs for apps: on a Threads account the automation answers with comment_reply only (required; the DM fields are ignored). Automations don't work on a YouTube channel: YouTube asks that a person sends each reply. Only use it when the person asked for it; it messages real people.",
+      "Creates an automation on an Instagram account or Facebook Page: when someone comments one of the keywords (on one post, or every post), Post Social DMs them, with optional link buttons and an optional public reply. dm_message is required there. To grow followers or collect emails, turn on require_follow (Instagram) and/or collect_email: dm_message then goes out with one button to tap, the tap opens Meta's 24-hour window, and Post Social checks the follow, asks for the email, then sends reward_message with the link buttons. Threads has no DMs for apps: on a Threads account the automation answers with comment_reply only (required; the DM fields are ignored). Automations don't work on a YouTube channel: YouTube asks that a person sends each reply. Only use it when the person asked for it; it messages real people.",
     method: "POST",
     path: "/v1/automations",
     input: { properties: { account_id: id("connected Instagram account, Facebook Page or Threads account"), ...automationFields }, required: ["account_id", "name"] },
@@ -395,6 +559,23 @@ const automationOperations: Operation[] = [
     input: { properties: { search: { type: "string", description: "Matches handle, name or email." }, tag: { type: "string", description: "Only contacts with this tag." }, account_id: id("connected Instagram account or Facebook Page"), ...paging } },
     readOnly: true,
     run: (deps, caller, input) => listContacts({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, { ...input, workspace_id: caller.workspaceId }),
+  },
+  {
+    name: "export_contact_emails",
+    inbox: true,
+    title: "Collected emails as a CSV file",
+    description: "Returns every contact that has an email as CSV text (columns: email, handle, name, platform, account, tags, first_seen), to save as a file for a spreadsheet or to upload to a list tool that takes files, such as Substack. Filter by account_id, tag, or automation_id (only the emails that automation collected). count is the number of rows; truncated is true when there were more than 50,000 and the file was cut there.",
+    method: "GET",
+    path: "/v1/contacts/export",
+    input: {
+      properties: {
+        account_id: id("connected account"),
+        tag: { type: "string", description: "Only contacts with this tag." },
+        automation_id: id("automation"),
+      },
+    },
+    readOnly: true,
+    run: (deps, caller, input) => exportContactEmails({ sql: deps.sql, inbox: deps.inbox ?? INBOX_OFF }, caller, { ...input, workspace_id: caller.workspaceId }),
   },
   {
     name: "update_contact",
@@ -1171,6 +1352,7 @@ export const operations: Operation[] = [
     },
   },
   ...automationOperations,
+  ...integrationOperations,
   ...youtubeOperations,
 ];
 

@@ -8,8 +8,10 @@ import type { Sql } from "../../../backend/lib/access";
 import { AUTOMATION_NEEDS_CARD_REASON, AUTOMATION_OVER_CAP_REASON, chargesFromSetting, releaseAutomationPerson, reserveAutomationPerson, type Reservation } from "../../../backend/lib/automation-billing";
 import type { Settings } from "../../../backend/lib/connections/platforms";
 import { inboxSwitch } from "../../../backend/lib/inbox/automations";
+import { FLOW_PLATFORMS, flowOn, type FlowSettings } from "../../../backend/lib/inbox/flow";
 import { personalize, pickAutomation, pickVariation, type AutomationRule } from "../../../backend/lib/inbox/match";
 import { accountToken } from "../credentials";
+import { continueFlow, openingMessage } from "./flow";
 import { recordComment, recordMessage, recordOutgoing, type MessagingEvent } from "./inbox";
 
 export type InboxPlatform = "instagram" | "facebook" | "threads";
@@ -21,7 +23,7 @@ export const PLATFORM_NAME: Record<InboxPlatform, string> = { instagram: "Instag
 export const META: Record<InboxPlatform, { host: string; fields: string[]; reply: (id: string) => string; hide: (id: string, hide: boolean) => string; profile: string }> = {
   instagram: {
     host: "https://graph.instagram.com/v25.0",
-    fields: ["comments", "messages"],
+    fields: ["comments", "messages", "messaging_postbacks"], // postbacks: taps on a DM's button (./flow.ts)
     reply: (id) => `${id}/replies`,
     hide: (id, hide) => `${id}?hide=${hide}`,
     profile: "name,username",
@@ -69,7 +71,10 @@ type Rule = AutomationRule & {
   comment_reply: string | null;
   comment_reply_variations: string[];
   repeat_mode: "once" | "every_comment";
-};
+} & FlowSettings;
+// What an Instagram account was subscribed to before automations had steps: used again when
+// Instagram refuses the longer list, so comments and DMs keep arriving.
+const INSTAGRAM_BASE_FIELDS = ["comments", "messages"];
 export type CommentValue = { id?: string; text?: string; from?: { id?: string; username?: string; name?: string }; media?: { id?: string }; parent_id?: string };
 
 // A Facebook Page "feed" change, as a comment like Instagram's (only newly added comments).
@@ -159,22 +164,35 @@ export async function subscribeAccounts(deps: InboxDeps) {
   const due = await deps.sql<Account>(
     `SELECT a.id, a.workspace_id, a.platform, a.display_name, a.external_account_id, ia.webhook_id
      FROM public.inbox_accounts ia JOIN public.connected_accounts a ON a.id = ia.connected_account_id
-     WHERE ia.subscribed_at IS NULL AND ia.next_attempt_at <= now() AND a.health <> 'disconnected' AND a.platform IN ('instagram', 'facebook', 'threads')
+     WHERE (ia.subscribed_at IS NULL
+            -- Subscribed before a field was added (button taps on Instagram): subscribed again.
+            OR NOT (ia.subscribed_fields @> (CASE a.platform WHEN 'instagram' THEN $1::text[] WHEN 'facebook' THEN $2::text[] ELSE '{}'::text[] END)))
+       AND ia.next_attempt_at <= now() AND a.health <> 'disconnected' AND a.platform IN ('instagram', 'facebook', 'threads')
      ORDER BY ia.next_attempt_at LIMIT 10`,
-    [],
+    [META.instagram.fields, META.facebook.fields],
   );
   let done = 0;
   for (const account of due) {
     try {
       const token = await tokenFor(deps, account);
-      const { fields } = META[account.platform];
+      let { fields } = META[account.platform];
       let webhookId = account.external_account_id;
+      let again: string | null = null;
       if (account.platform === "threads") {
         // Threads webhooks are subscribed once for the whole app, in Meta's dashboard.
       } else if (account.platform === "instagram") {
         const me = await graph(deps, token, "me?fields=user_id,username");
         webhookId = String(me.user_id ?? account.external_account_id);
-        await graph(deps, token, `me/subscribed_apps?subscribed_fields=${fields.join(",")}`, { method: "POST" });
+        try {
+          await graph(deps, token, `me/subscribed_apps?subscribed_fields=${fields.join(",")}`, { method: "POST" });
+        } catch (error) {
+          // Comments and DMs must keep arriving even if Instagram refuses the newer fields:
+          // the account gets the list that has always worked, and the full one is tried again tomorrow.
+          deps.log?.("inbox subscribe fell back", { account: account.id, error: (error as Error).message });
+          fields = INSTAGRAM_BASE_FIELDS;
+          again = "1 day";
+          await graph(deps, token, `me/subscribed_apps?subscribed_fields=${fields.join(",")}`, { method: "POST" });
+        }
       } else {
         await graph(deps, token, `${encodeURIComponent(webhookId)}/subscribed_apps?subscribed_fields=${fields.join(",")}`, { method: "POST", platform: "facebook" });
       }
@@ -190,7 +208,7 @@ export async function subscribeAccounts(deps: InboxDeps) {
       );
       if (released.length) deps.log?.("inbox webhook taken over", { account: account.id, from: released.map((row) => row.connected_account_id) });
       await deps.sql(
-        `UPDATE public.inbox_accounts SET webhook_id = $2, subscribed_fields = $3, subscribed_at = now(), last_error = NULL WHERE connected_account_id = $1`,
+        `UPDATE public.inbox_accounts SET webhook_id = $2, subscribed_fields = $3, subscribed_at = now(), last_error = NULL${again ? `, next_attempt_at = now() + interval '${again}'` : ""} WHERE connected_account_id = $1`,
         [account.id, webhookId, fields],
       );
       done++;
@@ -218,7 +236,7 @@ const randomCode = () => {
 };
 
 // The DM: plain text, or Meta's button card with each link wrapped so clicks count.
-async function buildMessage(deps: InboxDeps, rule: Rule, runId: string, text: string) {
+export async function buildMessage(deps: InboxDeps, rule: Pick<Rule, "id" | "workspace_id" | "dm_buttons">, runId: string, text: string) {
   if (!rule.dm_buttons.length) return { text };
   const buttons = [];
   for (const button of rule.dm_buttons) {
@@ -255,7 +273,8 @@ export async function answerComment(deps: InboxDeps, entryId: string, comment: C
   if (fromAccount(account, comment.from)) return "own comment";
   const rules = await deps.sql<Rule>(
     `SELECT id, workspace_id, connected_account_id, platform_post_id, keywords, match_mode, exclude_keywords, created_at,
-            dm_message, dm_variations, dm_buttons, comment_reply, comment_reply_variations, repeat_mode
+            dm_message, dm_variations, dm_buttons, comment_reply, comment_reply_variations, repeat_mode,
+            require_follow, collect_email, opening_button, follow_message, follow_button, email_prompt, email_retry_message, reward_message
      FROM public.comment_automations WHERE connected_account_id = $1 AND is_active`,
     [account.id],
   );
@@ -300,9 +319,11 @@ export async function answerComment(deps: InboxDeps, entryId: string, comment: C
     await deps.sql(`UPDATE public.automation_runs SET reason = $2 WHERE id = $1`, [run.id, counted === "needs_card" ? AUTOMATION_NEEDS_CARD_REASON : AUTOMATION_OVER_CAP_REASON]);
     return "skipped";
   }
+  // With steps, the first DM carries one button to tap; the links come with the reward message.
+  const steps = flowOn(rule) && FLOW_PLATFORMS.includes(platform);
   try {
     const token = await tokenFor(deps, account);
-    const message = await buildMessage(deps, rule, run.id, dmText);
+    const message = steps ? openingMessage(rule, run.id, dmText) : await buildMessage(deps, rule, run.id, dmText);
     const sent = await graph(deps, token, "me/messages", { method: "POST", body: { recipient: { comment_id: commentId }, message }, platform });
     messageId = sent.message_id ?? null;
     if (rule.comment_reply) {
@@ -322,7 +343,7 @@ export async function answerComment(deps: InboxDeps, entryId: string, comment: C
     if (counted === "new") await releaseAutomationPerson(deps.sql, person).catch((releaseError: Error) => deps.log?.("inbox person release failed", { automation: rule.id, error: releaseError.message }));
   }
   await deps.sql(
-    `UPDATE public.automation_runs SET status = $2, reason = $3, dm_text = $4, reply_status = $5 WHERE id = $1`,
+    `UPDATE public.automation_runs SET status = $2, reason = $3, dm_text = $4, reply_status = $5${steps ? ", stage = CASE WHEN $2 = 'sent' THEN 'opened' END, stage_at = now()" : ""} WHERE id = $1`,
     [run.id, status, reason, dmText, replyStatus],
   );
   if (status === "sent" && commenterId) await recordOutgoing(deps, account, commenterId, username, dmText, "automation", null, { commentId, replied: replyStatus === "sent" }, messageId, name);
@@ -376,7 +397,11 @@ export async function runInboxSweep(deps: InboxDeps) {
         await recordComment(deps, entryId, comment, platform);
         await answerComment(deps, entryId, comment, platform);
       }
-      if (event.field === "messages" && platform !== "threads") await recordMessage(deps, event.entry_id, event.payload as MessagingEvent, platform);
+      if (event.field === "messages" && platform !== "threads") {
+        // A message seen for the first time from a person may be their tap or reply to an automation's step.
+        const added = await recordMessage(deps, event.entry_id, event.payload as MessagingEvent, platform);
+        if (added === "in") await continueFlow(deps, event.entry_id, event.payload as MessagingEvent, platform);
+      }
       await deps.sql(`UPDATE public.inbox_webhook_events SET processed_at = now(), error = NULL WHERE id = $1`, [event.id]);
       handled++;
     } catch (error) {

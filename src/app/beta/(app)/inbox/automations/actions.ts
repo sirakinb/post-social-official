@@ -16,6 +16,13 @@ export type AutomationInput = {
   comment_reply: string | null;
   repeat_mode: "once" | "every_comment";
   is_active: boolean;
+  require_follow?: boolean;
+  collect_email?: boolean;
+  opening_button?: string | null;
+  follow_message?: string | null;
+  email_prompt?: string | null;
+  reward_message?: string | null;
+  lead_destinations?: Array<{ integration_id: string; beehiiv_automation_ids?: string[]; mailchimp_tags?: string[] }>;
 };
 
 // Automations are changed through the `api` function with the person's own session, so the

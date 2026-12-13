@@ -22,13 +22,19 @@ import { scramVerifier, setPasswordStatement } from "../lib/scram";
 import { provisionWorkspace } from "../lib/signup";
 import { recordWorkerBeat, secondsSinceWorkerBeat } from "../lib/worker-heartbeat";
 import { createService } from "../service";
-import { subscribeAccounts } from "../../worker/src/inbox/runner";
+import { answerComment, runInboxSweep, subscribeAccounts } from "../../worker/src/inbox/runner";
 import { catchUpYouTubeComments, purgeYouTubeComments, resetYouTubeInbox, sendYouTube } from "../../worker/src/inbox/youtube";
 import { purgeYouTubeStats, runAccountSweep, type AccountRead } from "../../worker/src/analytics/account";
 import { analyticsDashboard } from "../lib/analytics-dashboard";
-import { NO_YOUTUBE_AUTOMATIONS, createAutomation } from "../lib/inbox/automations";
+import { NO_YOUTUBE_AUTOMATIONS, createAutomation, getAutomation, updateAutomation } from "../lib/inbox/automations";
+import { storeEvents } from "../lib/inbox/webhooks";
 import { postActions } from "../lib/publishing/service";
-import { YOUTUBE_COMMENTS_PERSON_ONLY, deleteComment, hideComment, listComments, replyToComment } from "../lib/inbox/inbox";
+import { YOUTUBE_COMMENTS_PERSON_ONLY, deleteComment, hideComment, exportContactEmails, listComments, replyToComment } from "../lib/inbox/inbox";
+import { beehiivAutomations, beehiivPublications, connectBeehiiv, createWebhook, deleteIntegration, listIntegrations, testIntegration, updateIntegration } from "../lib/integrations/integrations";
+import { mailchimpAudiences, mailchimpFinish, mailchimpStart, setMailchimpAudience } from "../lib/integrations/mailchimp";
+import { createHash } from "node:crypto";
+import { runLeadDeliveries, webhookSignature } from "../../worker/src/leads/deliver";
+import type { SafePost } from "../../worker/src/leads/safe-post";
 
 const enabled = process.env.POSTSOCIAL_PG_TESTS === "1";
 const port = process.env.LOCAL_DB_PORT ?? "55432";
@@ -500,13 +506,25 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       const paidAt = Math.floor(Date.now() / 1000);
       const invoices: Stripe = {
         async request(_method, _path, params) {
-          const mine = params?.status === "paid" ? [{ id: `in_pg_${suffix}`, customer, amount_paid: 1500 + xLines, created: paidAt, status_transitions: { paid_at: paidAt } }] : [];
+          // Ada's invoice, and one for other work billed through the same Stripe account.
+          const mine = params?.status === "paid"
+            ? [{ id: `in_pg_${suffix}`, customer, amount_paid: 1500 + xLines, created: paidAt, status_transitions: { paid_at: paidAt } }, { id: `in_pg_other_${suffix}`, customer: `cus_other_${suffix}`, amount_paid: 99900, created: paidAt, parent: null }]
+            : [];
           return { data: mine, has_more: false } as never;
         },
       };
+      let published: string | null = null;
       try {
+        const before = (await billingOverview({ sql, stripe: invoices, admins: [benEmail], automationChargesFrom: "2026-12-04" }, ben)).workspaces.find((w) => w.id === ws)!;
+        [{ id: published }] = await sql<{ id: string }>(`INSERT INTO public.usage_events (workspace_id, event_type, quantity) VALUES ($1, 'post_published', 3) RETURNING id`, [ws]);
+        const [{ sent }] = await sql<{ sent: number }>(`SELECT count(*)::int AS sent FROM public.automation_runs WHERE workspace_id = $1 AND status = 'sent' AND dm_text IS NOT NULL AND created_at >= date_trunc('month', now())`, [ws]);
         const overview = await billingOverview({ sql, stripe: invoices, admins: [benEmail], automationChargesFrom: "2026-12-04" }, ben);
         const mine = overview.workspaces.find((w) => w.id === ws)!;
+        // Posts published this month on every platform, and automated DMs sent.
+        expect(mine.posts).toBe(before.posts + 3);
+        expect(mine.dms.sent).toBe(sent);
+        // The other invoice is named, and in nobody's totals.
+        expect(overview.other_payments).toEqual({ invoices: 1, paid: 999 });
         expect(mine).toMatchObject({
           owner_email: `pg-ada-${suffix}@postsocial.test`,
           // The same company domain as the admin: one of ours.
@@ -528,6 +546,7 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       } finally {
         await sql(`UPDATE auth.users SET email_verified = true WHERE id = $1`, [people.ben.id]);
         await sql(`DELETE FROM public.x_charges WHERE destination_id = $1`, [post]);
+        if (published) await sql(`DELETE FROM public.usage_events WHERE id = $1`, [published]);
       }
     });
   });
@@ -996,6 +1015,395 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       expect(await comments()).toEqual([]);
     } finally {
       await sql(`DELETE FROM public.connected_accounts WHERE id = $1`, [account.id]);
+    }
+  }, 60_000);
+
+  // Steps after an automation's first DM (migration 20261212120000_automation-flow.sql,
+  // worker/src/inbox/flow.ts), through the same stored webhook events the worker handles.
+  it("an automation with steps: the tap, the follow check, the email question and the reward", async () => {
+    const ws = people.ada.workspaceId;
+    const caller: Caller = { userId: people.ada.id, displayName: `ada ${suffix}`, entryPoint: "ui" };
+    const digits = suffix.replace(/\D/g, "");
+    const igId = `1785${digits}`;
+    const fan = `fan${digits}`;
+    const connect = async (platform: string, externalId: string) =>
+      (await sql<{ id: string }>(
+        `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, capabilities) VALUES ($1, $2, $3, 'maker', 'Maker', '{}') RETURNING id`,
+        [ws, platform, externalId],
+      ))[0];
+    const account = await connect("instagram", `ig-flow-${suffix}`);
+    const page = await connect("facebook", `page-flow-${suffix}`);
+    await sql(`INSERT INTO public.inbox_accounts (connected_account_id, workspace_id, webhook_id, subscribed_at, subscribed_fields) VALUES ($1, $2, $3, now(), '{comments,messages,messaging_postbacks}')`, [account.id, ws, igId]);
+    try {
+      const inbox = { sql, inbox: { all: true, workspaces: [] } };
+      // Only Instagram says whether someone follows; a Page can still collect emails.
+      await expect(createAutomation(inbox, caller, { workspace_id: ws, account_id: page.id, name: "Page", dm_message: "Hi", require_follow: true })).rejects.toThrow(/Instagram accounts only/);
+      expect((await createAutomation(inbox, caller, { workspace_id: ws, account_id: page.id, name: "Page", dm_message: "Hi", collect_email: true })).automation).toMatchObject({ collect_email: true, require_follow: false });
+      await expect(createAutomation(inbox, caller, { workspace_id: ws, account_id: account.id, name: "Bad", dm_message: "Hi", collect_email: "yes" })).rejects.toThrow(/true or false/);
+
+      const { automation } = await createAutomation(inbox, caller, {
+        workspace_id: ws, account_id: account.id, name: "Guide", keywords: ["guide"], dm_message: "Hi {username}", dm_buttons: [{ label: "Get it", url: "https://example.com/g" }],
+        require_follow: true, collect_email: true, reward_message: "Here it is {username}",
+      });
+      expect(automation).toMatchObject({ require_follow: true, collect_email: true, opening_button: null, follow_message: null, reward_message: "Here it is {username}" });
+      // Changing one thing keeps the rest; an empty value goes back to the default words.
+      const { automation: edited } = await updateAutomation(inbox, caller, { automation_id: automation.id, opening_button: "Yes please", reward_message: "" });
+      expect(edited).toMatchObject({ require_follow: true, collect_email: true, opening_button: "Yes please", reward_message: null, dm_message: "Hi {username}" });
+
+      const following = [false, true];
+      const sent: Array<{ recipient: Record<string, string>; message: any }> = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const http = (async (url: string, init: RequestInit = {}) => {
+        if (String(url).includes("is_user_follow_business")) return new Response(JSON.stringify({ is_user_follow_business: following.shift() ?? true }));
+        if (String(url).endsWith("/me/messages")) sent.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ message_id: `mid-${suffix}-${sent.length}`, id: "r1" }));
+      }) as typeof fetch;
+      const deps = { sql, http, setting: () => "", token: async () => "tok", linkBase: "https://www.postsocial.xyz" };
+      const run = async () =>
+        (await sql<{ id: string; stage: string; dm_user_id: string | null; followed: boolean; emailed: boolean; completed: boolean }>(
+          `SELECT id, stage, dm_user_id, followed_at IS NOT NULL AS followed, email_at IS NOT NULL AS emailed, completed_at IS NOT NULL AS completed FROM public.automation_runs WHERE automation_id = $1`,
+          [automation.id],
+        ))[0];
+      const deliver = async (event: Record<string, unknown>) => {
+        await storeEvents(sql, [{ platform: "instagram", entryId: igId, field: "messages", payload: { recipient: { id: igId }, timestamp: Date.now(), ...event } }]);
+        await runInboxSweep(deps);
+      };
+
+      // The comment: the first DM goes with one button to tap, and no links yet.
+      expect(await answerComment(deps, igId, { id: `c-${suffix}`, text: "GUIDE please", from: { id: fan, username: "jay" }, media: { id: "p1" } })).toBe("sent");
+      const opened = await run();
+      expect(opened).toMatchObject({ stage: "opened", dm_user_id: null });
+      expect(sent[0].recipient).toEqual({ comment_id: `c-${suffix}` });
+      expect(sent[0].message.attachment.payload).toEqual({ template_type: "button", text: "Hi @jay", buttons: [{ type: "postback", title: "Yes please", payload: `flow:${opened.id}` }] });
+
+      // First tap: not following yet. Second tap: following, so the email question goes.
+      const tap = (n: number) => ({ sender: { id: fan }, postback: { mid: `pb${n}-${suffix}`, title: "Yes please", payload: `flow:${opened.id}` } });
+      await deliver(tap(1));
+      expect(await run()).toMatchObject({ stage: "follow", dm_user_id: fan, followed: false });
+      expect(sent[1].recipient).toEqual({ id: fan });
+      expect(sent[1].message.attachment.payload.buttons[0]).toMatchObject({ type: "postback", title: "I'm following" });
+      await deliver(tap(2));
+      expect(await run()).toMatchObject({ stage: "email", followed: true, emailed: false });
+      expect(sent[2].message.text).toContain("What's the best email for you?");
+      // Meta delivering that tap again changes nothing.
+      await deliver(tap(2));
+      expect(sent).toHaveLength(3);
+
+      // Their reply holds the address: saved on the contact, and the reward goes with the tracked link.
+      await deliver({ sender: { id: fan }, message: { mid: `in1-${suffix}`, text: "sure: Jay@Example.com" } });
+      expect(await run()).toMatchObject({ stage: "done", emailed: true, completed: true });
+      expect(sent[3].message.attachment.payload.text).toBe("Here you go.");
+      expect(sent[3].message.attachment.payload.buttons[0]).toMatchObject({ type: "web_url", title: "Get it" });
+      expect(await sql(`SELECT email FROM public.contacts WHERE connected_account_id = $1 AND platform_user_id = $2`, [account.id, fan])).toEqual([{ email: "jay@example.com" }]);
+      expect(await sql(`SELECT url FROM public.tracked_links WHERE run_id = $1`, [opened.id])).toEqual([{ url: "https://example.com/g" }]);
+      // A later message starts nothing.
+      await deliver({ sender: { id: fan }, message: { mid: `in2-${suffix}`, text: "thank you!" } });
+      expect(sent).toHaveLength(4);
+
+      // The collected emails as a file. A name a spreadsheet would run as a formula is made plain text.
+      await sql(`UPDATE public.contacts SET name = '=HYPERLINK("https://evil.example","x")', tags = '{vip}' WHERE connected_account_id = $1 AND platform_user_id = $2`, [account.id, fan]);
+      await sql(`INSERT INTO public.contacts (workspace_id, connected_account_id, platform, platform_user_id, username) VALUES ($1, $2, 'instagram', $3, 'no_email')`, [ws, account.id, `${fan}-other`]);
+      const file = await exportContactEmails(inbox, caller, { workspace_id: ws, account_id: account.id });
+      expect(file).toMatchObject({ count: 1, truncated: false });
+      const [header, row, end] = file.csv.split("\r\n");
+      expect(header).toBe("email,handle,name,platform,account,tags,first_seen");
+      expect(row).toMatch(/^jay@example\.com,jay,"'=HYPERLINK\(""https:\/\/evil\.example"",""x""\)",instagram,maker,vip,\d{4}-\d{2}-\d{2}$/);
+      expect(end).toBe("");
+      // Only this automation's emails, only a tag's, and nothing of another workspace's.
+      expect((await exportContactEmails(inbox, caller, { workspace_id: ws, automation_id: automation.id })).count).toBe(1);
+      expect((await exportContactEmails(inbox, caller, { workspace_id: ws, automation_id: people.ada.id })).count).toBe(0);
+      expect((await exportContactEmails(inbox, caller, { workspace_id: ws, account_id: account.id, tag: "nobody" })).csv).toBe("email,handle,name,platform,account,tags,first_seen\r\n");
+      await expect(exportContactEmails(inbox, { userId: people.ben.id, displayName: "ben", entryPoint: "ui" }, { workspace_id: ws })).rejects.toThrow(/not found/);
+
+      // The numbers and the activity row the page and the agent read.
+      const shown = await getAutomation(inbox, caller, { automation_id: automation.id });
+      expect(shown.automation).toMatchObject({ triggered: 1, sent: 1, tapped: 1, followed: 1, emails: 1, completed: 1 });
+      expect(shown.activity[0]).toMatchObject({ stage: "done", email: "jay@example.com", status: "sent" });
+      // The whole exchange is in their conversation: the first DM, three taps or replies in, three steps out, and the thanks.
+      const thread = await sql<{ direction: string; sent_by: string }>(
+        `SELECT m.direction, m.sent_by FROM public.messages m JOIN public.conversations cv ON cv.id = m.conversation_id WHERE cv.connected_account_id = $1 ORDER BY m.created_at`,
+        [account.id],
+      );
+      expect(thread.filter((m) => m.sent_by === "automation")).toHaveLength(4);
+      expect(thread.filter((m) => m.direction === "in")).toHaveLength(4);
+
+      // An account subscribed before button taps were asked for is subscribed again.
+      await sql(`UPDATE public.inbox_accounts SET subscribed_fields = '{comments,messages}' WHERE connected_account_id = $1`, [account.id]);
+      const calls: string[] = [];
+      const graph = (async (url: string) => (calls.push(String(url)), new Response(JSON.stringify(String(url).includes("me?fields=user_id") ? { user_id: igId } : { success: true })))) as typeof fetch;
+      await subscribeAccounts({ ...deps, http: graph });
+      expect(calls.some((url) => url.endsWith("subscribed_fields=comments,messages,messaging_postbacks"))).toBe(true);
+      expect(await sql(`SELECT subscribed_fields FROM public.inbox_accounts WHERE connected_account_id = $1`, [account.id])).toEqual([{ subscribed_fields: ["comments", "messages", "messaging_postbacks"] }]);
+      calls.length = 0;
+      await subscribeAccounts({ ...deps, http: graph });
+      expect(calls.filter((url) => url.includes("subscribed_apps"))).toEqual([]);
+    } finally {
+      await sql(`DELETE FROM public.connected_accounts WHERE id = ANY($1::uuid[])`, [[account.id, page.id]]);
+      await sql(`DELETE FROM public.automation_people WHERE workspace_id = $1 AND person_id = $2`, [ws, fan]);
+    }
+  }, 60_000);
+
+  // Integrations (migration 20261212130000_lead-integrations.sql, backend/lib/integrations,
+  // worker/src/leads): an email an automation collects reaches beehiiv and a webhook.
+  it("integrations: beehiiv and a webhook receive the emails an automation collects", async () => {
+    const ws = people.ada.workspaceId;
+    const caller: Caller = { userId: people.ada.id, displayName: `ada ${suffix}`, entryPoint: "ui" };
+    const ben: Caller = { userId: people.ben.id, displayName: `ben ${suffix}`, entryPoint: "ui" };
+    const digits = suffix.replace(/\D/g, "");
+    const igId = `1786${digits}`;
+    const fan = `lead${digits}`;
+    const key = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64");
+    const setting = (name: string) => (name === "CREDENTIAL_ENCRYPTION_KEY" ? key : "");
+    // beehiiv, as its API answers (developers.beehiiv.com): only "good-key" is accepted.
+    const subscribed: Array<{ auth: string | null; body: Record<string, unknown> }> = [];
+    const answers: number[] = [];
+    // Mailchimp, as its API answers: one account in data center us6 with two audiences.
+    const mailchimp: Array<{ call: string; auth: string | null; body: unknown }> = [];
+    const mailchimpAnswers: number[] = [];
+    const exchanges: URLSearchParams[] = [];
+    const http = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = new URL(String(input));
+      const auth = new Headers(init.headers).get("authorization");
+      if (url.hostname === "api.beehiiv.com") {
+        if (auth !== "Bearer good-key") return new Response(JSON.stringify({ status: 401, errors: [{ message: "Invalid key" }] }), { status: 401 });
+        if (url.pathname === "/v2/publications") return new Response(JSON.stringify({ data: [{ id: "pub_1", name: "Weekly Letter" }] }));
+        if (url.pathname === "/v2/publications/pub_1") return new Response(JSON.stringify({ data: { id: "pub_1", name: "Weekly Letter" } }));
+        if (url.pathname === "/v2/publications/pub_1/automations") {
+          return new Response(JSON.stringify({ data: [{ id: "aut_gift", name: "Send the gift", status: "live", trigger_events: ["api"] }, { id: "aut_welcome", name: "Welcome", status: "live", trigger_events: ["signup"] }] }));
+        }
+        if (url.pathname === "/v2/publications/pub_1/subscriptions" && init.method === "POST") {
+          const status = answers.shift() ?? 200;
+          if (status === 200) subscribed.push({ auth, body: JSON.parse(String(init.body)) });
+          return new Response(JSON.stringify(status === 200 ? { data: { id: "sub_1", status: "validating" } } : { status, errors: [{ message: `jay@example.com is not allowed` }] }), { status });
+        }
+        return new Response(JSON.stringify({ status: 404, errors: [{ message: "Not found" }] }), { status: 404 });
+      }
+      if (url.hostname === "login.mailchimp.com") {
+        if (url.pathname === "/oauth2/token") {
+          const sent = new URLSearchParams(String(init.body));
+          exchanges.push(sent);
+          return sent.get("code") === "good-code" ? new Response(JSON.stringify({ access_token: "mc-token", expires_in: 0, scope: null })) : new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
+        }
+        return auth === "OAuth mc-token" ? new Response(JSON.stringify({ dc: "us6", api_endpoint: "https://us6.api.mailchimp.com", accountname: "Maker Co" })) : new Response("{}", { status: 401 });
+      }
+      if (url.hostname === "us6.api.mailchimp.com") {
+        mailchimp.push({ call: `${init.method ?? "GET"} ${url.pathname}${url.search}`, auth, body: init.body ? JSON.parse(String(init.body)) : null });
+        if (auth !== "Bearer mc-token") return new Response(JSON.stringify({ title: "API Key Invalid", status: 401 }), { status: 401 });
+        if (url.pathname === "/3.0/lists") {
+          return new Response(JSON.stringify({ lists: [{ id: "aud1", name: "Newsletter", double_optin: false, stats: { member_count: 12 } }, { id: "aud2", name: "VIP", double_optin: true, stats: { member_count: 3 } }] }));
+        }
+        if (/^\/3\.0\/lists\/aud[12]$/.test(url.pathname)) return new Response(JSON.stringify({ double_optin: url.pathname.endsWith("aud2") }));
+        if (url.pathname.endsWith("/tags")) return new Response(null, { status: 204 });
+        if (init.method === "PUT") {
+          const status = mailchimpAnswers.shift() ?? 200;
+          return new Response(JSON.stringify(status === 200 ? { id: "m1", status: "pending" } : { title: "Member In Compliance State", status, detail: "jay@example.com is already a list member in compliance state" }), { status });
+        }
+        return new Response(JSON.stringify({ title: "Resource Not Found", status: 404 }), { status: 404 });
+      }
+      // Instagram.
+      if (String(input).includes("is_user_follow_business")) return new Response(JSON.stringify({ is_user_follow_business: true }));
+      return new Response(JSON.stringify({ message_id: `lead-${suffix}-${Math.random()}`, id: "r1" }));
+    }) as typeof fetch;
+    const posts: Array<{ url: string; headers: Record<string, string>; body: string }> = [];
+    const post: SafePost = async (url, headers, body) => (posts.push({ url, headers, body }), { status: 200 });
+    const deps = { sql, setting, http };
+    const leads = { sql, setting, http, post };
+    const [account] = await sql<{ id: string }>(
+      `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, capabilities) VALUES ($1, 'instagram', $2, 'maker', 'Maker', '{}') RETURNING id`,
+      [ws, `ig-lead-${suffix}`],
+    );
+    await sql(`INSERT INTO public.inbox_accounts (connected_account_id, workspace_id, webhook_id, subscribed_at, subscribed_fields) VALUES ($1, $2, $3, now(), '{comments,messages,messaging_postbacks}')`, [account.id, ws, igId]);
+    try {
+      // Connecting beehiiv: a wrong key is the person's to fix; the right one lists its publications.
+      await expect(beehiivPublications(deps, caller, { workspace_id: ws, api_key: "bad-key" })).rejects.toThrow(/didn't accept that key/);
+      expect((await beehiivPublications(deps, caller, { workspace_id: ws, api_key: "good-key" })).publications).toEqual([{ id: "pub_1", name: "Weekly Letter" }]);
+      await expect(connectBeehiiv(deps, caller, { workspace_id: ws, api_key: "good-key", publication_id: "pub_1; DROP" })).rejects.toThrow(/Choose the beehiiv publication/);
+      const { integration: bee } = await connectBeehiiv(deps, caller, { workspace_id: ws, api_key: "good-key", publication_id: "pub_1" });
+      expect(bee).toMatchObject({ kind: "beehiiv", name: "beehiiv: Weekly Letter", is_active: true, config: { publication_id: "pub_1", publication_name: "Weekly Letter" } });
+      // The key is sealed in the database and never comes back.
+      const [stored] = await sql<{ encrypted_payload: string }>(`SELECT encrypted_payload FROM public.integrations WHERE id = $1`, [bee.id]);
+      expect(stored.encrypted_payload).not.toContain("good-key");
+      expect(JSON.stringify(bee)).not.toMatch(/good-key|encrypted_payload/);
+
+      // A webhook: its secret is shown once; an inside address is refused.
+      const hook = await createWebhook(deps, caller, { workspace_id: ws, url: "https://hooks.example.com/lead" });
+      expect(hook.integration).toMatchObject({ kind: "webhook", name: "Webhook: hooks.example.com", config: { url: "https://hooks.example.com/lead" } });
+      expect(hook.signing_secret).toMatch(/^whsec_/);
+      await expect(createWebhook(deps, caller, { workspace_id: ws, url: "https://169.254.169.254/latest" })).rejects.toThrow(/isn't reachable from the internet/);
+      const listed = await listIntegrations(deps, caller, { workspace_id: ws });
+      expect(listed.integrations.map((i) => (i as { name: string }).name)).toEqual(["beehiiv: Weekly Letter", "Webhook: hooks.example.com"]);
+      expect(JSON.stringify(listed)).not.toMatch(/good-key|whsec_|encrypted_payload/);
+      expect((await beehiivAutomations(deps, caller, { integration_id: bee.id })).automations).toEqual([
+        { id: "aut_gift", name: "Send the gift", status: "live", api_trigger: true },
+        { id: "aut_welcome", name: "Welcome", status: "live", api_trigger: false },
+      ]);
+      // Another workspace's person can't see or touch them.
+      await expect(deleteIntegration(deps, ben, { integration_id: bee.id })).rejects.toThrow(/not found/);
+      await expect(beehiivAutomations(deps, ben, { integration_id: bee.id })).rejects.toThrow(/not found/);
+
+      // An automation names where its collected emails go.
+      const inbox = { sql, inbox: { all: true, workspaces: [] } };
+      const fields = { workspace_id: ws, account_id: account.id, name: "Guide", keywords: ["guide"], dm_message: "Hi" };
+      await expect(createAutomation(inbox, caller, { ...fields, lead_destinations: [{ integration_id: bee.id }] })).rejects.toThrow(/turn on collect_email/);
+      await expect(createAutomation(inbox, caller, { ...fields, collect_email: true, lead_destinations: [{ integration_id: hook.integration.id, beehiiv_automation_ids: ["aut_gift"] }] })).rejects.toThrow(/only applies to a beehiiv/);
+      await expect(createAutomation(inbox, caller, { ...fields, collect_email: true, lead_destinations: [{ integration_id: people.ada.id }] })).rejects.toThrow(/not found in this workspace/);
+      const { automation } = await createAutomation(inbox, caller, {
+        ...fields, collect_email: true, lead_destinations: [{ integration_id: bee.id, beehiiv_automation_ids: ["aut_gift"] }, { integration_id: hook.integration.id }],
+      });
+      expect((automation as unknown as { lead_destinations: unknown[] }).lead_destinations).toEqual([
+        { integration_id: bee.id, kind: "beehiiv", name: "beehiiv: Weekly Letter", is_active: true, beehiiv_automation_ids: ["aut_gift"], mailchimp_tags: [] },
+        { integration_id: hook.integration.id, kind: "webhook", name: "Webhook: hooks.example.com", is_active: true, beehiiv_automation_ids: [], mailchimp_tags: [] },
+      ]);
+      // An edit that doesn't mention them leaves them as they are.
+      const { automation: renamed } = await updateAutomation(inbox, caller, { automation_id: automation.id, name: "Free guide" });
+      expect((renamed as unknown as { lead_destinations: unknown[] }).lead_destinations).toHaveLength(2);
+
+      // Someone comments, taps and gives their email: a lead is queued for each integration, once.
+      const flow = { sql, http, setting: () => "", token: async () => "tok", linkBase: "https://www.postsocial.xyz" };
+      const deliver = async (event: Record<string, unknown>) => {
+        await storeEvents(sql, [{ platform: "instagram", entryId: igId, field: "messages", payload: { recipient: { id: igId }, timestamp: Date.now(), ...event } }]);
+        await runInboxSweep(flow);
+      };
+      expect(await answerComment(flow, igId, { id: `lc-${suffix}`, text: "guide", from: { id: fan, username: "jay" }, media: { id: "p9" } })).toBe("sent");
+      const [run] = await sql<{ id: string }>(`SELECT id FROM public.automation_runs WHERE automation_id = $1`, [automation.id]);
+      await deliver({ sender: { id: fan }, postback: { mid: `lpb-${suffix}`, title: "Send it to me", payload: `flow:${run.id}` } });
+      await deliver({ sender: { id: fan }, message: { mid: `lin-${suffix}`, text: "jay@example.com" } });
+      const queue = () => sql<{ kind: string; status: string; attempts: number; error: string | null; due: boolean; test: boolean }>(
+        `SELECT i.kind, d.status, d.attempts, d.error, d.next_attempt_at <= now() AS due, d.contact_id IS NULL AS test
+         FROM public.lead_deliveries d JOIN public.integrations i ON i.id = d.integration_id WHERE d.workspace_id = $1 ORDER BY d.created_at, i.kind`,
+        [ws],
+      );
+      expect(await queue()).toEqual([
+        { kind: "beehiiv", status: "queued", attempts: 0, error: null, due: true, test: false },
+        { kind: "webhook", status: "queued", attempts: 0, error: null, due: true, test: false },
+      ]);
+
+      // beehiiv is busy the first time: the webhook's lead goes, beehiiv's waits and is tried again.
+      answers.push(429);
+      expect(await runLeadDeliveries(leads)).toBe(1);
+      expect(await queue()).toEqual([
+        { kind: "beehiiv", status: "queued", attempts: 1, error: "beehiiv answered 429.", due: false, test: false },
+        { kind: "webhook", status: "sent", attempts: 1, error: null, due: true, test: false },
+      ]);
+      expect(await runLeadDeliveries(leads)).toBe(0); // not due yet
+      await sql(`UPDATE public.lead_deliveries SET next_attempt_at = now() WHERE integration_id = $1`, [bee.id]);
+      expect(await runLeadDeliveries(leads)).toBe(1);
+      expect(subscribed).toEqual([{
+        auth: "Bearer good-key",
+        body: { email: "jay@example.com", reactivate_existing: false, send_welcome_email: false, utm_source: "postsocial", utm_medium: "instagram", utm_campaign: "Free guide", automation_ids: ["aut_gift"] },
+      }]);
+
+      // What the webhook got: the lead, signed with the secret shown at creation.
+      expect(posts).toHaveLength(1);
+      expect(posts[0].url).toBe("https://hooks.example.com/lead");
+      expect(posts[0].headers["X-PostSocial-Signature"]).toBe(webhookSignature(hook.signing_secret, Number(posts[0].headers["X-PostSocial-Timestamp"]), posts[0].body));
+      expect(JSON.parse(posts[0].body)).toMatchObject({
+        event: "lead.created", lead: { email: "jay@example.com", username: "jay", platform: "instagram" },
+        automation: { id: automation.id, name: "Free guide", keywords: ["guide"] }, account: { platform: "instagram", handle: "maker" }, comment: { text: "guide", platform_post_id: "p9" },
+      });
+      expect(JSON.parse(posts[0].body).test).toBeUndefined();
+
+      // The automation's activity and the Integrations page show it arrived.
+      const shown = await getAutomation(inbox, caller, { automation_id: automation.id });
+      expect((shown.activity[0] as { deliveries: unknown[] }).deliveries).toEqual([
+        { integration: "beehiiv: Weekly Letter", kind: "beehiiv", status: "sent", error: null },
+        { integration: "Webhook: hooks.example.com", kind: "webhook", status: "sent", error: null },
+      ]);
+      expect((await listIntegrations(deps, caller, { workspace_id: ws })).integrations).toMatchObject([
+        { kind: "beehiiv", leads_sent: 1, leads_failed: 0, automations: 1, last_error: null },
+        { kind: "webhook", leads_sent: 1, leads_failed: 0, automations: 1, last_error: null },
+      ]);
+
+      // A test goes to a webhook with made-up values; beehiiv takes no tests (it would add a subscriber).
+      await expect(testIntegration(deps, caller, { integration_id: bee.id })).rejects.toThrow(/tests are for webhooks only/);
+      await testIntegration(deps, caller, { integration_id: hook.integration.id });
+      expect(await runLeadDeliveries(leads)).toBe(1);
+      expect(JSON.parse(posts[1].body)).toMatchObject({ test: true, lead: { email: "test@example.com" } });
+      // A test doesn't count as a lead.
+      expect((await listIntegrations(deps, caller, { workspace_id: ws })).integrations[1]).toMatchObject({ leads_sent: 1 });
+
+      // beehiiv refusing an address is final, and its reason is kept without the address.
+      await sql(`UPDATE public.lead_deliveries SET status = 'queued', next_attempt_at = now() WHERE integration_id = $1`, [bee.id]);
+      answers.push(400);
+      expect(await runLeadDeliveries(leads)).toBe(0);
+      expect((await queue())[0]).toMatchObject({ kind: "beehiiv", status: "failed", error: "beehiiv refused it: the address is not allowed" });
+      expect((await listIntegrations(deps, caller, { workspace_id: ws })).integrations[0]).toMatchObject({ last_error: "beehiiv refused it: the address is not allowed" });
+
+      // Paused: nothing new is queued for it. Removed: the automation no longer names it.
+      await updateIntegration(deps, caller, { integration_id: hook.integration.id, is_active: false });
+      await sql(`UPDATE public.automation_runs SET stage = 'email', email_at = NULL, completed_at = NULL WHERE id = $1`, [run.id]);
+      await sql(`DELETE FROM public.lead_deliveries WHERE workspace_id = $1`, [ws]);
+      await deliver({ sender: { id: fan }, message: { mid: `lin2-${suffix}`, text: "jay@example.com" } });
+      expect((await queue()).map((d) => d.kind)).toEqual(["beehiiv"]);
+
+      // Mailchimp: connected by signing in there, where its app's settings are in place.
+      const mc = { ...deps, webAppUrl: "https://dev.postsocial.xyz/", setting: (name: string) => ({ CREDENTIAL_ENCRYPTION_KEY: key, MAILCHIMP_CLIENT_ID: "mc-id", MAILCHIMP_CLIENT_SECRET: "mc-secret" })[name] ?? "" };
+      expect((await listIntegrations(deps, caller, { workspace_id: ws })).available).toEqual({ beehiiv: true, webhook: true, mailchimp: false });
+      expect((await listIntegrations(mc, caller, { workspace_id: ws })).available.mailchimp).toBe(true);
+      await expect(mailchimpStart(deps, caller, { workspace_id: ws })).rejects.toThrow(/can't be connected here yet/);
+      // An AI agent can't sign in at Mailchimp: connecting is on the web page.
+      const agent: Caller = { kind: "key", credentialId: people.ada.id, workspaceId: ws, actorId: people.ada.id, mode: "live", displayName: "Claude", entryPoint: "mcp" };
+      await expect(mailchimpStart(mc, agent, { workspace_id: ws })).rejects.toThrow(/on the Integrations page/);
+      const signIn = new URL((await mailchimpStart(mc, caller, { workspace_id: ws })).url);
+      expect(`${signIn.origin}${signIn.pathname}`).toBe("https://login.mailchimp.com/oauth2/authorize");
+      expect(Object.fromEntries(signIn.searchParams)).toMatchObject({ response_type: "code", client_id: "mc-id", redirect_uri: "https://dev.postsocial.xyz/oauth/mailchimp/callback" });
+      const state = signIn.searchParams.get("state")!;
+      expect(state).not.toContain(ws);
+      // Only the person who started can finish, within 15 minutes, with the state as it was sent.
+      await expect(mailchimpFinish(mc, ben, { code: "good-code", state })).rejects.toThrow(/has expired/);
+      await expect(mailchimpFinish(mc, caller, { code: "good-code", state: `${state.slice(0, -6)}AAAAAA` })).rejects.toThrow(/has expired/);
+      await expect(mailchimpFinish(mc, caller, { code: "good-code", state }, () => Date.now() + 16 * 60_000)).rejects.toThrow(/has expired/);
+      await expect(mailchimpFinish(mc, caller, { code: "bad-code", state })).rejects.toThrow(/didn't finish the sign-in/);
+      const connected = await mailchimpFinish(mc, caller, { code: "good-code", state });
+      expect(connected.integration).toMatchObject({
+        kind: "mailchimp", name: "Mailchimp: Newsletter",
+        config: { account_name: "Maker Co", api_endpoint: "https://us6.api.mailchimp.com", audience_id: "aud1", audience_name: "Newsletter" },
+      });
+      expect(Object.fromEntries(exchanges.at(-1)!)).toEqual({ grant_type: "authorization_code", client_id: "mc-id", client_secret: "mc-secret", redirect_uri: "https://dev.postsocial.xyz/oauth/mailchimp/callback", code: "good-code" });
+      expect(JSON.stringify(connected)).not.toMatch(/mc-token|mc-secret|encrypted_payload/);
+
+      // The audience can be changed to another of the account's; the name follows.
+      const chosen = await mailchimpAudiences(mc, caller, { integration_id: connected.integration.id });
+      expect(chosen).toEqual({ audience_id: "aud1", audiences: [{ id: "aud1", name: "Newsletter", members: 12, double_optin: false }, { id: "aud2", name: "VIP", members: 3, double_optin: true }] });
+      await expect(setMailchimpAudience(mc, caller, { integration_id: connected.integration.id, audience_id: "someone-elses" })).rejects.toThrow(/Choose one of this Mailchimp account's audiences/);
+      await expect(setMailchimpAudience(mc, caller, { integration_id: bee.id, audience_id: "aud2" })).rejects.toThrow(/isn't a Mailchimp connection/);
+      await expect(setMailchimpAudience(mc, ben, { integration_id: connected.integration.id, audience_id: "aud2" })).rejects.toThrow(/not found/);
+      expect((await setMailchimpAudience(mc, caller, { integration_id: connected.integration.id, audience_id: "aud2" })).integration).toMatchObject({ name: "Mailchimp: VIP", config: { audience_id: "aud2", audience_name: "VIP" } });
+
+      // An automation sends its emails there, with tags. Tags belong to Mailchimp only.
+      await expect(updateAutomation(inbox, caller, { automation_id: automation.id, lead_destinations: [{ integration_id: bee.id, mailchimp_tags: ["guide"] }] })).rejects.toThrow(/only applies to a Mailchimp/);
+      const { automation: toMailchimp } = await updateAutomation(inbox, caller, { automation_id: automation.id, lead_destinations: [{ integration_id: connected.integration.id, mailchimp_tags: ["guide", " vip "] }] });
+      expect((toMailchimp as unknown as { lead_destinations: unknown[] }).lead_destinations).toEqual([
+        { integration_id: connected.integration.id, kind: "mailchimp", name: "Mailchimp: VIP", is_active: true, beehiiv_automation_ids: [], mailchimp_tags: ["guide", "vip"] },
+      ]);
+      await sql(`UPDATE public.automation_runs SET stage = 'email', email_at = NULL, completed_at = NULL WHERE id = $1`, [run.id]);
+      await sql(`DELETE FROM public.lead_deliveries WHERE workspace_id = $1`, [ws]);
+      await deliver({ sender: { id: fan }, message: { mid: `lin5-${suffix}`, text: "Jay@Example.com" } });
+      expect((await queue()).map((d) => d.kind)).toEqual(["mailchimp"]);
+      // Mailchimp refusing an address is final; its reason is kept by title, without the address.
+      mailchimpAnswers.push(400);
+      expect(await runLeadDeliveries(leads)).toBe(0);
+      expect((await queue())[0]).toMatchObject({ status: "failed", error: "Mailchimp refused the address: Member In Compliance State" });
+      // Accepted: the person is added as pending (this audience confirms by email), then tagged.
+      await sql(`UPDATE public.lead_deliveries SET status = 'queued', next_attempt_at = now() WHERE workspace_id = $1`, [ws]);
+      mailchimp.length = 0;
+      expect(await runLeadDeliveries(leads)).toBe(1);
+      const memberPath = `/3.0/lists/aud2/members/${createHash("md5").update("jay@example.com").digest("hex")}`;
+      expect(mailchimp).toEqual([
+        { call: "GET /3.0/lists/aud2?fields=double_optin", auth: "Bearer mc-token", body: null },
+        { call: `PUT ${memberPath}`, auth: "Bearer mc-token", body: { email_address: "jay@example.com", status_if_new: "pending" } },
+        { call: `POST ${memberPath}/tags`, auth: "Bearer mc-token", body: { tags: [{ name: "guide", status: "active" }, { name: "vip", status: "active" }] } },
+      ]);
+      // Tests stay webhook-only: a test would add a made-up person to the audience.
+      await expect(testIntegration(deps, caller, { integration_id: connected.integration.id })).rejects.toThrow(/tests are for webhooks only/);
+      await updateAutomation(inbox, caller, { automation_id: automation.id, lead_destinations: [{ integration_id: bee.id }, { integration_id: hook.integration.id }] });
+
+      await deleteIntegration(deps, caller, { integration_id: hook.integration.id });
+      const after = await getAutomation(inbox, caller, { automation_id: automation.id });
+      expect((after.automation as { lead_destinations: Array<{ kind: string }> }).lead_destinations.map((d) => d.kind)).toEqual(["beehiiv"]);
+    } finally {
+      await sql(`DELETE FROM public.connected_accounts WHERE id = $1`, [account.id]);
+      await sql(`DELETE FROM public.integrations WHERE workspace_id = $1`, [ws]);
+      await sql(`DELETE FROM public.automation_people WHERE workspace_id = $1 AND person_id = $2`, [ws, fan]);
     }
   }, 60_000);
 

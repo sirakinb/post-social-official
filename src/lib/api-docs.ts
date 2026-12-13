@@ -61,6 +61,8 @@ export function llmsText() {
     "- Comments and DMs come from the person's connected Instagram accounts and Facebook Pages: list_comments, list_conversations, list_contacts.",
     "- Replies go to real people, so send only what the person asked for: reply_to_comment, dm_commenter (one DM per comment, within 7 days of it: check can_dm) and send_message (only within 24 hours of the person's last message: check can_reply).",
     `- create_automation sets up comment-to-DM: when someone comments a keyword, Post Social DMs them. Only when the person asked for it. What automated DMs cost: ${SITE}/docs/billing`,
+    "- An automation can run steps after the first DM: require_follow (Instagram) sends the links only to people who follow the account, collect_email asks for their email and saves it on the contact. The first DM then carries a button, and the links go with reward_message once the steps are passed. get_automation shows how far each person got and the emails collected.",
+    "- Collected emails can go to the person's own tools: list_integrations shows the beehiiv publications, Mailchimp audiences and webhooks they connected, and an automation's lead_destinations names the ones its emails go to. create_webhook adds a webhook; beehiiv and Mailchimp are connected by the person on the Integrations page (never ask for an API key in chat).",
     "",
     "## Video covers",
     `- ${VIDEO_COVERS_HELP}`,

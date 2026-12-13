@@ -22,14 +22,15 @@ type Row = BillingOverview["workspaces"][number];
 const row = (over: Partial<Row>): Row => ({
   id: "w", name: "Workspace", created: "2026-11-01", owner_email: "someone@example.com", internal: false, plan: "free", comped: false, card: "none", subscription_status: null,
   accounts: { connected: 0, billed: null, monthly: 0 },
+  posts: 0,
   x: { posts: 0, link_posts: 0, charged: 0, limit: 0, percent: null, cost: 0 },
-  dms: { people: 0, billable_people: 0, charged: 0, limit: null, people_limit: 100, percent: 0 },
+  dms: { sent: 0, people: 0, billable_people: 0, charged: 0, limit: null, people_limit: 100, percent: 0 },
   attention: [],
   expected: zero,
   paid: { this_month: zero, all_time: zero, invoices: 0, last_paid: null, unpaid: 0 },
   ...over,
 });
-const totals = (over: Partial<BillingOverview["totals"]["all"]>) => ({ workspaces: 0, with_card: 0, need_attention: 0, expected: zero, paid_this_month: zero, paid_all_time: zero, unpaid: 0, x_cost: 0, x_charged: 0, ...over });
+const totals = (over: Partial<BillingOverview["totals"]["all"]>) => ({ workspaces: 0, with_card: 0, need_attention: 0, expected: zero, paid_this_month: zero, paid_all_time: zero, unpaid: 0, x_cost: 0, x_charged: 0, posts: 0, dms_sent: 0, ...over });
 
 const overview: BillingOverview = {
   month: "2026-12",
@@ -46,17 +47,19 @@ const overview: BillingOverview = {
     { month: "2026-10", outside: zero, all: { accounts: 5, x: 0, dms: 0, total: 5 } },
   ],
   removed_workspaces: { customers: 1, paid_all_time: { accounts: 5, x: 0, dms: 0, total: 5 } },
+  other_payments: { invoices: 12, paid: 6500 },
   workspaces: [
     row({ id: "w-free", name: "Free one", owner_email: "free@example.com", attention: ["Automated DMs paused: needs a card"] }),
     row({
       id: "w-paying", name: "Paying one", owner_email: "pat@customer.example", plan: "paid", card: "working",
       accounts: { connected: 4, billed: 4, monthly: 10 },
+      posts: 42,
       x: { posts: 10, link_posts: 2, charged: 0.9, limit: 10, percent: 9, cost: 0.82 },
-      dms: { people: 300, billable_people: 300, charged: 4, limit: 10, people_limit: 600, percent: 50 },
+      dms: { sent: 350, people: 300, billable_people: 300, charged: 4, limit: 10, people_limit: 600, percent: 50 },
       expected: { accounts: 10, x: 0.9, dms: 4, total: 14.9 },
       paid: { this_month: { accounts: 10, x: 1, dms: 0.4, total: 11.4 }, all_time: { accounts: 30, x: 6, dms: 4, total: 40 }, invoices: 3, last_paid: "2026-12-02T01:00:00.000Z", unpaid: 0 },
     }),
-    row({ id: "w-ours", name: "Our test", owner_email: "tester@postsocial.example", internal: true, plan: "tester", comped: true, card: "not_billed" }),
+    row({ id: "w-ours", name: "Our test", owner_email: "tester@postsocial.example", internal: true, plan: "tester", comped: true, card: "not_billed", dms: { sent: 1, people: 1, billable_people: 0, charged: 0, limit: null, people_limit: null, percent: null } }),
   ],
 };
 
@@ -104,7 +107,10 @@ describe("Billing, all customers", () => {
     expect(paying.getByText("pat@customer.example")).toBeInTheDocument();
     expect(paying.getByText("Card on file")).toBeInTheDocument();
     expect(paying.getByText("$0.90 of $10.00")).toBeInTheDocument();
-    expect(paying.getByText("$4.00 · limit 600 people")).toBeInTheDocument();
+    // Posts on every platform, then X posts; DMs sent, with the people billed for below.
+    expect(paying.getByText("42")).toBeInTheDocument();
+    expect(paying.getByText("350")).toBeInTheDocument();
+    expect(paying.getByText("300 of 600 people · $4.00")).toBeInTheDocument();
     expect(paying.getByText("$14.90")).toBeInTheDocument();
     expect(paying.getByText("$40.00")).toBeInTheDocument();
     expect(paying.getByText("3 payments")).toBeInTheDocument();
@@ -114,13 +120,18 @@ describe("Billing, all customers", () => {
     const months = within(section("Paid by month"));
     expect(months.getByText("December 2026")).toBeInTheDocument();
     expect(months.queryByText("October 2026")).not.toBeInTheDocument();
+    // The Stripe account's other payments are named, never added in.
+    expect(months.getByText("Leaves out $6,500.00 from 12 payments in the same Stripe account that aren't for Post Social.")).toBeInTheDocument();
   });
 
   it("adds our own workspaces and removed ones when asked", async () => {
     await show({ show: "everyone" });
     expect(within(section("Totals")).getByText("$60.00")).toBeInTheDocument();
     const list = within(section("Workspaces"));
-    expect(within(list.getByText("Our test").closest("tr")!).getByText("Ours")).toBeInTheDocument();
+    const ours = within(list.getByText("Our test").closest("tr")!);
+    expect(ours.getByText("Ours")).toBeInTheDocument();
+    // Not billed, so no limit to show.
+    expect(ours.getByText("1 person · $0.00")).toBeInTheDocument();
     expect(within(section("Paid by month")).getByText("October 2026")).toBeInTheDocument();
     expect(screen.getByText(/\$5\.00 from 1 Stripe customer whose workspace no longer exists/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "With our own" })).toHaveAttribute("aria-current", "page");

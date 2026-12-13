@@ -10,12 +10,12 @@ const automation = {
 };
 
 // A stand-in database for one account and one automation; records every write.
-function fakeSql(opts: { alreadySent?: number; claimed?: boolean; platform?: string; counted?: string | Error } = {}) {
+function fakeSql(opts: { alreadySent?: number; claimed?: boolean; platform?: string; counted?: string | Error; rule?: Record<string, unknown> } = {}) {
   const acct = { ...account, platform: opts.platform ?? "instagram", ...(opts.platform === "facebook" ? { external_account_id: "page1", webhook_id: "page1" } : {}), ...(opts.platform === "threads" ? { external_account_id: "t1", webhook_id: "t1", handle: "maker" } : {}) };
   const writes: Array<{ query: string; params: unknown[] }> = [];
   const sql = (async (query: string, params: unknown[]) => {
     if (query.includes("FROM public.connected_accounts a LEFT JOIN public.inbox_accounts")) return [acct];
-    if (query.includes("FROM public.comment_automations WHERE connected_account_id")) return [automation];
+    if (query.includes("FROM public.comment_automations WHERE connected_account_id")) return [{ ...automation, ...opts.rule }];
     if (query.includes("count(*)::int AS n FROM public.automation_runs")) return [{ n: opts.alreadySent ?? 0 }];
     if (query.includes("INSERT INTO public.automation_runs")) {
       writes.push({ query, params });
@@ -76,6 +76,24 @@ describe("comment-to-DM", () => {
     // The DM also shows in the commenter's conversation, marked as sent by the automation.
     const logged = db.writes.find((w) => w.query.includes("INSERT INTO public.messages"))!;
     expect(logged.params.slice(2, 7)).toEqual(["out", "m1", "Hi @jay, here you go", "[]", "automation"]);
+  });
+
+  it("with steps, the first DM carries one tap button and the links wait for the reward message", async () => {
+    const db = fakeSql({ rule: { collect_email: true, opening_button: "Yes please" } });
+    const graph = fakeGraph();
+    expect(await answerComment(deps(db, graph), "1784", comment)).toBe("sent");
+    const message = (graph.calls[0].body as { recipient: unknown; message: { attachment: { payload: { text: string; buttons: unknown[] } } } });
+    expect(message.recipient).toEqual({ comment_id: "c1" });
+    expect(message.message.attachment.payload).toEqual({ template_type: "button", text: "Hi @jay, here you go", buttons: [{ type: "postback", title: "Yes please", payload: "flow:run1" }] });
+    expect(db.writes.some((w) => w.query.includes("INSERT INTO public.tracked_links"))).toBe(false);
+    // The run waits for the tap.
+    const done = db.writes.find((w) => w.query.includes("UPDATE public.automation_runs SET status"))!;
+    expect(done.query).toContain("stage = CASE WHEN $2 = 'sent' THEN 'opened' END");
+    expect(done.params.slice(1)).toEqual(["sent", null, "Hi @jay, here you go", "sent"]);
+    // Without steps nothing about the run's stage is written.
+    const plain = fakeSql();
+    await answerComment(deps(plain, fakeGraph()), "1784", comment);
+    expect(plain.writes.find((w) => w.query.includes("UPDATE public.automation_runs SET status"))!.query).not.toContain("stage");
   });
 
   it("never answers the account's own comments", async () => {
@@ -173,10 +191,26 @@ describe("comment-to-DM", () => {
     expect(await subscribeAccounts(deps(db, graph))).toBe(1);
     expect(graph.calls.map((c) => c.url)).toEqual([
       "https://graph.instagram.com/v25.0/me?fields=user_id,username",
-      "https://graph.instagram.com/v25.0/me/subscribed_apps?subscribed_fields=comments,messages",
+      "https://graph.instagram.com/v25.0/me/subscribed_apps?subscribed_fields=comments,messages,messaging_postbacks",
     ]);
     const saved = db.writes.find((w) => w.query.includes("SET webhook_id"))!;
+    expect(saved.params).toEqual(["acc", "1784", ["comments", "messages", "messaging_postbacks"]]);
+  });
+
+  it("keeps comments and DMs arriving when Instagram refuses the button-tap field, and tries the full list again a day later", async () => {
+    const db = fakeSql();
+    const urls: string[] = [];
+    const http = (async (url: string) => {
+      urls.push(String(url));
+      if (String(url).includes("me?fields=user_id")) return new Response(JSON.stringify({ user_id: "1784" }));
+      if (String(url).includes("messaging_postbacks")) return new Response(JSON.stringify({ error: { message: "Invalid field" } }), { status: 400 });
+      return new Response(JSON.stringify({ success: true }));
+    }) as typeof fetch;
+    expect(await subscribeAccounts({ ...deps(db, fakeGraph()), http })).toBe(1);
+    expect(urls.at(-1)).toBe("https://graph.instagram.com/v25.0/me/subscribed_apps?subscribed_fields=comments,messages");
+    const saved = db.writes.find((w) => w.query.includes("SET webhook_id"))!;
     expect(saved.params).toEqual(["acc", "1784", ["comments", "messages"]]);
+    expect(saved.query).toContain("next_attempt_at = now() + interval '1 day'");
   });
 
   it("takes the webhook id over from a disconnected copy of the account, e.g. one moved to another workspace", async () => {
@@ -196,7 +230,7 @@ describe("comment-to-DM", () => {
     expect(db.writes[release].query).toContain("a.health = 'disconnected'");
     expect(db.writes[release].params).toEqual(["acc", "1784"]);
     expect(release).toBeLessThan(claim);
-    expect(db.writes[claim].params).toEqual(["acc", "1784", ["comments", "messages"]]);
+    expect(db.writes[claim].params).toEqual(["acc", "1784", ["comments", "messages", "messaging_postbacks"]]);
     expect(logs).toContainEqual(["inbox webhook taken over", { account: "acc", from: ["old-acc"] }]);
   });
 
