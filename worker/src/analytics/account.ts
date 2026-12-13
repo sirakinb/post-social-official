@@ -9,7 +9,7 @@ import type { Platform, Settings } from "../../../backend/lib/connections/platfo
 import { purgeYouTubeStats } from "../../../backend/lib/youtube/stored";
 import { accountToken } from "../credentials";
 import { parseJson } from "../json";
-import { BLUESKY_APPVIEW, REEL_WATCH_METRICS, reelWatchStats } from "./platforms";
+import { BLUESKY_APPVIEW, FB_WATCH_METRICS, REEL_WATCH_METRICS, fbWatchStats, reelWatchStats } from "./platforms";
 import { TRAFFIC_SOURCES, pacificDay, reportRows, reportUrl } from "./youtube-analytics";
 
 export { purgeYouTubeStats };
@@ -29,8 +29,8 @@ export type AccountPost = {
   reposts?: number;
   quotes?: number;
   reach?: number;
-  // How long it was watched, where the platform says: Instagram Reels (no percent) and
-  // YouTube videos.
+  // How long it was watched, where the platform says: YouTube videos, and Instagram Reels
+  // and Facebook videos (no percent).
   watchMinutes?: number;
   avgViewSeconds?: number;
   avgViewPercent?: number;
@@ -230,12 +230,33 @@ async function fbMetric(ctx: ReadContext, token: string, path: string, names: st
   return undefined;
 }
 
+// How long a Page's video or Reel was watched. Facebook keeps these numbers on the video
+// (found through the post's attachment, or the number in a Reel's link), under one pair of
+// names for Reels and another for other videos; a post's own insights know the Reel pair
+// too, which is what is left to ask when the video can't be found or won't answer. The
+// first answer with a number is kept.
+async function fbWatchTime(ctx: ReadContext, token: string, postId: string, attached: unknown, permalink: string | null): Promise<{ watchMinutes?: number; avgViewSeconds?: number }> {
+  const inLink = /\/reel\/(\d+)/.exec(permalink ?? "")?.[1];
+  const videoId = typeof attached === "string" || typeof attached === "number" ? String(attached) : inLink;
+  const onVideo = (kind: "reel" | "video") => `${FB}/${videoId}/video_insights?metric=${FB_WATCH_METRICS[kind]}`;
+  const urls = [
+    ...(videoId ? (inLink ? [onVideo("reel"), onVideo("video")] : [onVideo("video"), onVideo("reel")]) : []),
+    `${FB}/${postId}/insights?metric=${FB_WATCH_METRICS.reel}&period=lifetime`,
+  ];
+  for (const url of urls) {
+    const body = await tryOr(() => getJson(ctx.http, withToken(url, token)));
+    const w = body ? fbWatchStats(insightValues(body)) : {};
+    if (w.watch_minutes !== undefined || w.avg_view_seconds !== undefined) return { watchMinutes: w.watch_minutes, avgViewSeconds: w.avg_view_seconds };
+  }
+  return {};
+}
+
 async function facebook(ctx: ReadContext): Promise<AccountRead> {
   const token = await ctx.token();
   const items = await graphList(
     ctx,
     withToken(
-      `${FB}/${ctx.externalId}/published_posts?fields=id,message,created_time,permalink_url,attachments{media_type},reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0),shares&since=${sinceUnix(ctx)}&limit=50`,
+      `${FB}/${ctx.externalId}/published_posts?fields=id,message,created_time,permalink_url,attachments{media_type,target},reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0),shares&since=${sinceUnix(ctx)}&limit=50`,
       token,
     ),
     "created_time",
@@ -258,6 +279,9 @@ async function facebook(ctx: ReadContext): Promise<AccountRead> {
       insightCalls++;
       post.views = await fbMetric(ctx, token, post.platformPostId, ["post_media_view", "post_impressions"]);
       if (post.views !== undefined) post.reach = await fbMetric(ctx, token, post.platformPostId, ["post_total_media_view_unique", "post_impressions_unique"]);
+      if (post.views !== undefined && post.format === "video") {
+        Object.assign(post, await fbWatchTime(ctx, token, post.platformPostId, p.attachments?.data?.[0]?.target?.id, post.permalink));
+      }
     }
     posts.push(post);
   }

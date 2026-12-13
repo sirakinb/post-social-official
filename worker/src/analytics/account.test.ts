@@ -124,6 +124,75 @@ describe("reading a whole Facebook Page", () => {
   });
 });
 
+describe("reading a whole Facebook Page: watch time", () => {
+  const post = (id: string, more: Record<string, unknown>) => ({ id, created_time: ago(2), reactions: { summary: { total_count: 1 } }, comments: { summary: { total_count: 0 } }, ...more });
+  const views = (id: string): [RegExp, unknown] => [new RegExp(`${id}/insights\\?metric=post_media_view`), { data: [{ name: "post_media_view", values: [{ value: 500 }] }] }];
+  const ms = (total: string, average: string, totalMs: number, averageMs: number) => ({ data: [{ name: total, period: "lifetime", values: [{ value: totalMs }] }, { name: average, period: "lifetime", values: [{ value: averageMs }] }] });
+
+  it("reads how long every Reel and video on the Page was watched, from the video itself, in minutes and seconds", async () => {
+    const { http, calls } = fakeHttp([
+      [/published_posts\?fields=[^&]*attachments\{media_type,target\}/, { data: [
+        post("pg_reel", { permalink_url: "https://www.facebook.com/reel/900/", attachments: { data: [{ media_type: "video", target: { id: "900" } }] } }),
+        post("pg_video", { permalink_url: "https://www.facebook.com/page/videos/901/", attachments: { data: [{ media_type: "video", target: { id: "901" } }] } }),
+        post("pg_photo", { permalink_url: "https://www.facebook.com/photo/902", attachments: { data: [{ media_type: "photo", target: { id: "902" } }] } }),
+      ] }],
+      views("pg_reel"), views("pg_video"), views("pg_photo"),
+      [/\/900\/video_insights\?metric=post_video_view_time,post_video_avg_time_watched/, ms("post_video_view_time", "post_video_avg_time_watched", 7_614_000, 8_460)],
+      [/\/901\/video_insights\?metric=total_video_view_total_time,total_video_avg_time_watched/, ms("total_video_view_total_time", "total_video_avg_time_watched", 1_800_000, 20_000)],
+    ]);
+    const read = await ACCOUNT_READERS.facebook!(ctx(http, "page1"));
+    expect(read.posts.map((p) => [p.platformPostId, p.format, p.views, p.watchMinutes, p.avgViewSeconds])).toEqual([
+      ["pg_reel", "video", 500, 126.9, 8.5],
+      ["pg_video", "video", 500, 30, 20],
+      ["pg_photo", "photo", 500, undefined, undefined],
+    ]);
+    // One call each: a Reel is asked by the Reel names first, another video by the video names. A photo isn't asked.
+    expect(calls.filter((c) => /video_insights|post_video_view_time/.test(c)).map((c) => c.replace(/^GET https:\/\/graph\.facebook\.com\/v25\.0\//, "").replace(/&access_token=.*/, ""))).toEqual([
+      "900/video_insights?metric=post_video_view_time,post_video_avg_time_watched",
+      "901/video_insights?metric=total_video_view_total_time,total_video_avg_time_watched",
+    ]);
+  });
+
+  it("finds a Reel's video by the number in its link, tries the other names, then the post's own insights", async () => {
+    const { http } = fakeHttp([
+      [/published_posts/, { data: [
+        // A Reel whose link doesn't say so: the video names come back empty, the Reel names answer.
+        post("pg_a", { permalink_url: "https://www.facebook.com/page/posts/1", attachments: { data: [{ media_type: "video", target: { id: "910" } }] } }),
+        // No video id on the attachment: a Reel's link carries it.
+        post("pg_b", { permalink_url: "https://www.facebook.com/reel/911/", attachments: { data: [{ media_type: "video" }] } }),
+        // No video id anywhere: only the post's own insights are left.
+        post("pg_f", { permalink_url: "https://www.facebook.com/page/posts/2", attachments: { data: [{ media_type: "video" }] } }),
+      ] }],
+      views("pg_a"), views("pg_b"), views("pg_f"),
+      [/\/911\/video_insights\?metric=post_video_view_time/, ms("post_video_view_time", "post_video_avg_time_watched", 240_000, 4_000)],
+      [/\/910\/video_insights\?metric=total_video_view_total_time/, { data: [] }],
+      [/\/910\/video_insights\?metric=post_video_view_time/, ms("post_video_view_time", "post_video_avg_time_watched", 600_000, 5_000)],
+      [/pg_f\/insights\?metric=post_video_view_time,post_video_avg_time_watched&period=lifetime/, ms("post_video_view_time", "post_video_avg_time_watched", 120_000, 3_000)],
+    ]);
+    const read = await ACCOUNT_READERS.facebook!(ctx(http, "page1"));
+    expect(read.posts.map((p) => [p.platformPostId, p.watchMinutes, p.avgViewSeconds])).toEqual([["pg_a", 10, 5], ["pg_b", 4, 4], ["pg_f", 2, 3]]);
+  });
+
+  it("keeps a video's views when Facebook won't give its watch time or has none (a zero), and skips it when views can't be read", async () => {
+    const { http, calls } = fakeHttp([
+      [/published_posts/, { data: [
+        post("pg_c", { permalink_url: "https://www.facebook.com/reel/920/", attachments: { data: [{ media_type: "video", target: { id: "920" } }] } }),
+        post("pg_d", { permalink_url: "https://www.facebook.com/reel/921/", attachments: { data: [{ media_type: "video", target: { id: "921" } }] } }),
+        post("pg_e", { permalink_url: "https://www.facebook.com/reel/922/", attachments: { data: [{ media_type: "video", target: { id: "922" } }] } }),
+      ] }],
+      views("pg_c"), views("pg_d"), // pg_e: no insights at all
+      [/\/921\/video_insights\?metric=post_video_view_time/, ms("post_video_view_time", "post_video_avg_time_watched", 0, 0)],
+    ]);
+    const read = await ACCOUNT_READERS.facebook!(ctx(http, "page1"));
+    expect(read.posts.map((p) => [p.platformPostId, p.views, p.watchMinutes, p.avgViewSeconds])).toEqual([
+      ["pg_c", 500, undefined, undefined],
+      ["pg_d", 500, undefined, undefined],
+      ["pg_e", undefined, undefined, undefined],
+    ]);
+    expect(calls.some((c) => c.includes("/922/video_insights") || c.includes("pg_e/insights?metric=post_video_view_time"))).toBe(false);
+  });
+});
+
 describe("reading a whole Threads account", () => {
   it("skips reposts, reads recent posts' insights, the account's day and followers", async () => {
     const { http } = fakeHttp([

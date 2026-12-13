@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-13T12:05:00-05:00",
+    kind: "New",
+    title: "Watch time for Facebook Reels and videos",
+    body: "Analytics now shows how long people watched each Facebook Reel and video: the total time watched and the average view. It covers every video on your Page, whether you posted it through Post Social, on Facebook or with another tool. Your AI agent gets the same numbers.",
+  },
+  {
     at: "2026-12-13T10:51:00-05:00",
     kind: "New",
     title: "Watch time for Instagram Reels and every YouTube video",
