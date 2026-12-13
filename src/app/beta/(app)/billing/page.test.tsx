@@ -2,9 +2,9 @@ import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import BillingPage, { type BillingStatus } from "./page";
 
-const server = vi.hoisted(() => ({ status: null as unknown, calls: [] as Array<[string, Record<string, unknown>]> }));
+const server = vi.hoisted(() => ({ status: null as unknown, calls: [] as Array<[string, Record<string, unknown>]>, viewer: undefined as { email: string } | undefined }));
 vi.mock("@/lib/beta/workspace", () => ({
-  loadViewer: async () => ({ workspace: { id: "w1", name: "Ada's workspace", slug: "ada", role: "owner" } }),
+  loadViewer: async () => ({ workspace: { id: "w1", name: "Ada's workspace", slug: "ada", role: "owner" }, viewer: server.viewer }),
   callServer: async (action: string, body: Record<string, unknown>) => {
     server.calls.push([action, body]);
     return action === "billing_status" ? server.status : { paid: true };
@@ -55,7 +55,9 @@ const paid: BillingStatus = {
 
 beforeEach(() => {
   server.calls = [];
+  server.viewer = undefined;
   jar.flash = undefined;
+  vi.unstubAllEnvs();
 });
 
 describe("BillingPage", () => {
@@ -238,6 +240,18 @@ describe("BillingPage", () => {
     expect(screen.queryByLabelText("X monthly limit in dollars")).toBeNull();
     expect(screen.getByText("Ask a workspace owner or admin to add a card.")).toBeInTheDocument();
     expect(screen.getByText("Only owners and admins can change billing.")).toBeInTheDocument();
+  });
+
+  it("links to billing across all customers for Post Social's own admins only", async () => {
+    server.status = base;
+    vi.stubEnv("ADMIN_EMAILS", "owner@postsocial.example");
+    server.viewer = { email: "ada@example.com" };
+    const { unmount } = render(await BillingPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.queryByRole("link", { name: "All customers" })).toBeNull();
+    unmount();
+    server.viewer = { email: "owner@postsocial.example" };
+    render(await BillingPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.getByRole("link", { name: "All customers" })).toHaveAttribute("href", "/beta/billing/all");
   });
 
   it("shows only its own wording for an error in the address, never the address's text", async () => {
