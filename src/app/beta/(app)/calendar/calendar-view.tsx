@@ -460,7 +460,7 @@ function PostCard({ post, canEdit, now, onClose }: { post: CalendarPost; canEdit
       {error && <p role="alert" className="m-0 px-4 pb-2 text-xs text-ps-failed-text">{error}</p>}
       <div className="flex flex-wrap gap-2 border-t border-ps-fg/[0.06] px-4 py-3">
         {editable && waiting && (
-          <button type="button" data-attr="approve-post" disabled={busy} onClick={() => act(() => approve(post.id))} className="h-8 flex-1 whitespace-nowrap rounded-lg bg-ps-plum px-3 font-medium text-ps-ground hover:bg-ps-plum-hover disabled:opacity-60">
+          <button type="button" data-attr="approve-post" disabled={busy} onClick={() => act(() => approve(post.id))} className="h-8 w-full whitespace-nowrap rounded-lg bg-ps-plum px-3 font-medium text-ps-ground hover:bg-ps-plum-hover disabled:opacity-60">
             {later ? "Approve and schedule" : "Approve and publish"}
           </button>
         )}
@@ -469,9 +469,9 @@ function PostCard({ post, canEdit, now, onClose }: { post: CalendarPost; canEdit
           <button type="button" onClick={() => setMoving(true)} className="h-8 flex-1 rounded-lg border border-ps-fg/[0.12] hover:border-ps-fg/25">Move</button>
         )}
         {editable && (confirmCancel ? (
-          <button type="button" data-attr="cancel-post" disabled={busy} onClick={() => act(() => cancel(post.id))} className="h-8 flex-1 rounded-lg border border-ps-failed/40 text-ps-failed-text">Confirm cancel</button>
+          <button type="button" data-attr="cancel-post" disabled={busy} onClick={() => act(() => cancel(post.id))} className="h-8 flex-1 whitespace-nowrap rounded-lg border border-ps-failed/40 px-2 text-ps-failed-text">Confirm cancel</button>
         ) : (
-          <button type="button" onClick={() => setConfirmCancel(true)} className="h-8 flex-1 rounded-lg border border-ps-fg/[0.12] text-ps-failed-text hover:border-ps-failed/40">Cancel post</button>
+          <button type="button" onClick={() => setConfirmCancel(true)} className="h-8 flex-1 whitespace-nowrap rounded-lg border border-ps-fg/[0.12] px-2 text-ps-failed-text hover:border-ps-failed/40">Cancel post</button>
         ))}
         <button type="button" onClick={onClose} className="h-8 rounded-lg px-3 text-ps-subtle hover:text-ps-text">Close</button>
       </div>
