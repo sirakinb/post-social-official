@@ -81,13 +81,23 @@ async function instagram(ctx: FetchContext): Promise<MetricsResult> {
 // stay. Used for Reels sent through Post Social (here) and for every other Reel on the
 // account (account.ts).
 export const REEL_WATCH_METRICS = "ig_reels_avg_watch_time,ig_reels_video_view_total_time";
-export function reelWatchStats(v: Record<string, number>): { watch_minutes?: number; avg_view_seconds?: number } {
+type WatchStats = { watch_minutes?: number; avg_view_seconds?: number };
+function watchStats(totalMs: number | undefined, averageMs: number | undefined): WatchStats {
   const round = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places;
   return {
-    ...(v.ig_reels_video_view_total_time !== undefined ? { watch_minutes: round(v.ig_reels_video_view_total_time / 60_000, 2) } : {}),
-    ...(v.ig_reels_avg_watch_time !== undefined ? { avg_view_seconds: round(v.ig_reels_avg_watch_time / 1000, 1) } : {}),
+    ...(totalMs !== undefined ? { watch_minutes: round(totalMs / 60_000, 2) } : {}),
+    ...(averageMs !== undefined ? { avg_view_seconds: round(averageMs / 1000, 1) } : {}),
   };
 }
+export const reelWatchStats = (v: Record<string, number>): WatchStats => watchStats(v.ig_reels_video_view_total_time, v.ig_reels_avg_watch_time);
+
+// Facebook's names for the same two numbers, also in milliseconds: one pair for Reels, one
+// for a Page's other videos. Facebook answers 0 where it has none (a video shared again from
+// another Page), which is left out rather than shown as "0 watched". Used for videos sent
+// through Post Social (below) and for every other video on the Page (account.ts).
+export const FB_WATCH_METRICS = { reel: "post_video_view_time,post_video_avg_time_watched", video: "total_video_view_total_time,total_video_avg_time_watched" } as const;
+export const fbWatchStats = (v: Record<string, number>): WatchStats =>
+  watchStats((v.post_video_view_time ?? v.total_video_view_total_time) || undefined, (v.post_video_avg_time_watched ?? v.total_video_avg_time_watched) || undefined);
 async function reelWatchTime(ctx: FetchContext, base: string, token: string): Promise<Record<string, number>> {
   const insights = await tryOr(() => getJson(ctx, withToken(`${base}/${ctx.platformId}/insights?metric=${REEL_WATCH_METRICS}`, token)));
   return insights ? reelWatchStats(insightValues(insights)) : {};
@@ -109,7 +119,9 @@ async function facebook(ctx: FetchContext): Promise<MetricsResult> {
     const views = await videoInsight(reel ? "blue_reels_play_count" : "total_video_views");
     if (views === undefined) return { ...result, unavailable: ["views"] };
     const reach = await videoInsight(reel ? "post_impressions_unique" : "total_video_impressions_unique");
-    return { ...result, views, extra: reach === undefined ? {} : { reach } };
+    // How long it was watched, in a call of its own so that a refusal leaves the numbers above.
+    const watch = await tryOr(() => getJson(ctx, withToken(`${base}/${ctx.platformId}/video_insights?metric=${FB_WATCH_METRICS[reel ? "reel" : "video"]}`, token)));
+    return { ...result, views, extra: { ...(reach === undefined ? {} : { reach }), ...(watch ? fbWatchStats(insightValues(watch)) : {}) } };
   }
   const basic = await getJson(ctx, withToken(`${base}/${ctx.platformId}?fields=reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0),shares`, token));
   const result: MetricsResult = {
