@@ -14,25 +14,25 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    at: "2026-12-13T01:00:00-05:00",
+    at: "2026-12-12T22:20:00-05:00",
     kind: "New",
     title: "Download your collected emails as a file",
     body: "Contacts has a new button, Download emails (CSV). It saves a file of every contact with an email, which opens in Excel or Google Sheets and uploads to list tools that take files, Substack included. Each automation's page has the same button for just the emails it collected. Your AI agent can get the same list.",
   },
   {
-    at: "2026-12-13T00:30:00-05:00",
+    at: "2026-12-12T22:19:00-05:00",
     kind: "New",
     title: "Connect Mailchimp to your automations",
     body: "The Integrations page has a Connect Mailchimp button. Sign in at Mailchimp, approve Post Social, and you're back in a few seconds with nothing to copy or paste. Every email an automation collects then joins your Mailchimp audience, and you can pick which audience if you have several. An automation can also add tags to each person, which is how you start a Mailchimp automation, for example the one that emails the gift. An audience that asks people to confirm by email keeps doing that.",
   },
   {
-    at: "2026-12-12T22:45:00-05:00",
+    at: "2026-12-12T22:18:00-05:00",
     kind: "New",
     title: "Integrations: send collected emails to beehiiv or any tool",
     body: "Settings has a new Integrations page. Connect beehiiv and every email an automation collects becomes a subscriber of your publication, and can start one of your beehiiv automations, for example the one that emails the gift. Or add a webhook to send each lead to Zapier, Make or your own code. In an automation, turn on “Ask for their email” and choose where each email goes. Each lead shows whether it arrived, and one that couldn't be delivered is tried again. Your AI agent can choose where an automation's emails go and read the results; connecting beehiiv stays on the page, so your key never passes through a chat.",
   },
   {
-    at: "2026-12-12T22:30:00-05:00",
+    at: "2026-12-12T22:17:00-05:00",
     kind: "New",
     title: "Automations can check follows and collect emails",
     body: "A comment-to-DM automation can now do more than send one message. Turn on “Only people who follow you” (Instagram) and the first DM carries a button: when they tap it, Post Social checks they follow you, and asks them to if they don't yet. Turn on “Ask for their email” and their reply is saved in Contacts before the links go out. Each automation's page shows how many people tapped, followed, gave an email and got the links. Your AI agent can set all of this up too: “when someone comments GUIDE, make sure they follow me, get their email, then send the link.”",
