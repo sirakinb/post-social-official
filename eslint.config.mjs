@@ -20,6 +20,8 @@ export default defineConfig([
     ".build/**",
     // End-to-end tests run by Adzo, with their own config and packages.
     "adzo-tests/**",
+    // The Zapier app: plain Node with its own packages and tests (integrations/zapier/README.md).
+    "integrations/zapier/**",
     "worker/dist/**",
     "backend/dist/**",
     "ops/convex-forwarder/node_modules/**",

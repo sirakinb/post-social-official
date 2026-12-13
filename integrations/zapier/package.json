@@ -1,0 +1,19 @@
+{
+  "name": "post-social-zapier",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Post Social on Zapier: a New Lead trigger for the emails comment-to-DM automations collect.",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test test/new-lead.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "zapier-platform-core": "19.4.0"
+  },
+  "devDependencies": {
+    "zapier-platform-cli": "^19.4.0"
+  }
+}
