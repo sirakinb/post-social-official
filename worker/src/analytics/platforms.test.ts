@@ -34,6 +34,35 @@ describe("Instagram stats", () => {
     expect(await FETCHERS.instagram(c)).toEqual({ likes: 12, comments: 3, views: 900, shares: 4, saves: 7, extra: { reach: 700 }, unavailable: [] });
   });
 
+  const watchMetrics = "ig_reels_avg_watch_time,ig_reels_video_view_total_time";
+  const reelBasics: Route[] = [
+    (u) => (u.pathname === "/v25.0/ig1" ? json({ like_count: 12, comments_count: 3 }) : undefined),
+    (u) => (u.pathname === "/v25.0/ig1/insights" && u.searchParams.get("metric") !== watchMetrics ? json({ data: [{ name: "views", values: [{ value: 900 }] }, { name: "reach", values: [{ value: 700 }] }] }) : undefined),
+  ];
+
+  it("adds a Reel's watch time, turning Instagram's milliseconds into minutes watched and seconds per view", async () => {
+    const c = ctx("ig1", [
+      ...reelBasics,
+      (u) => (u.searchParams.get("metric") === watchMetrics ? json({ data: [{ name: "ig_reels_avg_watch_time", values: [{ value: 8_460 }] }, { name: "ig_reels_video_view_total_time", values: [{ value: 7_614_000 }] }] }) : undefined),
+    ], "reel");
+    expect(await FETCHERS.instagram(c)).toEqual({ likes: 12, comments: 3, views: 900, shares: undefined, saves: undefined, extra: { reach: 700, watch_minutes: 126.9, avg_view_seconds: 8.5 }, unavailable: [] });
+  });
+
+  it("keeps a Reel's other numbers when Instagram won't give its watch time, or gives only part of it", async () => {
+    const refused = ctx("ig1", [...reelBasics, (u) => (u.searchParams.get("metric") === watchMetrics ? denied() : undefined)], "reel");
+    expect(await FETCHERS.instagram(refused)).toMatchObject({ views: 900, extra: { reach: 700 }, unavailable: [] });
+    const partial = ctx("ig1", [...reelBasics, (u) => (u.searchParams.get("metric") === watchMetrics ? json({ data: [{ name: "ig_reels_avg_watch_time", values: [{ value: 3_000 }] }] }) : undefined)], "reel");
+    expect((await FETCHERS.instagram(partial)).extra).toEqual({ reach: 700, avg_view_seconds: 3 });
+  });
+
+  it("doesn't ask for watch time on photos and carousels, which have none", async () => {
+    for (const mediaType of ["image", "carousel", undefined]) {
+      const c = ctx("ig1", reelBasics, mediaType);
+      await FETCHERS.instagram(c);
+      expect(c.calls).toHaveLength(2);
+    }
+  });
+
   it("without the insights permission, says which numbers are missing instead of guessing", async () => {
     const c = ctx("ig1", [(u) => (u.pathname === "/v25.0/ig1" ? json({ like_count: 12, comments_count: 3 }) : undefined), (u) => (u.pathname.endsWith("/insights") ? denied() : undefined)]);
     expect(await FETCHERS.instagram(c)).toEqual({ likes: 12, comments: 3, extra: {}, unavailable: ["views", "shares", "saves"] });

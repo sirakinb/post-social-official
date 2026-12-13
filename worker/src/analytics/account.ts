@@ -9,7 +9,7 @@ import type { Platform, Settings } from "../../../backend/lib/connections/platfo
 import { purgeYouTubeStats } from "../../../backend/lib/youtube/stored";
 import { accountToken } from "../credentials";
 import { parseJson } from "../json";
-import { BLUESKY_APPVIEW } from "./platforms";
+import { BLUESKY_APPVIEW, REEL_WATCH_METRICS, reelWatchStats } from "./platforms";
 import { TRAFFIC_SOURCES, pacificDay, reportRows, reportUrl } from "./youtube-analytics";
 
 export { purgeYouTubeStats };
@@ -29,6 +29,11 @@ export type AccountPost = {
   reposts?: number;
   quotes?: number;
   reach?: number;
+  // How long it was watched, where the platform says: Instagram Reels (no percent) and
+  // YouTube videos.
+  watchMinutes?: number;
+  avgViewSeconds?: number;
+  avgViewPercent?: number;
 };
 // watchMinutes, subscribersGained and subscribersLost are YouTube's.
 export type InsightDay = { day: string; views?: number; reach?: number; profileViews?: number; interactions?: number; engaged?: number; watchMinutes?: number; subscribersGained?: number; subscribersLost?: number };
@@ -174,6 +179,12 @@ async function instagram(ctx: ReadContext): Promise<AccountRead> {
       if (insights) {
         const v = insightValues(insights);
         Object.assign(post, { views: v.views, reach: v.reach, shares: v.shares, saves: v.saved });
+        // A Reel's watch time, in a call of its own so that a refusal leaves the numbers above.
+        if (m.media_product_type === "REELS") {
+          const watch = await tryOr(() => getJson(ctx.http, withToken(`${IG}/${post.platformPostId}/insights?metric=${REEL_WATCH_METRICS}`, token)));
+          const w = watch ? reelWatchStats(insightValues(watch)) : {};
+          Object.assign(post, { watchMinutes: w.watch_minutes, avgViewSeconds: w.avg_view_seconds });
+        }
       }
     }
     posts.push(post);
@@ -432,7 +443,9 @@ async function youtube(ctx: ReadContext): Promise<AccountRead> {
     if (reachedOldest || !pageToken) break;
   }
 
-  // Shares are counted by YouTube Analytics only (one report for every video at once).
+  // Shares and watch time are counted by YouTube Analytics only (one report for every video
+  // at once). The window starts before any of these videos was published, so it is each
+  // video's whole life.
   const start = pacificDay(oldest);
   const end = pacificDay(ctx.now);
   // A report Google refuses (the YouTube Analytics API switched off, or a permission short)
@@ -446,7 +459,9 @@ async function youtube(ctx: ReadContext): Promise<AccountRead> {
         refused ??= String(error?.message ?? error).slice(0, 300);
         return [];
       });
-  const shares = new Map((ids.length ? await report({ startDate: start, endDate: end, metrics: "views,shares", dimensions: "video", sort: "-views", maxResults: 200 }) : []).map((r) => [String(r.video), num(r.shares)]));
+  const perVideo = new Map(
+    (ids.length ? await report({ startDate: start, endDate: end, metrics: "views,shares,estimatedMinutesWatched,averageViewDuration,averageViewPercentage", dimensions: "video", sort: "-views", maxResults: 200 }) : []).map((r) => [String(r.video), r]),
+  );
 
   const posts: AccountPost[] = [];
   for (let i = 0; i < ids.length; i += 50) {
@@ -463,7 +478,10 @@ async function youtube(ctx: ReadContext): Promise<AccountRead> {
         views: num(v.statistics?.viewCount),
         likes: num(v.statistics?.likeCount),
         comments: num(v.statistics?.commentCount),
-        shares: shares.get(v.id),
+        shares: num(perVideo.get(v.id)?.shares),
+        watchMinutes: num(perVideo.get(v.id)?.estimatedMinutesWatched),
+        avgViewSeconds: num(perVideo.get(v.id)?.averageViewDuration),
+        avgViewPercent: num(perVideo.get(v.id)?.averageViewPercentage),
       });
     }
   }
@@ -608,10 +626,11 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
   if (read.posts.length) {
     await deps.sql(
       `INSERT INTO public.account_posts (connected_account_id, workspace_id, platform, platform_post_id, published_at, caption, permalink, format,
-         views, likes, comments, shares, saves, reposts, quotes, reach, source, fetched_at)
+         views, likes, comments, shares, saves, reposts, quotes, reach, watch_minutes, avg_view_seconds, avg_view_percent, source, fetched_at)
        SELECT $1, $2, $3, p->>'platformPostId', (p->>'publishedAt')::timestamptz, p->>'caption', p->>'permalink', p->>'format',
          (p->>'views')::bigint, (p->>'likes')::bigint, (p->>'comments')::bigint, (p->>'shares')::bigint, (p->>'saves')::bigint,
-         (p->>'reposts')::bigint, (p->>'quotes')::bigint, (p->>'reach')::bigint, 'official', now()
+         (p->>'reposts')::bigint, (p->>'quotes')::bigint, (p->>'reach')::bigint,
+         (p->>'watchMinutes')::numeric, (p->>'avgViewSeconds')::numeric, (p->>'avgViewPercent')::numeric, 'official', now()
        FROM jsonb_array_elements($4::jsonb) p
        WHERE NOT EXISTS (SELECT 1 FROM public.destinations d WHERE d.connected_account_id = $1 AND d.platform_request_id = p->>'platformPostId')
        ON CONFLICT (connected_account_id, platform_post_id) DO UPDATE SET
@@ -620,6 +639,9 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
          comments = coalesce(EXCLUDED.comments, account_posts.comments), shares = coalesce(EXCLUDED.shares, account_posts.shares),
          saves = coalesce(EXCLUDED.saves, account_posts.saves), reposts = coalesce(EXCLUDED.reposts, account_posts.reposts),
          quotes = coalesce(EXCLUDED.quotes, account_posts.quotes), reach = coalesce(EXCLUDED.reach, account_posts.reach),
+         watch_minutes = coalesce(EXCLUDED.watch_minutes, account_posts.watch_minutes),
+         avg_view_seconds = coalesce(EXCLUDED.avg_view_seconds, account_posts.avg_view_seconds),
+         avg_view_percent = coalesce(EXCLUDED.avg_view_percent, account_posts.avg_view_percent),
          fetched_at = now()`,
       [account.connected_account_id, account.workspace_id, account.platform, JSON.stringify(read.posts)],
     );

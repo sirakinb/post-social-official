@@ -17,6 +17,7 @@ import {
   MEDIA_TYPES,
   NAMES,
   NEW_TIKTOK,
+  hasAiLabel,
   isTikTokPhotoPost,
   coverNotes,
   DEFAULT_COVER,
@@ -605,6 +606,12 @@ function PlatformOptions({ workspaceId, account, choice, media, caption, onChang
         <label className="flex flex-col gap-1.5">
           <span className="text-xs text-ps-muted">Link</span>
           <input type="url" value={choice.link ?? ""} placeholder="https://…" onChange={(e) => onChange({ link: e.target.value })} className="h-9 rounded-lg border border-ps-line-strong bg-ps-ground px-2.5 text-[13px]" />
+        </label>
+      )}
+      {hasAiLabel(account.platform, mediaType) && (
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={choice.aiGenerated === true} onChange={(e) => onChange({ aiGenerated: e.target.checked || undefined })} className="h-4 w-4 accent-[#9B6CFF]" />
+          Label as AI-generated content
         </label>
       )}
       {account.platform === "youtube" && <YouTubeOptions workspaceId={workspaceId} account={account} choice={choice} caption={caption} onChange={onChange} />}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeOptions } from "../../../backend/lib/publishing/validate";
-import { captionLimits, coverNotes, defaultMediaType, defaultTitle, destinationOptions, NEW_TIKTOK, tiktokLabel, tiktokProblems, type ComposerAccount, type ComposerMedia } from "./composer-model";
+import { captionLimits, coverNotes, defaultMediaType, defaultTitle, destinationOptions, hasAiLabel, NEW_TIKTOK, tiktokLabel, tiktokProblems, type ComposerAccount, type ComposerMedia } from "./composer-model";
 
 const video: ComposerMedia = { id: "v", name: "clip.mp4", type: "video", width: 1080, height: 1920, duration: 42, url: null };
 const image: ComposerMedia = { id: "i", name: "a.jpg", type: "image", width: 1080, height: 1350, duration: null, url: null };
@@ -55,7 +55,7 @@ describe("composer defaults", () => {
 describe("composer settings are all ones the server takes", () => {
   it("never sends a setting the server would refuse as unknown", () => {
     const clip = { id: "v", name: "v.mp4", type: "video" as const, width: 1080, height: 1920, duration: 10, url: null };
-    const full = { mediaType: undefined, caption: "c", link: "https://x.example", title: "t", privacy: "unlisted" as const, trialReel: "auto" as const, tiktok: { ...NEW_TIKTOK, privacyLevel: "SELF_ONLY", title: "t", comments: true, disclose: true, yourBrand: true, brandedContent: true, aiGenerated: true } };
+    const full = { mediaType: undefined, caption: "c", link: "https://x.example", title: "t", privacy: "unlisted" as const, trialReel: "auto" as const, aiGenerated: true, tiktok: { ...NEW_TIKTOK, privacyLevel: "SELF_ONLY", title: "t", comments: true, disclose: true, yourBrand: true, brandedContent: true, aiGenerated: true } };
     for (const platform of ["instagram", "facebook", "threads", "youtube", "tiktok", "linkedin", "bluesky", "x"] as const) {
       for (const media of [[clip], []]) {
         const options = destinationOptions(account(platform), full, "Shared https://x.example", media, { kind: "frame", ms: 1000 });
@@ -73,6 +73,29 @@ describe("Instagram trial reels", () => {
     expect(destinationOptions(acct, { trialReel: "auto" }, "Hi", [clip])).toEqual({ media_type: "reel", trial_reel: "auto" });
     expect(destinationOptions(acct, { trialReel: "manual", mediaType: "image" }, "Hi", [clip])).toEqual({ media_type: "image" });
     expect(destinationOptions(acct, {}, "Hi", [clip])).toEqual({ media_type: "reel" });
+  });
+});
+
+describe("AI label on Instagram, Threads and Facebook", () => {
+  const clip = { id: "v", name: "v.mp4", type: "video" as const, width: 1080, height: 1920, duration: 10, url: null };
+  const photo = { id: "i", name: "i.jpg", type: "image" as const, width: 1080, height: 1350, duration: null, url: null };
+  it("is sent only when ticked", () => {
+    expect(destinationOptions(account("instagram"), { aiGenerated: true }, "Hi", [photo])).toEqual({ media_type: "image", ai_generated: true });
+    expect(destinationOptions(account("instagram"), {}, "Hi", [photo])).toEqual({ media_type: "image" });
+    expect(destinationOptions(account("threads"), { aiGenerated: true }, "Hi", [])).toEqual({ media_type: "text", ai_generated: true });
+    expect(destinationOptions(account("threads"), { aiGenerated: false }, "Hi", [])).toEqual({ media_type: "text" });
+  });
+  it("goes to Facebook only for a Reel, the one post Facebook can label", () => {
+    expect(destinationOptions(account("facebook"), { aiGenerated: true, mediaType: "reel" }, "Hi", [clip])).toMatchObject({ media_type: "reel", ai_generated: true });
+    expect(destinationOptions(account("facebook"), { aiGenerated: true, mediaType: "video" }, "Hi", [clip])).not.toHaveProperty("ai_generated");
+    expect(destinationOptions(account("facebook"), { aiGenerated: true, mediaType: "image" }, "Hi", [photo])).not.toHaveProperty("ai_generated");
+  });
+  it("is offered where Meta takes it", () => {
+    expect(hasAiLabel("instagram", "image")).toBe(true);
+    expect(hasAiLabel("threads", "text")).toBe(true);
+    expect(hasAiLabel("facebook", "reel")).toBe(true);
+    expect(hasAiLabel("facebook", "video")).toBe(false);
+    expect(hasAiLabel("linkedin", undefined)).toBe(false);
   });
 });
 
