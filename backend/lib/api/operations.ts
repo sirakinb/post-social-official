@@ -17,6 +17,7 @@ import { createProfile, deleteProfile, listProfiles, moveAccount, setTiktokDeliv
 import { PERIODS, usageReport } from "../usage";
 import { automationNote, xPriceText } from "../pricing";
 import { deleteComment, dmCommenter, getConversation, hideComment, listComments, listContacts, listConversations, replyToComment, sendMessage, setConversationStatus, updateContact } from "../inbox/inbox";
+import { FLOW_DEFAULTS, FLOW_LIMITS } from "../inbox/flow";
 import { LIMITS, MATCH_MODES, automationPosts, createAutomation, deleteAutomation, getAutomation, listAutomations, updateAutomation, type InboxSwitch } from "../inbox/automations";
 import { YOUTUBE_CATEGORIES } from "../publishing/validate";
 import { listYouTubeCaptions } from "../youtube/captions";
@@ -160,8 +161,24 @@ const automationFields = {
       required: ["label", "url"],
       properties: { label: { type: "string", maxLength: LIMITS.buttonLabel, description: "The words on the button." }, url: { type: "string", description: "The web address the button opens." } },
     },
-    description: "Up to 3 link buttons on the DM. Clicks are counted.",
+    description: "Up to 3 link buttons on the DM. Clicks are counted. With require_follow or collect_email on, they go on the reward message instead of the first DM.",
   },
+  require_follow: {
+    type: "boolean",
+    default: false,
+    description: "Instagram only. Send the links only to people who follow the account: the first DM carries a button, and when they tap it Post Social checks. Someone who doesn't follow yet is asked to (follow_message) and checked again when they tap.",
+  },
+  collect_email: {
+    type: "boolean",
+    default: false,
+    description: "Instagram and Facebook. Ask for the person's email before sending the links: after they tap the first DM's button they get email_prompt, and their reply is saved as the contact's email (list_contacts, and email on get_automation's activity). Someone whose email is already known isn't asked again. The question must say what the email is for, since the person is agreeing to hear from the account.",
+  },
+  opening_button: { type: "string", maxLength: FLOW_LIMITS.button, description: `With require_follow or collect_email: the words on the first DM's button. Default "${FLOW_DEFAULTS.opening_button}". A typed reply counts as a tap.` },
+  follow_message: { type: "string", maxLength: FLOW_LIMITS.message, description: `With require_follow: what someone who doesn't follow yet is told. Default "${FLOW_DEFAULTS.follow_message}"` },
+  follow_button: { type: "string", maxLength: FLOW_LIMITS.button, description: `With require_follow: the button under follow_message that checks again. Default "${FLOW_DEFAULTS.follow_button}".` },
+  email_prompt: { type: "string", maxLength: FLOW_LIMITS.message, description: `With collect_email: the question asking for their email. Default "${FLOW_DEFAULTS.email_prompt}"` },
+  email_retry_message: { type: "string", maxLength: FLOW_LIMITS.message, description: `With collect_email: sent when their reply holds no email address (up to twice). Default "${FLOW_DEFAULTS.email_retry_message}"` },
+  reward_message: { type: "string", maxLength: FLOW_LIMITS.message, description: `With require_follow or collect_email: the last message, sent with dm_buttons once the steps are passed. Default "${FLOW_DEFAULTS.reward_message}" {username} works here too.` },
   comment_reply: { type: "string", maxLength: LIMITS.reply, description: "A public reply to the comment. Optional on Instagram and Facebook, where it is posted after the DM; required on Threads, where it is the automation's whole answer. {username} becomes the person's @handle." },
   comment_reply_variations: { type: "array", maxItems: LIMITS.variations, items: { type: "string", maxLength: LIMITS.reply }, description: "Other versions of the public reply, picked at random." },
   repeat_mode: {
@@ -173,7 +190,7 @@ const automationFields = {
   is_active: { type: "boolean", default: true, description: "false saves it paused." },
 };
 const AUTOMATION_STATS =
-  "Each automation comes with its stats: triggered (comments it matched), sent, failed, skipped (e.g. the person already got the DM), clicks and people_clicked (on its link buttons).";
+  "Each automation comes with its stats: triggered (comments it matched), sent, failed, skipped (e.g. the person already got the DM), clicks and people_clicked (on its link buttons). One with steps (require_follow or collect_email) also has tapped (people who tapped the first DM's button or replied), followed (passed the follow check), emails (addresses collected) and completed (got the reward message).";
 const INBOX_OFF: InboxSwitch = { all: false, workspaces: [] };
 const automationOperations: Operation[] = [
   {
@@ -191,7 +208,7 @@ const automationOperations: Operation[] = [
     name: "get_automation",
     inbox: true,
     title: "One automation and its activity",
-    description: `Shows one automation, its stats and its recent activity: each comment it matched (who, what they wrote), whether the DM went out (or why not), the public reply, and link clicks. ${AUTOMATION_STATS}`,
+    description: `Shows one automation, its stats and its recent activity: each comment it matched (who, what they wrote), whether the DM went out (or why not), the public reply, and link clicks. For an automation with steps each row also has stage (opened: waiting for the tap; follow: asked to follow; email: asked for their email; done), when each step was passed, and the email collected. ${AUTOMATION_STATS}`,
     method: "GET",
     path: "/v1/automations/{automation_id}",
     input: { properties: { automation_id: id("automation"), limit: { type: "integer", minimum: 1, maximum: 100, default: 50, description: "How much recent activity to return." } }, required: ["automation_id"] },
@@ -203,7 +220,7 @@ const automationOperations: Operation[] = [
     inbox: true,
     title: "Set up comment-to-DM",
     description:
-      "Creates an automation on an Instagram account or Facebook Page: when someone comments one of the keywords (on one post, or every post), Post Social DMs them, with optional link buttons and an optional public reply. dm_message is required there. Threads has no DMs for apps: on a Threads account the automation answers with comment_reply only (required; the DM fields are ignored). Automations don't work on a YouTube channel: YouTube asks that a person sends each reply. Only use it when the person asked for it; it messages real people.",
+      "Creates an automation on an Instagram account or Facebook Page: when someone comments one of the keywords (on one post, or every post), Post Social DMs them, with optional link buttons and an optional public reply. dm_message is required there. To grow followers or collect emails, turn on require_follow (Instagram) and/or collect_email: dm_message then goes out with one button to tap, the tap opens Meta's 24-hour window, and Post Social checks the follow, asks for the email, then sends reward_message with the link buttons. Threads has no DMs for apps: on a Threads account the automation answers with comment_reply only (required; the DM fields are ignored). Automations don't work on a YouTube channel: YouTube asks that a person sends each reply. Only use it when the person asked for it; it messages real people.",
     method: "POST",
     path: "/v1/automations",
     input: { properties: { account_id: id("connected Instagram account, Facebook Page or Threads account"), ...automationFields }, required: ["account_id", "name"] },

@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-12T22:30:00-05:00",
+    kind: "New",
+    title: "Automations can check follows and collect emails",
+    body: "A comment-to-DM automation can now do more than send one message. Turn on “Only people who follow you” (Instagram) and the first DM carries a button: when they tap it, Post Social checks they follow you, and asks them to if they don't yet. Turn on “Ask for their email” and their reply is saved in Contacts before the links go out. Each automation's page shows how many people tapped, followed, gave an email and got the links. Your AI agent can set all of this up too: “when someone comments GUIDE, make sure they follow me, get their email, then send the link.”",
+  },
+  {
     at: "2026-12-12T21:05:00-05:00",
     kind: "Improved",
     title: "You approve the YouTube posts your AI agent makes",

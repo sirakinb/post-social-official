@@ -22,11 +22,12 @@ import { scramVerifier, setPasswordStatement } from "../lib/scram";
 import { provisionWorkspace } from "../lib/signup";
 import { recordWorkerBeat, secondsSinceWorkerBeat } from "../lib/worker-heartbeat";
 import { createService } from "../service";
-import { subscribeAccounts } from "../../worker/src/inbox/runner";
+import { answerComment, runInboxSweep, subscribeAccounts } from "../../worker/src/inbox/runner";
 import { catchUpYouTubeComments, purgeYouTubeComments, resetYouTubeInbox, sendYouTube } from "../../worker/src/inbox/youtube";
 import { purgeYouTubeStats, runAccountSweep, type AccountRead } from "../../worker/src/analytics/account";
 import { analyticsDashboard } from "../lib/analytics-dashboard";
-import { NO_YOUTUBE_AUTOMATIONS, createAutomation } from "../lib/inbox/automations";
+import { NO_YOUTUBE_AUTOMATIONS, createAutomation, getAutomation, updateAutomation } from "../lib/inbox/automations";
+import { storeEvents } from "../lib/inbox/webhooks";
 import { postActions } from "../lib/publishing/service";
 import { YOUTUBE_COMMENTS_PERSON_ONLY, deleteComment, hideComment, listComments, replyToComment } from "../lib/inbox/inbox";
 
@@ -996,6 +997,115 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       expect(await comments()).toEqual([]);
     } finally {
       await sql(`DELETE FROM public.connected_accounts WHERE id = $1`, [account.id]);
+    }
+  }, 60_000);
+
+  // Steps after an automation's first DM (migration 20261212120000_automation-flow.sql,
+  // worker/src/inbox/flow.ts), through the same stored webhook events the worker handles.
+  it("an automation with steps: the tap, the follow check, the email question and the reward", async () => {
+    const ws = people.ada.workspaceId;
+    const caller: Caller = { userId: people.ada.id, displayName: `ada ${suffix}`, entryPoint: "ui" };
+    const digits = suffix.replace(/\D/g, "");
+    const igId = `1785${digits}`;
+    const fan = `fan${digits}`;
+    const connect = async (platform: string, externalId: string) =>
+      (await sql<{ id: string }>(
+        `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, capabilities) VALUES ($1, $2, $3, 'maker', 'Maker', '{}') RETURNING id`,
+        [ws, platform, externalId],
+      ))[0];
+    const account = await connect("instagram", `ig-flow-${suffix}`);
+    const page = await connect("facebook", `page-flow-${suffix}`);
+    await sql(`INSERT INTO public.inbox_accounts (connected_account_id, workspace_id, webhook_id, subscribed_at, subscribed_fields) VALUES ($1, $2, $3, now(), '{comments,messages,messaging_postbacks}')`, [account.id, ws, igId]);
+    try {
+      const inbox = { sql, inbox: { all: true, workspaces: [] } };
+      // Only Instagram says whether someone follows; a Page can still collect emails.
+      await expect(createAutomation(inbox, caller, { workspace_id: ws, account_id: page.id, name: "Page", dm_message: "Hi", require_follow: true })).rejects.toThrow(/Instagram accounts only/);
+      expect((await createAutomation(inbox, caller, { workspace_id: ws, account_id: page.id, name: "Page", dm_message: "Hi", collect_email: true })).automation).toMatchObject({ collect_email: true, require_follow: false });
+      await expect(createAutomation(inbox, caller, { workspace_id: ws, account_id: account.id, name: "Bad", dm_message: "Hi", collect_email: "yes" })).rejects.toThrow(/true or false/);
+
+      const { automation } = await createAutomation(inbox, caller, {
+        workspace_id: ws, account_id: account.id, name: "Guide", keywords: ["guide"], dm_message: "Hi {username}", dm_buttons: [{ label: "Get it", url: "https://example.com/g" }],
+        require_follow: true, collect_email: true, reward_message: "Here it is {username}",
+      });
+      expect(automation).toMatchObject({ require_follow: true, collect_email: true, opening_button: null, follow_message: null, reward_message: "Here it is {username}" });
+      // Changing one thing keeps the rest; an empty value goes back to the default words.
+      const { automation: edited } = await updateAutomation(inbox, caller, { automation_id: automation.id, opening_button: "Yes please", reward_message: "" });
+      expect(edited).toMatchObject({ require_follow: true, collect_email: true, opening_button: "Yes please", reward_message: null, dm_message: "Hi {username}" });
+
+      const following = [false, true];
+      const sent: Array<{ recipient: Record<string, string>; message: any }> = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const http = (async (url: string, init: RequestInit = {}) => {
+        if (String(url).includes("is_user_follow_business")) return new Response(JSON.stringify({ is_user_follow_business: following.shift() ?? true }));
+        if (String(url).endsWith("/me/messages")) sent.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ message_id: `mid-${suffix}-${sent.length}`, id: "r1" }));
+      }) as typeof fetch;
+      const deps = { sql, http, setting: () => "", token: async () => "tok", linkBase: "https://www.postsocial.xyz" };
+      const run = async () =>
+        (await sql<{ id: string; stage: string; dm_user_id: string | null; followed: boolean; emailed: boolean; completed: boolean }>(
+          `SELECT id, stage, dm_user_id, followed_at IS NOT NULL AS followed, email_at IS NOT NULL AS emailed, completed_at IS NOT NULL AS completed FROM public.automation_runs WHERE automation_id = $1`,
+          [automation.id],
+        ))[0];
+      const deliver = async (event: Record<string, unknown>) => {
+        await storeEvents(sql, [{ platform: "instagram", entryId: igId, field: "messages", payload: { recipient: { id: igId }, timestamp: Date.now(), ...event } }]);
+        await runInboxSweep(deps);
+      };
+
+      // The comment: the first DM goes with one button to tap, and no links yet.
+      expect(await answerComment(deps, igId, { id: `c-${suffix}`, text: "GUIDE please", from: { id: fan, username: "jay" }, media: { id: "p1" } })).toBe("sent");
+      const opened = await run();
+      expect(opened).toMatchObject({ stage: "opened", dm_user_id: null });
+      expect(sent[0].recipient).toEqual({ comment_id: `c-${suffix}` });
+      expect(sent[0].message.attachment.payload).toEqual({ template_type: "button", text: "Hi @jay", buttons: [{ type: "postback", title: "Yes please", payload: `flow:${opened.id}` }] });
+
+      // First tap: not following yet. Second tap: following, so the email question goes.
+      const tap = (n: number) => ({ sender: { id: fan }, postback: { mid: `pb${n}-${suffix}`, title: "Yes please", payload: `flow:${opened.id}` } });
+      await deliver(tap(1));
+      expect(await run()).toMatchObject({ stage: "follow", dm_user_id: fan, followed: false });
+      expect(sent[1].recipient).toEqual({ id: fan });
+      expect(sent[1].message.attachment.payload.buttons[0]).toMatchObject({ type: "postback", title: "I'm following" });
+      await deliver(tap(2));
+      expect(await run()).toMatchObject({ stage: "email", followed: true, emailed: false });
+      expect(sent[2].message.text).toContain("What's the best email for you?");
+      // Meta delivering that tap again changes nothing.
+      await deliver(tap(2));
+      expect(sent).toHaveLength(3);
+
+      // Their reply holds the address: saved on the contact, and the reward goes with the tracked link.
+      await deliver({ sender: { id: fan }, message: { mid: `in1-${suffix}`, text: "sure: Jay@Example.com" } });
+      expect(await run()).toMatchObject({ stage: "done", emailed: true, completed: true });
+      expect(sent[3].message.attachment.payload.text).toBe("Here you go.");
+      expect(sent[3].message.attachment.payload.buttons[0]).toMatchObject({ type: "web_url", title: "Get it" });
+      expect(await sql(`SELECT email FROM public.contacts WHERE connected_account_id = $1 AND platform_user_id = $2`, [account.id, fan])).toEqual([{ email: "jay@example.com" }]);
+      expect(await sql(`SELECT url FROM public.tracked_links WHERE run_id = $1`, [opened.id])).toEqual([{ url: "https://example.com/g" }]);
+      // A later message starts nothing.
+      await deliver({ sender: { id: fan }, message: { mid: `in2-${suffix}`, text: "thank you!" } });
+      expect(sent).toHaveLength(4);
+
+      // The numbers and the activity row the page and the agent read.
+      const shown = await getAutomation(inbox, caller, { automation_id: automation.id });
+      expect(shown.automation).toMatchObject({ triggered: 1, sent: 1, tapped: 1, followed: 1, emails: 1, completed: 1 });
+      expect(shown.activity[0]).toMatchObject({ stage: "done", email: "jay@example.com", status: "sent" });
+      // The whole exchange is in their conversation: the first DM, three taps or replies in, three steps out, and the thanks.
+      const thread = await sql<{ direction: string; sent_by: string }>(
+        `SELECT m.direction, m.sent_by FROM public.messages m JOIN public.conversations cv ON cv.id = m.conversation_id WHERE cv.connected_account_id = $1 ORDER BY m.created_at`,
+        [account.id],
+      );
+      expect(thread.filter((m) => m.sent_by === "automation")).toHaveLength(4);
+      expect(thread.filter((m) => m.direction === "in")).toHaveLength(4);
+
+      // An account subscribed before button taps were asked for is subscribed again.
+      await sql(`UPDATE public.inbox_accounts SET subscribed_fields = '{comments,messages}' WHERE connected_account_id = $1`, [account.id]);
+      const calls: string[] = [];
+      const graph = (async (url: string) => (calls.push(String(url)), new Response(JSON.stringify(String(url).includes("me?fields=user_id") ? { user_id: igId } : { success: true })))) as typeof fetch;
+      await subscribeAccounts({ ...deps, http: graph });
+      expect(calls.some((url) => url.endsWith("subscribed_fields=comments,messages,messaging_postbacks"))).toBe(true);
+      expect(await sql(`SELECT subscribed_fields FROM public.inbox_accounts WHERE connected_account_id = $1`, [account.id])).toEqual([{ subscribed_fields: ["comments", "messages", "messaging_postbacks"] }]);
+      calls.length = 0;
+      await subscribeAccounts({ ...deps, http: graph });
+      expect(calls.filter((url) => url.includes("subscribed_apps"))).toEqual([]);
+    } finally {
+      await sql(`DELETE FROM public.connected_accounts WHERE id = ANY($1::uuid[])`, [[account.id, page.id]]);
+      await sql(`DELETE FROM public.automation_people WHERE workspace_id = $1 AND person_id = $2`, [ws, fan]);
     }
   }, 60_000);
 

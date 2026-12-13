@@ -2,7 +2,10 @@ import { Label, PlatformMark } from "@/components/beta/ui";
 
 // The follower's side of an automation, step by step: their comment, the DM they get (with its
 // link buttons), and the public reply under their comment. Threads and YouTube have no DMs for apps, so
-// there it's the comment and the reply.
+// there it's the comment and the reply. With steps, the first DM carries one button, and the
+// follow ask, the email question and the last message (with the links) follow the tap.
+export type PreviewSteps = { requireFollow: boolean; collectEmail: boolean; openingButton: string; followMessage: string; followButton: string; emailPrompt: string; rewardMessage: string };
+
 export function AutomationPreview(props: {
   platform: string;
   account: string;
@@ -11,6 +14,7 @@ export function AutomationPreview(props: {
   buttons: Array<{ label: string; url: string }>;
   reply: string;
   publicOnly: boolean;
+  steps?: PreviewSteps;
 }) {
   // {username} is filled in per person; the preview shows where it lands.
   const who = props.platform === "facebook" ? "their name" : "@their_handle";
@@ -19,6 +23,15 @@ export function AutomationPreview(props: {
       part === "{username}" ? <span key={i} className="rounded bg-ps-plum/[0.14] px-1 text-ps-plum-soft">{who}</span> : part,
     );
   const buttons = props.buttons.filter((b) => b.label.trim());
+  const flow = props.publicOnly ? undefined : props.steps;
+  const bubble = (text: React.ReactNode, under: string[] = []) => (
+    <div className="flex flex-col gap-1.5">
+      <div className="rounded-2xl rounded-tl-md bg-ps-segment px-3 py-2 text-[13px] leading-snug whitespace-pre-wrap break-words">{text}</div>
+      {under.map((label, i) => (
+        <div key={i} className="rounded-xl border border-ps-line-strong px-3 py-2 text-center text-[13px] font-medium text-ps-plum">{label}</div>
+      ))}
+    </div>
+  );
   const steps: Array<{ title: string; body: React.ReactNode }> = [
     {
       title: "They comment",
@@ -39,17 +52,11 @@ export function AutomationPreview(props: {
       : [
           {
             title: "They get your DM",
-            body: (
-              <div className="flex flex-col gap-1.5">
-                <div className="rounded-2xl rounded-tl-md bg-ps-segment px-3 py-2 text-[13px] leading-snug whitespace-pre-wrap break-words">
-                  {props.dm.trim() ? filled(props.dm) : <span className="text-ps-subtle">Your message</span>}
-                </div>
-                {buttons.map((b, i) => (
-                  <div key={i} className="rounded-xl border border-ps-line-strong px-3 py-2 text-center text-[13px] font-medium text-ps-plum">{b.label}</div>
-                ))}
-              </div>
-            ),
+            body: bubble(props.dm.trim() ? filled(props.dm) : <span className="text-ps-subtle">Your message</span>, flow ? [flow.openingButton] : buttons.map((b) => b.label)),
           },
+          ...(flow?.requireFollow ? [{ title: "If they don’t follow you yet", body: bubble(filled(flow.followMessage), [flow.followButton]) }] : []),
+          ...(flow?.collectEmail ? [{ title: "They’re asked for their email", body: bubble(filled(flow.emailPrompt)) }] : []),
+          ...(flow ? [{ title: "They get the links", body: bubble(filled(flow.rewardMessage), buttons.map((b) => b.label)) }] : []),
         ]),
     ...(props.reply.trim()
       ? [
