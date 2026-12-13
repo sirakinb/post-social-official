@@ -129,11 +129,11 @@ function choiceFromOptions(platform: Platform, o: Record<string, unknown>): Plat
   const str = (k: string) => (typeof o[k] === "string" ? (o[k] as string) : undefined);
   switch (platform) {
     case "instagram":
-      return { mediaType: str("media_type"), caption: str("caption"), trialReel: str("trial_reel") === "manual" || str("trial_reel") === "auto" ? (str("trial_reel") as "manual" | "auto") : undefined };
+      return { mediaType: str("media_type"), caption: str("caption"), trialReel: str("trial_reel") === "manual" || str("trial_reel") === "auto" ? (str("trial_reel") as "manual" | "auto") : undefined, aiGenerated: o.ai_generated === true ? true : undefined };
     case "facebook":
-      return { mediaType: str("media_type"), caption: str("message"), link: str("link"), title: str("title") };
+      return { mediaType: str("media_type"), caption: str("message"), link: str("link"), title: str("title"), aiGenerated: o.ai_generated === true ? true : undefined };
     case "threads":
-      return { mediaType: str("media_type"), caption: str("text") };
+      return { mediaType: str("media_type"), caption: str("text"), aiGenerated: o.ai_generated === true ? true : undefined };
     case "linkedin":
       return { caption: str("text"), title: str("title") };
     case "bluesky":

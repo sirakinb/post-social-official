@@ -117,6 +117,22 @@ describe("Composer", () => {
     expect(screen.queryByRole("radiogroup", { name: "Instagram trial reel" })).toBeNull();
   });
 
+  it("offers the AI label on Instagram, and on Facebook only for a Reel", () => {
+    const ig = { id: "ig1", platform: "instagram" as const, name: "Ada", handle: "ada", avatarUrl: null, captionMax: 2200, videoMaxSeconds: null };
+    const fb = { id: "fb1", platform: "facebook" as const, name: "Ada's Page", handle: "", avatarUrl: null, captionMax: null, videoMaxSeconds: null };
+    const clip = { id: "m1", name: "clip.mp4", type: "video" as const, width: 1080, height: 1920, duration: 12, url: null };
+    const editing = { id: "p1", status: "draft", caption: "Hi", scheduledAt: null, mediaIds: ["m1"], accounts: [{ accountId: "ig1", choice: { aiGenerated: true } }, { accountId: "fb1", choice: { mediaType: "reel" } }] };
+    render(<Composer workspaceId="w1" accounts={[ig, fb]} library={[clip]} editing={editing} />);
+    const boxes = screen.getAllByRole("checkbox", { name: "Label as AI-generated content" });
+    expect(boxes).toHaveLength(2);
+    expect(boxes[0]).toBeChecked(); // Instagram: kept from the saved post
+    expect(boxes[1]).not.toBeChecked();
+    fireEvent.click(boxes[1]);
+    expect(boxes[1]).toBeChecked();
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Facebook post type" })).getByRole("radio", { name: "Video" }));
+    expect(screen.getAllByRole("checkbox", { name: "Label as AI-generated content" })).toHaveLength(1);
+  });
+
   it("checks the post once when it changes, not again after every answer or page refresh", async () => {
     vi.useFakeTimers();
     try {

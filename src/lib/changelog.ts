@@ -14,6 +14,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-13T10:46:00-05:00",
+    kind: "New",
+    title: "Watch time for Instagram Reels",
+    body: "Analytics now shows how long people watched each Reel you posted through Post Social: the total time watched and the average view. Instagram can take up to two days to report them. Your AI agent gets the same numbers.",
+  },
+  {
+    at: "2026-12-13T10:45:00-05:00",
+    kind: "New",
+    title: "Label posts as AI-generated on Instagram, Threads and Facebook Reels",
+    body: "The composer has a new box, Label as AI-generated content, for Instagram and Threads posts and for Facebook Reels. Tick it and the platform shows its AI info label on the post, the same as the box TikTok and YouTube already had. It stays off unless you turn it on. Your AI agent can set it too.",
+  },
+  {
     at: "2026-12-12T22:20:00-05:00",
     kind: "New",
     title: "Download your collected emails as a file",

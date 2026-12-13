@@ -28,6 +28,7 @@ export type PlatformChoice = {
   syntheticMedia?: boolean; // realistic altered or AI-made content
   paidPromotion?: boolean;
   trialReel?: "manual" | "auto"; // instagram reels
+  aiGenerated?: boolean; // instagram, threads and facebook reels: Meta's "AI info" label
   tiktok?: TikTokChoice;
 };
 
@@ -50,6 +51,10 @@ export const NEW_TIKTOK: TikTokChoice = { mode: "direct", privacyLevel: "", comm
 // Only images make a TikTok photo post (a swipeable carousel of 1 to 35).
 export const isTikTokPhotoPost = (media: ComposerMedia[]) => media.length > 0 && media.every((m) => m.type === "image");
 export const TIKTOK_MAX_PHOTOS = 35;
+
+// Where the composer offers "Label as AI-generated content" besides TikTok and YouTube, which
+// have their own: Instagram and Threads on any post, Facebook on Reels only.
+export const hasAiLabel = (platform: Platform, mediaType: string | undefined) => platform === "instagram" || platform === "threads" || (platform === "facebook" && mediaType === "reel");
 
 export const MEDIA_TYPES: Partial<Record<Platform, Array<{ id: string; label: string }>>> = {
   instagram: [{ id: "image", label: "Image" }, { id: "reel", label: "Reel" }, { id: "carousel", label: "Carousel" }],
@@ -122,16 +127,18 @@ function baseOptions(account: ComposerAccount, choice: PlatformChoice, shared: s
   const mediaType = choice.mediaType ?? defaultMediaType(account.platform, media);
   switch (account.platform) {
     case "instagram":
-      return { media_type: mediaType, ...(choice.caption !== undefined ? { caption: choice.caption } : {}), ...(mediaType === "reel" && choice.trialReel ? { trial_reel: choice.trialReel } : {}) };
+      return { media_type: mediaType, ...(choice.caption !== undefined ? { caption: choice.caption } : {}), ...(mediaType === "reel" && choice.trialReel ? { trial_reel: choice.trialReel } : {}), ...(choice.aiGenerated ? { ai_generated: true } : {}) };
     case "facebook":
       return {
         media_type: mediaType,
         ...(choice.caption !== undefined ? { message: choice.caption } : {}),
         ...(mediaType === "link" ? { link: choice.link ?? effectiveCaption(shared, choice).match(URL_RE)?.[0] ?? "" } : {}),
         ...(choice.title ? { title: choice.title } : {}),
+        // Facebook only takes the AI label on Reels.
+        ...(choice.aiGenerated && mediaType === "reel" ? { ai_generated: true } : {}),
       };
     case "threads":
-      return { media_type: mediaType, ...(choice.caption !== undefined ? { text: choice.caption } : {}) };
+      return { media_type: mediaType, ...(choice.caption !== undefined ? { text: choice.caption } : {}), ...(choice.aiGenerated ? { ai_generated: true } : {}) };
     case "linkedin":
       // The post type follows the media (server: linkedinMediaType).
       return { ...(choice.caption !== undefined ? { text: choice.caption } : {}), ...(choice.title ? { title: choice.title } : {}) };
