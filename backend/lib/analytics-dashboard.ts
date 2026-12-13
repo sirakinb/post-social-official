@@ -32,8 +32,8 @@ export type PostRow = {
   reach?: number | string | null; // people who saw it, where the platform's own API reports it
   fetched_at: string | null;
   next_fetch_at: string | null;
-  // YouTube Analytics, over the video's life: minutes watched, and how long and how much of
-  // it people watch on average.
+  // How long it was watched, over its life: minutes watched, and how long and how much of it
+  // people watch on average (YouTube videos; Instagram Reels, without the percent).
   watch_minutes?: number | string | null;
   avg_view_seconds?: number | string | null;
   avg_view_percent?: number | string | null;
@@ -399,6 +399,7 @@ export async function analyticsDashboard(sql: Sql, caller: Caller, platforms: Pl
     sql<PostRow>(
       `SELECT 'outside:' || o.id AS destination_id, '' AS post_id, o.platform, o.connected_account_id, o.published_at, o.views, o.likes, o.comments,
          o.shares, o.saves, o.reposts, o.quotes, o.source, o.fetched_at, NULL AS next_fetch_at, o.caption, o.permalink AS live_url, o.reach,
+         o.watch_minutes, o.avg_view_seconds, o.avg_view_percent,
          a.display_name AS account, o.format, true AS outside,
          CASE WHEN o.platform = 'youtube' AND $5 = ANY(a.scopes) THEN o.platform_post_id END AS youtube_video_id
        FROM public.account_posts o

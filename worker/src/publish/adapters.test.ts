@@ -165,6 +165,42 @@ describe("Instagram", () => {
     });
   });
 
+  describe("AI label", () => {
+    const sentTo = (sent: Record<string, string>[], id: () => string) => (u: URL, i: RequestInit) =>
+      method(i) === "POST" && u.pathname.endsWith("/acct-1/media") ? (sent.push(Object.fromEntries(new URLSearchParams(String(i.body)))), json({ id: id() })) : undefined;
+    const waiting = (u: URL) => (/\/c\d+$/.test(u.pathname) ? json({ status_code: "IN_PROGRESS" }) : undefined);
+
+    it("tells Instagram the post was made with AI, on a photo and on a Reel", async () => {
+      for (const [media_type, media] of [["image", [{}]], ["reel", [{ media_type: "video" as const, mime_type: "video/mp4", duration_seconds: 10 }]]] as const) {
+        const sent: Record<string, string>[] = [];
+        const h = harness("instagram", { kind: "instagram", media_type, ai_generated: true }, [sentTo(sent, () => "c1"), waiting], { media: [...media] });
+        await publishInstagram(h.ctx);
+        expect(sent[0], media_type).toMatchObject({ is_ai_generated: "true" });
+      }
+    });
+
+    it("says nothing about AI unless the person ticked it", async () => {
+      const sent: Record<string, string>[] = [];
+      const h = harness("instagram", { kind: "instagram", media_type: "image" }, [sentTo(sent, () => "c1"), waiting]);
+      await publishInstagram(h.ctx);
+      expect(sent[0]).not.toHaveProperty("is_ai_generated");
+    });
+
+    it("labels a carousel on the carousel itself, never on its items (Instagram refuses that)", async () => {
+      const sent: Record<string, string>[] = [];
+      let n = 0;
+      const h = harness("instagram", { kind: "instagram", media_type: "carousel", ai_generated: true }, [
+        sentTo(sent, () => `c${++n}`),
+        (u) => (/\/c\d+$/.test(u.pathname) ? json({ status_code: u.pathname.endsWith("/c3") ? "IN_PROGRESS" : "FINISHED" }) : undefined),
+      ], { media: [{}, {}] });
+      await publishInstagram(h.ctx);
+      expect(sent).toHaveLength(3);
+      expect(sent[0]).not.toHaveProperty("is_ai_generated");
+      expect(sent[1]).not.toHaveProperty("is_ai_generated");
+      expect(sent[2]).toMatchObject({ media_type: "CAROUSEL", is_ai_generated: "true" });
+    });
+  });
+
   it("after a crash right after publishing, finds the post instead of publishing again", async () => {
     const h = harness("instagram", { kind: "instagram", media_type: "image" }, [
       (u) => (u.pathname.endsWith("/c1") ? json({ status_code: "PUBLISHED" }) : undefined),
@@ -279,6 +315,31 @@ describe("Threads", () => {
     ], { media: [] });
     expect(await publishThreads(h.ctx)).toEqual({ kind: "published", platformId: "th-1", liveUrl: "https://threads.net/@aki/post/1" });
   });
+
+  it("tells Threads the post was made with AI, under Threads' own name for it, and only when ticked", async () => {
+    for (const ai of [true, false]) {
+      const sent: Record<string, string>[] = [];
+      const h = harness("threads", { kind: "threads", media_type: "text", ...(ai ? { ai_generated: true } : {}) }, [
+        (u, i) => (method(i) === "POST" && u.pathname.endsWith("/acct-1/threads") ? (sent.push(Object.fromEntries(new URLSearchParams(String(i.body)))), json({ id: "t1" })) : undefined),
+        (u) => (u.pathname.endsWith("/t1") ? json({ status: "IN_PROGRESS" }) : undefined),
+      ], { media: [] });
+      await publishThreads(h.ctx);
+      expect(sent[0]).not.toHaveProperty("is_ai_generated");
+      if (ai) expect(sent[0]).toMatchObject({ media_type: "TEXT", is_made_with_ai: "true" });
+      else expect(sent[0]).not.toHaveProperty("is_made_with_ai");
+    }
+  });
+
+  it("labels a Threads carousel on the carousel itself, never on its items", async () => {
+    const sent: Record<string, string>[] = [];
+    let n = 0;
+    const h = harness("threads", { kind: "threads", media_type: "carousel", ai_generated: true }, [
+      (u, i) => (method(i) === "POST" && u.pathname.endsWith("/acct-1/threads") ? (sent.push(Object.fromEntries(new URLSearchParams(String(i.body)))), json({ id: `t${++n}` })) : undefined),
+      (u) => (/\/t\d+$/.test(u.pathname) ? json({ status: u.pathname.endsWith("/t3") ? "IN_PROGRESS" : "FINISHED" }) : undefined),
+    ], { media: [{}, {}] });
+    await publishThreads(h.ctx);
+    expect(sent.map((s) => s.is_made_with_ai)).toEqual([undefined, undefined, "true"]);
+  });
 });
 
 describe("Facebook", () => {
@@ -322,6 +383,28 @@ describe("Facebook", () => {
     ready = true;
     expect(await publishFacebook(h.ctx)).toEqual({ kind: "published", platformId: "v1", liveUrl: "https://www.facebook.com/reel/v1" });
     expect(h.calls.filter((c) => c.includes("video_reels"))).toHaveLength(2); // start + finish, each once
+  });
+
+  it("tells Facebook a Reel was made with AI when it is published, and only when ticked", async () => {
+    for (const ai of [true, false]) {
+      const sent: Record<string, string>[] = [];
+      const h = harness("facebook", { kind: "facebook", media_type: "reel", ...(ai ? { ai_generated: true } : {}) }, [
+        (u, i) => {
+          if (method(i) !== "POST" || !u.pathname.endsWith("/acct-1/video_reels")) return undefined;
+          const body = Object.fromEntries(new URLSearchParams(String(i.body)));
+          sent.push(body);
+          return body.upload_phase === "start" ? json({ video_id: "v1" }) : json({ success: true });
+        },
+        (u, i) => (u.host === "rupload.facebook.com" && (i.headers as Record<string, string>).file_url ? json({ success: true }) : undefined),
+        (u) => (u.pathname.endsWith("/v1") ? json({ status: { video_status: "processing", publishing_phase: { status: "in_progress" } } }) : undefined),
+      ], { media: [{ media_type: "video", mime_type: "video/mp4" }] });
+      await publishFacebook(h.ctx);
+      const [start, finish] = sent;
+      expect(start).not.toHaveProperty("is_ai_generated");
+      expect(finish).toMatchObject({ upload_phase: "finish", video_state: "PUBLISHED" });
+      if (ai) expect(finish).toMatchObject({ is_ai_generated: "true" });
+      else expect(finish).not.toHaveProperty("is_ai_generated");
+    }
   });
 
   it("waits out Facebook briefly saying a just-published Reel doesn't exist, then publishes it", async () => {

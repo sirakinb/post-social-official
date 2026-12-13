@@ -46,6 +46,38 @@ describe("reading a whole Instagram account", () => {
     expect(read.audience).toEqual({ country: [{ label: "US", value: 300 }, { label: "NG", value: 120 }], gender: [{ label: "F", value: 200 }, { label: "M", value: 180 }] });
   });
 
+  describe("watch time", () => {
+    const media = { data: [
+      { id: "r1", caption: "Posted in the Instagram app", media_type: "VIDEO", media_product_type: "REELS", timestamp: ago(2), like_count: 40, comments_count: 5 },
+      { id: "p1", caption: "A photo", media_type: "IMAGE", media_product_type: "FEED", timestamp: ago(3), like_count: 4, comments_count: 0 },
+    ] };
+    const basics = { data: [{ name: "views", values: [{ value: 1200 }] }, { name: "reach", values: [{ value: 900 }] }] };
+
+    it("reads how long every Reel on the account was watched, turning Instagram's milliseconds into minutes and seconds", async () => {
+      const { http, calls } = fakeHttp([
+        [/\/me\/media\?/, media],
+        [/\/r1\/insights\?metric=ig_reels_avg_watch_time,ig_reels_video_view_total_time/, { data: [{ name: "ig_reels_avg_watch_time", values: [{ value: 8_460 }] }, { name: "ig_reels_video_view_total_time", values: [{ value: 7_614_000 }] }] }],
+        [/\/(r1|p1)\/insights\?metric=views/, basics],
+      ]);
+      const read = await ACCOUNT_READERS.instagram!(ctx(http, "ig1"));
+      expect(read.posts.map((p) => [p.platformPostId, p.views, p.watchMinutes, p.avgViewSeconds])).toEqual([
+        ["r1", 1200, 126.9, 8.5],
+        ["p1", 1200, undefined, undefined],
+      ]);
+      // A photo has no watch time, so it isn't asked for.
+      expect(calls.filter((c) => c.includes("ig_reels_avg_watch_time"))).toHaveLength(1);
+      expect(calls.some((c) => c.includes("/p1/insights?metric=ig_reels"))).toBe(false);
+    });
+
+    it("keeps a Reel's views and reach when Instagram won't give its watch time", async () => {
+      const { http } = fakeHttp([[/\/me\/media\?/, media], [/\/(r1|p1)\/insights\?metric=views/, basics]]); // the watch-time call is refused
+      const read = await ACCOUNT_READERS.instagram!(ctx(http, "ig1"));
+      expect(read.posts[0]).toMatchObject({ platformPostId: "r1", views: 1200, reach: 900 });
+      expect(read.posts[0].watchMinutes).toBeUndefined();
+      expect(read.posts[0].avgViewSeconds).toBeUndefined();
+    });
+  });
+
   it("still brings posts when the account hasn't granted the insights permission", async () => {
     const { http } = fakeHttp([
       [/\/me\/media\?/, { data: [{ id: "m1", media_type: "IMAGE", timestamp: ago(1), like_count: 3, comments_count: 0 }] }],
@@ -173,7 +205,7 @@ describe("reading a whole YouTube channel", () => {
       [/\/channels\?part=snippet,statistics,contentDetails&mine=true/, channel],
       [/\/playlistItems\?/, uploads],
       [/\/videos\?part=snippet,statistics&id=v-1,v_2$/, videos],
-      [/dimensions=video/, table(["video", "views", "shares"], [["v-1", 900, 12], ["v_2", 120, 0]])],
+      [/dimensions=video/, table(["video", "views", "shares", "estimatedMinutesWatched", "averageViewDuration", "averageViewPercentage"], [["v-1", 900, 12, 640, 43, 61.5], ["v_2", 120, 0, 0, 0, 0]])],
       [/dimensions=day/, table(["day", "views", "estimatedMinutesWatched", "likes", "comments", "shares", "subscribersGained", "subscribersLost"], [["2026-11-17", 300, 410, 20, 3, 4, 6, 1], ["2026-11-18", 250, 380, 11, 0, 2, 3, 0]])],
       [/dimensions=ageGroup/, table(["ageGroup", "viewerPercentage"], [["age25-34", 55.5], ["age18-24", 30], ["age65-", 14.5]])],
       [/dimensions=gender/, table(["gender", "viewerPercentage"], [["male", 60], ["female", 38], ["user_specified", 2]])],
@@ -182,9 +214,11 @@ describe("reading a whole YouTube channel", () => {
     ]);
     const read = await ACCOUNT_READERS.youtube!(ctx(http, "workspace:w1", true));
     expect(read.posts).toEqual([
-      { platformPostId: "v-1", publishedAt: ago(2), caption: "Launch day", permalink: "https://www.youtube.com/watch?v=v-1", format: "video", views: 900, likes: 40, comments: 5, shares: 12 },
-      { platformPostId: "v_2", publishedAt: ago(40), caption: "How to post", permalink: "https://www.youtube.com/watch?v=v_2", format: "video", views: 120, likes: 9, comments: undefined, shares: 0 },
+      // Every video on the channel carries its watch time, however it was uploaded.
+      { platformPostId: "v-1", publishedAt: ago(2), caption: "Launch day", permalink: "https://www.youtube.com/watch?v=v-1", format: "video", views: 900, likes: 40, comments: 5, shares: 12, watchMinutes: 640, avgViewSeconds: 43, avgViewPercent: 61.5 },
+      { platformPostId: "v_2", publishedAt: ago(40), caption: "How to post", permalink: "https://www.youtube.com/watch?v=v_2", format: "video", views: 120, likes: 9, comments: undefined, shares: 0, watchMinutes: 0, avgViewSeconds: 0, avgViewPercent: 0 },
     ]);
+    expect(calls.find((c) => c.includes("dimensions=video"))).toContain("metrics=views,shares,estimatedMinutesWatched,averageViewDuration,averageViewPercentage&dimensions=video");
     expect(read.insightDays).toEqual([
       { day: "2026-11-17", views: 300, interactions: 27, watchMinutes: 410, subscribersGained: 6, subscribersLost: 1 },
       { day: "2026-11-18", views: 250, interactions: 13, watchMinutes: 380, subscribersGained: 3, subscribersLost: 0 },
@@ -258,7 +292,7 @@ describe("the whole-account sweep", () => {
   it("saves posts (never ones Post Social published), the day's numbers, the audience and the official follower count", async () => {
     const db = fakeDb([ACCOUNT]);
     const read: AccountRead = {
-      posts: [{ platformPostId: "m1", publishedAt: ago(1), caption: "x", permalink: null, format: "photo", likes: 3 }],
+      posts: [{ platformPostId: "m1", publishedAt: ago(1), caption: "x", permalink: null, format: "video", likes: 3, watchMinutes: 126.9, avgViewSeconds: 8.5 }],
       insights: { day: "2026-11-20", views: 10, reach: 5 },
       audience: { age: [{ label: "25-34", value: 10 }] },
       followers: 77,
@@ -277,6 +311,9 @@ describe("the whole-account sweep", () => {
     const posts = db.writes.find((w) => w.query.includes("INSERT INTO public.account_posts"))!;
     expect(posts.query).toContain("NOT EXISTS (SELECT 1 FROM public.destinations d WHERE d.connected_account_id = $1 AND d.platform_request_id = p->>'platformPostId')");
     expect(JSON.parse(String(posts.params[3]))).toEqual(read.posts);
+    // Watch time is saved with the post, and a read that didn't get it keeps what was there.
+    expect(posts.query).toContain("(p->>'watchMinutes')::numeric, (p->>'avgViewSeconds')::numeric, (p->>'avgViewPercent')::numeric");
+    expect(posts.query).toContain("watch_minutes = coalesce(EXCLUDED.watch_minutes, account_posts.watch_minutes)");
     expect(db.writes.find((w) => w.query.includes("account_insight_days"))!.params).toEqual(["a1", "w1", "2026-11-20", 10, 5, null, null, null]);
     expect(db.writes.find((w) => w.query.includes("account_audiences"))!.params[2]).toBe(JSON.stringify(read.audience));
     const followers = db.writes.find((w) => w.query.includes("account_follower_days"))!;

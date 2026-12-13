@@ -70,8 +70,27 @@ async function instagram(ctx: FetchContext): Promise<MetricsResult> {
     views: v.views,
     shares: v.shares,
     saves: v.saved,
-    extra: { ...(v.reach !== undefined ? { reach: v.reach } : {}), ...(v.total_interactions !== undefined ? { total_interactions: v.total_interactions } : {}) },
+    extra: { ...(v.reach !== undefined ? { reach: v.reach } : {}), ...(v.total_interactions !== undefined ? { total_interactions: v.total_interactions } : {}), ...(ctx.mediaType === "reel" ? await reelWatchTime(ctx, base, token) : {}) },
   };
+}
+
+// How long a Reel was watched: all the time it was played (replays included) and the average
+// per play. Instagram counts both in milliseconds; they are kept in the units YouTube's
+// numbers already use. They are asked for apart from a Reel's other numbers because
+// Instagram still calls the total "in development": if it refuses these, the views and reach
+// stay. Used for Reels sent through Post Social (here) and for every other Reel on the
+// account (account.ts).
+export const REEL_WATCH_METRICS = "ig_reels_avg_watch_time,ig_reels_video_view_total_time";
+export function reelWatchStats(v: Record<string, number>): { watch_minutes?: number; avg_view_seconds?: number } {
+  const round = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places;
+  return {
+    ...(v.ig_reels_video_view_total_time !== undefined ? { watch_minutes: round(v.ig_reels_video_view_total_time / 60_000, 2) } : {}),
+    ...(v.ig_reels_avg_watch_time !== undefined ? { avg_view_seconds: round(v.ig_reels_avg_watch_time / 1000, 1) } : {}),
+  };
+}
+async function reelWatchTime(ctx: FetchContext, base: string, token: string): Promise<Record<string, number>> {
+  const insights = await tryOr(() => getJson(ctx, withToken(`${base}/${ctx.platformId}/insights?metric=${REEL_WATCH_METRICS}`, token)));
+  return insights ? reelWatchStats(insightValues(insights)) : {};
 }
 
 async function facebook(ctx: FetchContext): Promise<MetricsResult> {
