@@ -27,7 +27,7 @@ export function needsApproval(entryPoint: Caller["entryPoint"], policy: Policy, 
   return policy !== "autonomous";
 }
 
-// Test keys can do everything except send or schedule a post.
+// Test keys can't send or schedule a post (nor change the Inbox: see runOperation).
 function assertMayPublish(caller: Caller) {
   if (isAgentCaller(caller) && caller.mode === "test") {
     throw new ApiError(403, "Test keys cannot publish or schedule. The post stays a draft; use a live key to send it.");

@@ -14,6 +14,24 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-14T00:10:00-05:00",
+    kind: "New",
+    title: "Connect Post Social to Rakazo",
+    body: "Rakazo bots can now schedule, publish and report on your posts. The steps are in the docs under Connect an AI, which also has a short list at the top of every app you can connect, so yours is easier to find.",
+  },
+  {
+    at: "2026-12-14T00:10:00-05:00",
+    kind: "New",
+    title: "A guide to automations",
+    body: "The docs have a new page on automations: what can start one (a comment, a DM with a keyword, a story reply or a story mention), how to set one up, the follow check and the email question, sending collected emails to beehiiv or Mailchimp, downloading them as a file, and what to ask your AI agent.",
+  },
+  {
+    at: "2026-12-14T00:10:00-05:00",
+    kind: "Fixed",
+    title: "Test API keys can no longer reply, send DMs or change automations",
+    body: "A test key is for trying the API without anything going out. It already could not publish or schedule, but it could still reply to, hide and delete comments, send DMs, and create or change automations. Those now answer with a clear refusal, the way publishing does. A test key can still read the Inbox, and live keys and the AI apps you signed in to work as before.",
+  },
+  {
     at: "2026-12-13T20:45:00-05:00",
     kind: "Fixed",
     title: "Facebook Reels: watch time on the first day, and no more \"0 reached\"",

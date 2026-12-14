@@ -40,7 +40,7 @@ export function openApiDocument(serverUrl: string, ops: Operation[] = operations
     info: {
       title: "Post Social API",
       version: SERVER_VERSION,
-      description: "Publish and schedule posts to connected social accounts. Authenticate with an API key: Authorization: Bearer ps_live_... (test keys, ps_test_..., cannot publish).",
+      description: "Publish and schedule posts to connected social accounts. Authenticate with an API key: Authorization: Bearer ps_live_... (test keys, ps_test_..., cannot publish, message anyone or change automations).",
     },
     servers: [{ url: serverUrl }],
     security: [{ apiKey: [] }],

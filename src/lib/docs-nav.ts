@@ -1,4 +1,6 @@
 // The docs map: the sidebar, search and previous/next links all read this one list.
+import { CONNECT_APPS, CONNECT_APP_NAMES } from "./connect-apps";
+
 export type DocsPage = {
   title: string;
   href: string;
@@ -26,7 +28,7 @@ export const DOCS_NAV: DocsGroup[] = [
   {
     title: "Connect your AI",
     pages: [
-      { title: "Connect an AI", href: "/docs/connect", description: "Set up Claude, ChatGPT, Claude Code, Codex, Cursor, Antigravity, Gemini CLI, Grok, Muse, Hermes, OpenClaw or another MCP app.", keywords: "mcp claude chatgpt claude code codex cursor antigravity google gemini cli grok muse meta hermes openclaw connector oauth key" },
+      { title: "Connect an AI", href: "/docs/connect", description: `Set up ${CONNECT_APP_NAMES.join(", ")} or another MCP app.`, keywords: `mcp connector oauth key integrations ${CONNECT_APPS.map((app) => app.keywords ?? "").join(" ")}` },
       { title: "Permissions and safety", href: "/docs/safety", description: "What an AI can do on its own and how to stay in control.", keywords: "approval approvals disconnect permissions" },
     ],
   },
@@ -39,6 +41,7 @@ export const DOCS_NAV: DocsGroup[] = [
   {
     title: "Guides and recipes",
     pages: [
+      { title: "Automations", href: "/docs/automations", description: "DM people who comment or DM you a keyword, reply to your story or mention you in theirs. Check they follow you, collect their email and send it to beehiiv or Mailchimp.", keywords: "automation comment dm keyword story reply mention trigger follow email lead beehiiv mailchimp integrations csv download contacts instagram facebook threads" },
       { title: "Recipes", href: "/docs/guides", description: "Ready-to-use prompts for common jobs.", keywords: "prompts schedule week cross-post", soon: true },
     ],
   },
