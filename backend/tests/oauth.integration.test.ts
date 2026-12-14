@@ -8,7 +8,7 @@ import { callerForKey } from "../lib/api/keys";
 import { callerForAccessToken } from "../lib/oauth/server";
 import { provisionWorkspace } from "../lib/signup";
 import { createApiHandler } from "../functions/api/handler";
-import { localDatabase, pgTestsEnabled, uniqueSuffix } from "./local-database";
+import { localDatabase, pgTestsEnabled, testAddress, uniqueSuffix } from "./local-database";
 
 type Person = { userId: string; workspaceId: string };
 
@@ -19,6 +19,7 @@ describe.skipIf(!pgTestsEnabled)("OAuth sign-in for AI apps on plain Postgres (U
   const db = localDatabase();
   const { sql } = db;
   const suffix = uniqueSuffix();
+  const address = testAddress();
   let owner: Person;
   let reviewerUser: Person;
   // A person who signed up the way everyone does: their own workspace, as its owner.
@@ -47,7 +48,7 @@ describe.skipIf(!pgTestsEnabled)("OAuth sign-in for AI apps on plain Postgres (U
     const response = await handler()(
       new Request(`https://fn${url}`, {
         method,
-        headers: { "Content-Type": form ? "application/x-www-form-urlencoded" : "application/json", ...headers },
+        headers: { "Content-Type": form ? "application/x-www-form-urlencoded" : "application/json", "X-Forwarded-For": address, ...headers },
         body: body === undefined ? undefined : form ? new URLSearchParams(body as Record<string, string>).toString() : JSON.stringify(body),
       }),
     );

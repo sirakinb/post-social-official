@@ -1,45 +1,42 @@
 // @vitest-environment node
 //
 // Usage reporting, the daily API-call limit, and keys ending when their maker leaves, on
-// the dev database: `npm run test:db`.
-import path from "node:path";
+// a plain Postgres: `npm run test:pg`.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createSql } from "../lib/insforge-admin";
 import { callerForKey, keyActions } from "../lib/api/keys";
 import { callerForAccessToken } from "../lib/oauth/server";
 import { usageReport } from "../lib/usage";
 import type { Caller } from "../lib/access";
 import { createApiHandler } from "../functions/api/handler";
-import { createAccount, resolveTarget, type AccountResult } from "../../scripts/lib/accounts";
-import { api, uniqueSuffix } from "./dev-backend";
+import { localDatabase, pgTestsEnabled, testAddress, uniqueSuffix, type Owner } from "./local-database";
 
-const enabled = process.env.INSFORGE_INTEGRATION === "1";
 
-describe.skipIf(!enabled)("usage and limits on the dev backend (US-045)", () => {
-  const target = enabled ? resolveTarget("dev", path.resolve(__dirname, "../..")) : null!;
-  const sql = enabled ? createSql(target.baseUrl, target.adminKey) : null!;
+describe.skipIf(!pgTestsEnabled)("usage and limits on plain Postgres (US-045)", () => {
+  const db = localDatabase();
+  const { sql } = db;
   const suffix = uniqueSuffix();
   const planId = `tiny-${suffix}`;
-  let owner: AccountResult;
-  let admin: AccountResult;
+  let owner: Owner;
+  let admin: Owner;
   let facebook = "";
   let threads = "";
   let key = "";
 
-  const person = (who: AccountResult): Caller => ({ userId: who.userId, displayName: "Person", entryPoint: "ui" });
+  const person = (who: Owner): Caller => ({ userId: who.userId, displayName: "Person", entryPoint: "ui" });
   const handler = () =>
     createApiHandler({
       sql, r2: {} as never, newId: () => crypto.randomUUID(), webAppUrl: "http://localhost:3333", analyticsPlatforms: [], publicApiUrl: "http://localhost:3333/api",
       callerForKey, callerForAccessToken, userForToken: async () => null, allowedOrigins: [],
     });
+  const address = testAddress();
   const call = async (url: string, body?: unknown) => {
-    const response = await handler()(new Request(`https://fn${url}`, { method: body ? "POST" : "GET", headers: { Authorization: `Bearer ${key}` }, body: body ? JSON.stringify(body) : undefined }));
+    const response = await handler()(new Request(`https://fn${url}`, { method: body ? "POST" : "GET", headers: { Authorization: `Bearer ${key}`, "X-Forwarded-For": address }, body: body ? JSON.stringify(body) : undefined }));
     return { status: response.status, headers: response.headers, body: (await response.json().catch(() => null)) as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
   };
 
   beforeAll(async () => {
-    owner = await createAccount(target, { role: "owner", email: `use-${suffix}@postsocial.test`, displayName: "Owner", password: `Use-${suffix}-pass-1`, workspaceName: `Usage Test ${suffix}` });
-    admin = await createAccount(target, { role: "owner", email: `use-adm-${suffix}@postsocial.test`, displayName: "Admin", password: `Use-${suffix}-pass-2`, workspaceName: `Usage Adm ${suffix}` });
+    owner = await db.createOwner(`use-${suffix}@postsocial.test`, "Owner", `Usage Test ${suffix}`);
+    admin = await db.createOwner(`use-adm-${suffix}@postsocial.test`, "Admin", `Usage Adm ${suffix}`);
     await sql(`UPDATE public.workspaces SET publishing_paused = true WHERE id = ANY($1::uuid[])`, [[owner.workspaceId, admin.workspaceId]]);
     const make = async (platform: string) =>
       (await sql<{ id: string }>(
@@ -52,11 +49,9 @@ describe.skipIf(!enabled)("usage and limits on the dev backend (US-045)", () => 
   }, 120_000);
 
   afterAll(async () => {
-    for (const who of [owner, admin].filter(Boolean)) {
-      await api(target.baseUrl, target.adminKey, "DELETE", `/api/database/records/workspaces?id=eq.${who.workspaceId}`);
-      await api(target.baseUrl, target.adminKey, "DELETE", "/api/auth/users", { userIds: [who.userId] });
-    }
+    await db.removeUsers([owner, admin].filter(Boolean).map((who) => who.userId));
     await sql(`DELETE FROM public.plans WHERE id = $1`, [planId]);
+    await db.close();
   }, 60_000);
 
   it("reports posts by account and by who made them, AI calls, and plan limits", async () => {

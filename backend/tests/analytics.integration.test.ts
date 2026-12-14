@@ -1,11 +1,9 @@
 // @vitest-environment node
 //
-// Post stats on the dev database, with stand-in platforms: `npm run test:db`. The sweep is
-// limited to the test workspace, so real dev posts are never touched.
-import path from "node:path";
+// Post stats on a plain Postgres, with stand-in platforms: `npm run test:pg`. The sweep is
+// limited to the test workspace.
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createSql } from "../lib/insforge-admin";
 import { importKey, seal } from "../lib/connections/crypto";
 import { listAnalytics, postAnalytics, refreshAnalytics } from "../lib/analytics";
 import { analyticsDashboard } from "../lib/analytics-dashboard";
@@ -13,17 +11,15 @@ import type { Caller } from "../lib/access";
 import { runMetricsSweep } from "../../worker/src/analytics/runner";
 import { runFollowerSweep } from "../../worker/src/analytics/followers";
 import type { MetricsResult } from "../../worker/src/analytics/platforms";
-import { createAccount, resolveTarget, type AccountResult } from "../../scripts/lib/accounts";
-import { api, uniqueSuffix } from "./dev-backend";
+import { localDatabase, pgTestsEnabled, uniqueSuffix, type Owner } from "./local-database";
 
-const enabled = process.env.INSFORGE_INTEGRATION === "1";
 
-describe.skipIf(!enabled)("post stats on the dev backend (US-068)", () => {
-  const target = enabled ? resolveTarget("dev", path.resolve(__dirname, "../..")) : null!;
-  const sql = enabled ? createSql(target.baseUrl, target.adminKey) : null!;
+describe.skipIf(!pgTestsEnabled)("post stats on plain Postgres (US-068)", () => {
+  const db = localDatabase();
+  const { sql } = db;
   const suffix = uniqueSuffix();
   const key = randomBytes(32).toString("base64");
-  let owner: AccountResult;
+  let owner: Owner;
   let facebook = "";
   let threads = "";
   let fbPost = "";
@@ -47,7 +43,7 @@ describe.skipIf(!enabled)("post stats on the dev backend (US-068)", () => {
     });
 
   beforeAll(async () => {
-    owner = await createAccount(target, { role: "owner", email: `stats-${suffix}@postsocial.test`, displayName: "Owner", password: `Stats-${suffix}-pass-1`, workspaceName: `Stats Test ${suffix}` });
+    owner = await db.createOwner(`stats-${suffix}@postsocial.test`, "Owner", `Stats Test ${suffix}`);
     await sql(`UPDATE public.workspaces SET publishing_paused = true WHERE id = $1`, [owner.workspaceId]);
     const sealed = await seal({ accessToken: "fake" }, await importKey(key));
     const account = async (platform: string) =>
@@ -80,9 +76,8 @@ describe.skipIf(!enabled)("post stats on the dev backend (US-068)", () => {
   }, 120_000);
 
   afterAll(async () => {
-    if (!owner) return;
-    await api(target.baseUrl, target.adminKey, "DELETE", `/api/database/records/workspaces?id=eq.${owner.workspaceId}`);
-    await api(target.baseUrl, target.adminKey, "DELETE", "/api/auth/users", { userIds: [owner.userId] });
+    if (owner) await db.removeUsers([owner.userId]);
+    await db.close();
   }, 60_000);
 
   it("collects stats for newly published posts and keeps a day-by-day history", async () => {
