@@ -6,7 +6,10 @@ import { DISPLAY_NAMES, PlatformError, refreshTokens, type Platform, type Settin
 // How long before expiry each platform's access is refreshed.
 const REFRESH_WINDOW_MS: Record<Platform, number> = {
   youtube: 15 * 60 * 1000,
-  tiktok: 3 * 60 * 60 * 1000,
+  // TikTok is moving access from 24 hours to 2 hours, with a new refresh token on every renewal
+  // (its docs since 2026-11-30; our app still got 24-hour access on 2026-12-13). The window must
+  // stay well under 2 hours, or each sweep would renew every account.
+  tiktok: 30 * 60 * 1000,
   instagram: 7 * 24 * 60 * 60 * 1000,
   threads: 7 * 24 * 60 * 60 * 1000,
   facebook: 0, // Page tokens do not expire.

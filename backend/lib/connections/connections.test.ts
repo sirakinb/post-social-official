@@ -247,6 +247,12 @@ describe("refresh and revoke", () => {
     expect((await refreshTokens("instagram", { accessToken: "old" }, setting, ig.http))!.tokens.accessToken).toBe("new");
     const tt = fakeHttp([[/oauth\/token/, { access_token: "new", expires_in: 86400 }]]);
     expect((await refreshTokens("tiktok", { accessToken: "old", refreshToken: "r" }, setting, tt.http))!.tokens).toEqual({ accessToken: "new", refreshToken: "r" });
+    // TikTok hands out a new refresh token with every renewal: the new one replaces the old.
+    const rotated = fakeHttp([[/oauth\/token/, { access_token: "new", expires_in: 7200, refresh_token: "r2", refresh_expires_in: 15552000 }]]);
+    const renewed = (await refreshTokens("tiktok", { accessToken: "old", refreshToken: "r" }, setting, rotated.http))!;
+    expect(renewed.tokens).toEqual({ accessToken: "new", refreshToken: "r2" });
+    expect(renewed.accessTokenExpiresAt!.getTime() - Date.now()).toBeLessThanOrEqual(7200 * 1000);
+    expect(renewed.refreshTokenExpiresAt!.getTime() - Date.now()).toBeGreaterThan(179 * 24 * 3600 * 1000);
     expect(await refreshTokens("facebook", { accessToken: "page" }, setting)).toBeNull();
     expect(await refreshTokens("linkedin", { accessToken: "li" }, setting)).toBeNull();
     const li = fakeHttp([[/linkedin\.com\/oauth\/v2\/accessToken/, { access_token: "new", expires_in: 5184000, refresh_token: "r2" }]]);

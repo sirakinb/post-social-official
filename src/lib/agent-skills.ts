@@ -27,7 +27,7 @@ A person must have a Post Social account and connect their social accounts thems
 Use one of these, and always act only for the person who approved you:
 
 1. MCP (recommended): add the server ${MCP_URL} (streamable HTTP). When it answers 401, follow its OAuth 2.1 sign-in: discovery at ${SITE}/.well-known/oauth-protected-resource/mcp, dynamic client registration, PKCE (S256), scope \`posts\`. The person signs in and presses Allow.
-2. REST API: ${API_URL}, described at ${API_URL}/openapi.json. Ask the person for an API key they create in Post Social (Connect your AI, API keys) and send \`Authorization: Bearer <key>\`. Test keys can do everything except publish.
+2. REST API: ${API_URL}, described at ${API_URL}/openapi.json. Ask the person for an API key they create in Post Social (Connect your AI, API keys) and send \`Authorization: Bearer <key>\`. Test keys can't publish, message anyone or change automations.
 
 ## Check it worked
 

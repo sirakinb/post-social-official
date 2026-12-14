@@ -550,8 +550,8 @@ The website gives it public addresses through rewrites in `next.config.ts`:
 
 Rewrites are read at build time, so redeploy the site after changing it.
 
-People create keys at `/beta/keys`. Test keys (`ps_test_...`) can do everything except
-publish or schedule. Keys act only within their own workspace and appear by name in the
+People create keys at `/beta/keys`. Test keys (`ps_test_...`) can't publish or schedule,
+message anyone or change automations. Keys act only within their own workspace and appear by name in the
 audit log. Not yet built: per-key rate limits (Phase 7) and revoking a person's keys when
 they leave a workspace (Phase 5C).
 

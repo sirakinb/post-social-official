@@ -1,6 +1,7 @@
 // API keys: named keys a person creates for their AIs and tools. A key belongs to one
 // workspace and acts as its own actor ("via Claude Code"). Only the SHA-256 of a key is
-// stored; the full key is shown once. Test keys can do everything except publish.
+// stored; the full key is shown once. Test keys can't publish, message anyone or
+// change automations.
 import { API_LIMIT_SQL, ApiError, apiLimitMessage, isAgentCaller, membership, PLAN_JOIN_SQL, requireUuid, type Caller, type AgentCaller, type Sql } from "../access";
 import { randomToken, sha256Hex } from "../connections/crypto";
 
