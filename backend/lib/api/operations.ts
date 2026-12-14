@@ -764,7 +764,7 @@ export const operations: Operation[] = [
   {
     name: "get_workspace",
     title: "Who am I",
-    description: "Shows which Post Social workspace this key acts for, the key's name, and whether it is a live or test key (test keys cannot publish).",
+    description: "Shows which Post Social workspace this key acts for, the key's name, and whether it is a live or test key (test keys cannot publish, message anyone or change automations).",
     method: "GET",
     path: "/v1/me",
     input: { properties: {} },

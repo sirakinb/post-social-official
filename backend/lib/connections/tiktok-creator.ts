@@ -38,6 +38,9 @@ export async function tiktokCreatorInfo(
   const token = await accountToken(deps, { id: account.id, platform: "tiktok", displayName: account.display_name }).catch((error) => {
     // Lost access shows the person a clear "reconnect" message, not an unhandled error.
     if (error instanceof PublishError && error.reconnect) throw new ApiError(409, error.message);
+    // Someone else is renewing the access right now (TikTok's refresh token works once, so
+    // renewals take turns): nothing is wrong with the account.
+    if (error instanceof PublishError && error.code === "access_busy") throw new ApiError(503, "TikTok didn't return this account's settings. Try again in a moment.");
     throw error;
   });
   const response = await (deps.http ?? fetch)("https://open.tiktokapis.com/v2/post/publish/creator_info/query/", {

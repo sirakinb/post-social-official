@@ -19,7 +19,7 @@ npx postsocial create-post --caption "We're live!" \\
   --destinations '[{"account_id":"<id>","options":{"media_type":"reel"}}]' \\
   --scheduled-at 2026-10-06T15:00:00Z
 npx postsocial create-post --help           # every option for a command`}</Code>
-      <p className="mt-2 text-xs text-ink-subtle">On a server or in CI, use <code className="font-mono">--key ps_live_...</code> or set <code className="font-mono">POSTSOCIAL_API_KEY</code>. Test keys (<code className="font-mono">ps_test_...</code>) can do everything except publish.</p>
+      <p className="mt-2 text-xs text-ink-subtle">On a server or in CI, use <code className="font-mono">--key ps_live_...</code> or set <code className="font-mono">POSTSOCIAL_API_KEY</code>. Test keys (<code className="font-mono">ps_test_...</code>) can&apos;t publish, message anyone or change automations.</p>
     </div>
   );
 }

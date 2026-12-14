@@ -62,6 +62,17 @@ describe("Accounts grouped by profile", () => {
   });
 });
 
+// The two links between Accounts and Billing (PEN-41): Billing sends people back to
+// /beta/accounts#connect after they pay, and this section links to Billing.
+describe("Connect an account and Billing", () => {
+  it("links to Billing, and is where Billing's \"Connect your next account\" lands", () => {
+    const { container } = render(<ConnectionsView {...base} filter={null} />);
+    const connect = screen.getByRole("region", { name: "Connect an account" });
+    expect(within(connect).getByRole("link", { name: "Billing" })).toHaveAttribute("href", "/beta/billing");
+    expect(container.querySelector("#connect")).toBe(connect);
+  });
+});
+
 describe("TikTok AI posts", () => {
   const tiktok = (tiktokDelivery: "direct" | "inbox" | null): SocialAccount => ({ ...account("t1", "Adzo", null), platform: "tiktok", handle: "adzoai", tiktokDelivery });
 

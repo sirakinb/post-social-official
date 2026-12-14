@@ -615,6 +615,9 @@ export async function refreshTokens(platform: Platform, current: TokenSet, setti
     };
   }
   if (platform === "tiktok") {
+    // TikTok is moving to a new refresh token on every renewal, with the one sent no longer
+    // working (for every app by 2027-01-31), so callers must hold the credential's lease and
+    // save what comes back.
     if (!current.refreshToken) throw new PlatformError("TikTok refresh token is missing.");
     const token = await json(
       await http("https://open.tiktokapis.com/v2/oauth/token/", {

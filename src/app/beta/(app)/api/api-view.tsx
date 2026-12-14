@@ -197,7 +197,7 @@ export function ApiView(props: { workspaceId: string; role: string; apps: AiApp[
                   ))}
               </div>
             ))}
-            <p className="m-0 px-4 py-3 text-xs text-ps-subtle">Test keys can do everything except publish. A key is shown once.</p>
+            <p className="m-0 px-4 py-3 text-xs text-ps-subtle">Test keys can&apos;t publish, message anyone or change automations. A key is shown once.</p>
           </div>
         </section>
       </div>

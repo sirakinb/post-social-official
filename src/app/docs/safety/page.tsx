@@ -18,7 +18,7 @@ export default function SafetyPage() {
           <li>It cannot connect a social account. Only you can, by signing in on the platform&apos;s own page. An AI can send you the link.</li>
           <li>It cannot create API keys, add a card or invite people.</li>
           <li>It does not publish a post unless it is told when: right now, or at a given time. Otherwise the post is saved as a draft.</li>
-          <li>A test key cannot publish or schedule at all.</li>
+          <li>A test key cannot publish or schedule at all. It also cannot reply to comments, send DMs or change automations.</li>
         </ul>
       </Section>
 

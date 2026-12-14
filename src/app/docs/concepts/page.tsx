@@ -76,7 +76,7 @@ export default function ConceptsPage() {
         <p>An API key lets your own code or an app use Post Social without signing in. Keys start with <code className="font-mono text-ink">ps_live_</code> or <code className="font-mono text-ink">ps_test_</code>.</p>
         <ul className="list-disc space-y-1 pl-5">
           <li>A live key can do everything, including publishing and scheduling.</li>
-          <li>A test key can do everything except publish or schedule. Posts made with a test key stay drafts.</li>
+          <li>A test key cannot publish or schedule: posts made with it stay drafts. It also cannot reply to comments, send DMs or change automations.</li>
           <li>A key is shown once, when you create it. Only owners and admins can create or revoke keys, and a workspace can have up to 50 active keys.</li>
           <li>Claude, ChatGPT and most other apps sign in through Post Social and need no key.</li>
         </ul>

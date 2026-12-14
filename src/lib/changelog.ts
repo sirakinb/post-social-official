@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-14T00:30:00-05:00",
+    kind: "Fixed",
+    title: "Test API keys can no longer reply, send DMs or change automations",
+    body: "A test key is for trying the API without anything going out. It already could not publish or schedule, but it could still reply to, hide and delete comments, send DMs, and create or change automations. Those now answer with a clear refusal, the way publishing does. A test key can still read the Inbox, and live keys and the AI apps you signed in to work as before.",
+  },
+  {
     at: "2026-12-13T20:45:00-05:00",
     kind: "Fixed",
     title: "Facebook Reels: watch time on the first day, and no more \"0 reached\"",
