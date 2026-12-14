@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { importKey, open, seal } from "../../backend/lib/connections/crypto";
-import { refreshDueTokens } from "./tokens";
+import { REFRESH_WINDOW_SECONDS, refreshDueTokens } from "./tokens";
 
 const key = randomBytes(32).toString("base64");
 const settings: Record<string, string> = { CREDENTIAL_ENCRYPTION_KEY: key, TIKTOK_CLIENT_KEY: "client", TIKTOK_CLIENT_SECRET: "secret" };
@@ -17,7 +17,7 @@ async function claimedTikTok(minutesLeft: number) {
   const released: unknown[] = [];
   const flagged: unknown[][] = [];
   const sql = (async (text: string, params: unknown[] = []) => {
-    if (/claim_credentials_to_refresh/.test(text)) {
+    if (/claim_due_credentials/.test(text)) {
       return [{
         id: "cred-1", workspace_id: "ws-1", connected_account_id: "acc-1",
         encrypted_payload: sealed.encryptedPayload, initialization_vector: sealed.initializationVector,
@@ -44,6 +44,33 @@ function tiktok(reply: unknown, status = 200) {
 }
 
 const twoHourTokens = { access_token: "a2", expires_in: 7200, refresh_token: "r2", refresh_expires_in: 15552000 };
+
+describe("which logins the sweep asks for", () => {
+  // The database hands over only logins inside their platform's window, so short-lived
+  // logins that are not due can't crowd out a long-lived one that is (PEN-96).
+  it("gives the database each platform's renewal window, in seconds", async () => {
+    const calls: unknown[][] = [];
+    const sql = (async (text: string, params: unknown[] = []) => {
+      if (/claim_due_credentials\(\$1::jsonb, 300, 20\)/.test(text)) calls.push(params);
+      return [];
+    }) as never;
+
+    expect(await refreshDueTokens({ sql, setting, now: () => NOW })).toBe(0);
+
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0][0] as string)).toEqual({
+      youtube: 15 * 60,
+      tiktok: 30 * 60,
+      instagram: 7 * 24 * 3600,
+      threads: 7 * 24 * 3600,
+      linkedin: 7 * 24 * 3600,
+      facebook: 0,
+      bluesky: 0,
+      x: 0,
+    });
+    expect(REFRESH_WINDOW_SECONDS.tiktok).toBe(1800);
+  });
+});
 
 describe("the sweep and TikTok's 2-hour access", () => {
   it("leaves a fresh 2-hour token alone, so accounts are not renewed on every sweep", async () => {
@@ -89,7 +116,7 @@ describe("the sweep and TikTok's 2-hour access", () => {
     let row = { ...(await seal({ accessToken: "a1", refreshToken: "r1" }, cryptoKey)), expires: NOW + 29 * MINUTE };
     const flagged: unknown[][] = [];
     const sql = (async (text: string, params: unknown[] = []) => {
-      if (/claim_credentials_to_refresh/.test(text)) {
+      if (/claim_due_credentials/.test(text)) {
         return [{
           id: "cred-1", workspace_id: "ws-1", connected_account_id: "acc-1",
           encrypted_payload: row.encryptedPayload, initialization_vector: row.initializationVector,
