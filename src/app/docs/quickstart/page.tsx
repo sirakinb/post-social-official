@@ -105,7 +105,7 @@ export default function QuickstartPage() {
           >
             Post Social asks you to allow Claude. The screen lists what Claude can do (such as publishing and scheduling when you ask) and what it can&apos;t (approving posts, connecting accounts, creating API keys). Press Allow Claude to finish.
           </Figure>
-          <p>Using Claude Code, Codex, Cursor, Grok, Muse, Hermes, OpenClaw or another MCP app? See <Link href="/docs/connect" className="text-accent hover:underline">Connect an AI</Link>.</p>
+          <p>Using Claude Code, Codex, Cursor, Grok or another AI agent? <Link href="/docs/connect" className="text-accent hover:underline">Connect an AI</Link> has steps for every app.</p>
           <p>To check it worked, ask your AI: <span className="text-ink">&ldquo;Which social accounts do I have connected in Post Social?&rdquo;</span> It should list the account from step 1.</p>
         </Step>
 
