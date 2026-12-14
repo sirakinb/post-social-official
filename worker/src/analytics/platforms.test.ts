@@ -205,6 +205,68 @@ describe("Facebook stats", () => {
       expect((await FETCHERS.facebook(video)).extra).toEqual({ watch_minutes: 0.98, avg_view_seconds: 2.6 });
     });
 
+    it("says in the log what Facebook answered when a played video ends up with no watch time, and never the access token", async () => {
+      const videoWatch = "total_video_view_total_time,total_video_avg_time_watched";
+      const noted = (c: FetchContext) => {
+        const notes: Array<{ message: string; details: Record<string, unknown> }> = [];
+        c.note = (message, details) => void notes.push({ message, details });
+        return notes;
+      };
+      // Zeros under its own names, a refusal that quotes the token under the other's, and no
+      // post on the Page carrying it.
+      const lost = ctx("810", [
+        basic("810"),
+        insights("810/video_insights", { total_video_views: { total_video_views: 29 }, [videoWatch]: { total_video_view_total_time: 0, total_video_avg_time_watched: 0 } }),
+        (u) => (u.pathname === "/v25.0/810/video_insights" ? json({ error: { code: 100, message: "(#100) Unsupported metric (sent with tok)" } }, 400) : undefined),
+        pagePosts([{ id: "page1_1", permalink_url: "https://www.facebook.com/reel/899/" }, { id: "page1_2", permalink_url: "https://www.facebook.com/page1/posts/2" }]),
+      ], "video", "page1");
+      const notes = noted(lost);
+      expect(await FETCHERS.facebook(lost)).toEqual({ likes: 2, comments: 0, views: 29, extra: {}, unavailable: [] });
+      expect(notes).toEqual([
+        {
+          message: "facebook video has plays but no watch time",
+          details: {
+            video: "810",
+            sent_as: "video",
+            plays: 29,
+            asked: [
+              "the video, by video names: total_video_view_total_time=0, total_video_avg_time_watched=0",
+              "the video, by reel names: refused ((#100) Unsupported metric (sent with [hidden]))",
+              "the Page's posts: 2 listed, 0 carrying this video",
+            ],
+          },
+        },
+      ]);
+
+      // The post is found and has no numbers either; the Page's list being refused is said too.
+      const empty = ctx("811", [
+        basic("811"),
+        insights("811/video_insights", { blue_reels_play_count: { blue_reels_play_count: 26 }, [watchNames]: { post_video_view_time: 0, post_video_avg_time_watched: 0 }, [videoWatch]: {} }),
+        pagePosts([{ id: "page1_3", permalink_url: "https://www.facebook.com/reel/811/" }]),
+        insights("page1_3/insights", { [watchNames]: {} }),
+      ], "reel", "page1");
+      const emptyNotes = noted(empty);
+      await FETCHERS.facebook(empty);
+      expect(emptyNotes[0].details.asked).toEqual([
+        "the video, by reel names: post_video_view_time=0, post_video_avg_time_watched=0",
+        "the video, by video names: no numbers",
+        "the Page's posts: 1 listed, 1 carrying this video (its own has a reel link)",
+        "its post, by reel names: no numbers",
+      ]);
+      const refusedList = ctx("812", [basic("812"), insights("812/video_insights", { blue_reels_play_count: { blue_reels_play_count: 26 } }), (u) => (u.pathname.endsWith("/published_posts") ? denied() : undefined)], "reel", "page1");
+      const refusedNotes = noted(refusedList);
+      await FETCHERS.facebook(refusedList);
+      expect((refusedNotes[0].details.asked as string[]).at(-1)).toBe("the Page's posts: refused ((#10) Application does not have permission for this action)");
+
+      // Nothing is said for a video with its watch time, or one nobody played.
+      const known = ctx("813", [basic("813"), insights("813/video_insights", { blue_reels_play_count: { blue_reels_play_count: 300 }, [watchNames]: watched })], "reel", "page1");
+      const unplayed = ctx("814", [basic("814"), insights("814/video_insights", { blue_reels_play_count: { blue_reels_play_count: 0 } })], "reel", "page1");
+      const quiet = [noted(known), noted(unplayed)];
+      await FETCHERS.facebook(known);
+      await FETCHERS.facebook(unplayed);
+      expect(quiet).toEqual([[], []]);
+    });
+
     it("reads a video's reach from its post, which is the only place Facebook still keeps it", async () => {
       const videoWatch = "total_video_view_total_time,total_video_avg_time_watched";
       const video = ctx("700", [
