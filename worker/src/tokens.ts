@@ -18,6 +18,11 @@ const REFRESH_WINDOW_MS: Record<Platform, number> = {
   x: 0, // Same.
 };
 
+// The same windows in seconds, for the database to pick out the logins that are due
+// (public.claim_due_credentials). Handing it every login that runs out within a week, as the
+// worker used to, let TikTok and YouTube logins fill each round and crowd the others out.
+export const REFRESH_WINDOW_SECONDS: Record<string, number> = Object.fromEntries(Object.entries(REFRESH_WINDOW_MS).map(([platform, ms]) => [platform, ms / 1000]));
+
 type Claimed = {
   id: string;
   workspace_id: string;
@@ -32,7 +37,7 @@ export type TokenDeps = { sql: Sql; setting: Settings; http?: typeof fetch; now?
 
 export async function refreshDueTokens(deps: TokenDeps) {
   const now = deps.now ?? Date.now;
-  const claimed = await deps.sql<Claimed>(`SELECT * FROM public.claim_credentials_to_refresh(interval '7 days', 300, 20)`, []);
+  const claimed = await deps.sql<Claimed>(`SELECT * FROM public.claim_due_credentials($1::jsonb, 300, 20)`, [JSON.stringify(REFRESH_WINDOW_SECONDS)]);
   if (!claimed.length) return 0;
   const key = await importKey(deps.setting("CREDENTIAL_ENCRYPTION_KEY"));
   let refreshed = 0;
