@@ -124,6 +124,39 @@ describe("reading a whole Facebook Page", () => {
   });
 });
 
+describe("reading a whole Facebook Page: reach", () => {
+  it("leaves a reach of 0 empty on a post that was seen (Facebook has no reach for Reels), and keeps a real number", async () => {
+    const post = (id: string, more: Record<string, unknown>) => ({ id, created_time: ago(2), reactions: { summary: { total_count: 1 } }, comments: { summary: { total_count: 0 } }, ...more });
+    const seen = (id: string, views: number): [RegExp, unknown] => [new RegExp(`${id}/insights\\?metric=post_media_view`), { data: [{ name: "post_media_view", values: [{ value: views }] }] }];
+    const reach = (id: string, name: string, value: number): [RegExp, unknown] => [new RegExp(`${id}/insights\\?metric=${name}&period=lifetime`), { data: [{ name, period: "lifetime", values: [{ value }] }] }];
+    const { http, calls } = fakeHttp([
+      [/published_posts/, { data: [
+        post("pg_reel", { permalink_url: "https://www.facebook.com/reel/900/", attachments: { data: [{ media_type: "video", target: { id: "900" } }] } }),
+        post("pg_photo", { attachments: { data: [{ media_type: "photo" }] } }),
+        post("pg_old_name", { attachments: { data: [{ media_type: "photo" }] } }),
+        post("pg_real", { attachments: { data: [{ media_type: "photo" }] } }),
+        post("pg_unseen", { attachments: { data: [{ media_type: "photo" }] } }),
+      ] }],
+      seen("pg_reel", 258), seen("pg_photo", 80), seen("pg_old_name", 40), seen("pg_real", 300), seen("pg_unseen", 0),
+      reach("pg_reel", "post_total_media_view_unique", 0),
+      reach("pg_photo", "post_total_media_view_unique", 0), reach("pg_photo", "post_impressions_unique", 0),
+      reach("pg_old_name", "post_total_media_view_unique", 0), reach("pg_old_name", "post_impressions_unique", 31),
+      reach("pg_real", "post_total_media_view_unique", 200),
+      reach("pg_unseen", "post_total_media_view_unique", 0),
+    ]);
+    const read = await ACCOUNT_READERS.facebook!(ctx(http, "page1"));
+    expect(read.posts.map((p) => [p.platformPostId, p.views, p.reach])).toEqual([
+      ["pg_reel", 258, undefined],
+      ["pg_photo", 80, undefined],
+      ["pg_old_name", 40, 31],
+      ["pg_real", 300, 200],
+      ["pg_unseen", 0, 0],
+    ]);
+    // A real number ends the search: the old name isn't asked.
+    expect(calls.some((c) => c.includes("pg_real/insights?metric=post_impressions_unique"))).toBe(false);
+  });
+});
+
 describe("reading a whole Facebook Page: which posts are ours", () => {
   it("names each post's video, Reel or photo, the id Post Social keeps for the videos and Reels it publishes", async () => {
     const post = (id: string, more: Record<string, unknown>) => ({ id, created_time: ago(2), reactions: { summary: { total_count: 1 } }, comments: { summary: { total_count: 0 } }, ...more });
