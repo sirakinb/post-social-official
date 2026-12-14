@@ -14,7 +14,7 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    at: "2026-12-13T18:30:00-05:00",
+    at: "2026-12-13T20:45:00-05:00",
     kind: "Fixed",
     title: "Facebook Reels: watch time on the first day, and no more \"0 reached\"",
     body: "A Facebook Reel you posted through Post Social showed its plays within the hour but no watch time until about a day later. It now shows as soon as Facebook has it. Also, Facebook stopped reporting reach for Reels this year and answers 0 instead, so Analytics showed \"0 reached\" next to Reels with hundreds of plays. Analytics now leaves reach off where Facebook has no number, rather than showing a 0.",
