@@ -82,7 +82,10 @@ connecting accounts stay with a person). Environments and promotion: `environmen
    health check (`worker/src/analytics/health.ts`) reads one well-known public profile per
    switched-on platform, looks for a platform where many of every user's recent posts can't
    be read, and warns when ScrapeCreators credits drop below `ALERT_CREDITS_BELOW` (default
-   1000). Problems go to the admin only: an error in PostHog and an email to `ALERT_EMAIL`
+   1000). It also works out what follower counts cost in ScrapeCreators credits over the
+   last 30 days, in total and per account (the days whose count came from a public page:
+   one credit each at most), and puts that in the worker's log, the PostHog event and any
+   alert. Problems go to the admin only: an error in PostHog and an email to `ALERT_EMAIL`
    (sent through Resend, `RESEND_API_KEY`). Users are never emailed.
 
 Supported now: Instagram (image, Reel, carousel), Facebook Pages (text, link, image, Reel,
@@ -138,8 +141,11 @@ every write is tied to the claim, so two workers can never send the same post.
 - **Backups:** prod is backed up automatically before every promotion; `npm run db:backup:prod`
   makes one by hand. A nightly job also saves a full copy of the prod database to our own S3
   bucket, outside InsForge (`environments.md`, "Nightly backups to S3").
-- **Checks:** every change runs typecheck, lint, tests and build in CI; database tests run
-  against dev with `npm run test:db`.
+- **Checks:** every change runs typecheck, lint, tests and build in CI, and the database
+  tests on a plain Postgres set up like the AWS one (`npm run test:pg`: every file in
+  `backend/tests` except the two below). The older `npm run test:db` runs only the two media
+  tests that need real file storage (`media-function`, `media-worker`), against InsForge
+  dev, by hand.
 
 ## Not built yet
 

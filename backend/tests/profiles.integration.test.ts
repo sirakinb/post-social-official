@@ -1,31 +1,25 @@
 // @vitest-environment node
 //
-// Profiles on the dev database: `npm run test:db`. Checks the schema rules (one workspace
+// Profiles on a plain Postgres: `npm run test:pg`. Checks the schema rules (one workspace
 // per profile, unique names, members can only read) and the audited service calls.
-import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createSql } from "../lib/insforge-admin";
 import type { Caller } from "../lib/access";
 import { createProfile, deleteProfile, listProfiles, moveAccount, updateProfile } from "../lib/connections/profiles";
-import { createAccount, resolveTarget, type AccountResult } from "../../scripts/lib/accounts";
-import { api, uniqueSuffix } from "./dev-backend";
+import { localDatabase, pgTestsEnabled, uniqueSuffix, type Owner } from "./local-database";
 
-const enabled = process.env.INSFORGE_INTEGRATION === "1";
-
-describe.skipIf(!enabled)("profiles on the dev backend", () => {
-  const target = enabled ? resolveTarget("dev", path.resolve(__dirname, "../..")) : null!;
-  const sql = enabled ? createSql(target.baseUrl, target.adminKey) : null!;
+describe.skipIf(!pgTestsEnabled)("profiles on plain Postgres", () => {
+  const db = localDatabase();
+  const { sql } = db;
   const suffix = uniqueSuffix();
-  const password = `Profiles-${suffix}-pass-1`;
-  let owner: AccountResult;
-  let stranger: AccountResult;
+  let owner: Owner;
+  let stranger: Owner;
   let account = "";
   let strangerProfile = "";
-  const person = (who: AccountResult): Caller => ({ userId: who.userId, displayName: "Owner", entryPoint: "ui" });
+  const person = (who: Owner): Caller => ({ userId: who.userId, displayName: "Owner", entryPoint: "ui" });
 
   beforeAll(async () => {
-    owner = await createAccount(target, { role: "owner", email: `profiles-${suffix}@postsocial.test`, displayName: "Owner", password, workspaceName: `Profiles ${suffix}` });
-    stranger = await createAccount(target, { role: "owner", email: `profiles-other-${suffix}@postsocial.test`, displayName: "Other", password, workspaceName: `Profiles Other ${suffix}` });
+    owner = await db.createOwner(`profiles-${suffix}@postsocial.test`, "Owner", `Profiles ${suffix}`);
+    stranger = await db.createOwner(`profiles-other-${suffix}@postsocial.test`, "Other", `Profiles Other ${suffix}`);
     const [row] = await sql<{ id: string }>(
       `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, capabilities)
        VALUES ($1, 'x', $2, $2, 'Test X', '{}') RETURNING id`,
@@ -36,10 +30,8 @@ describe.skipIf(!enabled)("profiles on the dev backend", () => {
   }, 120_000);
 
   afterAll(async () => {
-    for (const who of [owner, stranger].filter(Boolean)) {
-      await api(target.baseUrl, target.adminKey, "DELETE", `/api/database/records/workspaces?id=eq.${who.workspaceId}`);
-      await api(target.baseUrl, target.adminKey, "DELETE", "/api/auth/users", { userIds: [who.userId] });
-    }
+    await db.removeUsers([owner, stranger].filter(Boolean).map((who) => who.userId));
+    await db.close();
   }, 60_000);
 
   it("creates, renames, fills and deletes a profile, keeping its accounts", async () => {
@@ -63,16 +55,15 @@ describe.skipIf(!enabled)("profiles on the dev backend", () => {
     await expect(moveAccount(sql, person(owner), { account_id: account, profile_id: strangerProfile })).rejects.toMatchObject({ status: 404 });
     await expect(updateProfile(sql, person(owner), { profile_id: strangerProfile, name: "Mine" })).rejects.toMatchObject({ status: 404 });
     // The database refuses it too, even for the server.
-    await expect(sql(`UPDATE public.connected_accounts SET profile_id = $1 WHERE id = $2`, [strangerProfile, account])).rejects.toThrow();
+    await expect(sql(`UPDATE public.connected_accounts SET profile_id = $1 WHERE id = $2`, [strangerProfile, account])).rejects.toMatchObject({ code: "23503" });
   });
 
   it("lets members read their own profiles only, and never write them", async () => {
-    const signIn = await api<{ accessToken?: string }>(target.baseUrl, "", "POST", "/api/auth/sessions?client_type=server", { email: `profiles-${suffix}@postsocial.test`, password });
-    const token = signIn.body.accessToken!;
+    const asOwner = db.as(owner.userId);
     const mine = await createProfile(sql, person(owner), { workspace_id: owner.workspaceId, name: "Still Meditation" });
-    const read = await api<Array<{ id: string }>>(target.baseUrl, token, "GET", "/api/database/records/profiles?select=id");
-    expect(read.body.map((p) => p.id)).toEqual([mine.profile.id]);
-    const write = await api(target.baseUrl, token, "POST", "/api/database/records/profiles", [{ workspace_id: owner.workspaceId, name: "Sneaky" }]);
-    expect(write.status).toBeGreaterThanOrEqual(400);
+    const read = await asOwner<{ id: string }>(`SELECT id FROM public.profiles`, []);
+    expect(read.map((p) => p.id)).toEqual([mine.profile.id]);
+    await expect(asOwner(`INSERT INTO public.profiles (workspace_id, name) VALUES ($1, 'Sneaky')`, [owner.workspaceId])).rejects.toMatchObject({ code: "42501" });
+    expect(await sql(`SELECT 1 FROM public.profiles WHERE workspace_id = $1 AND name = 'Sneaky'`, [owner.workspaceId])).toEqual([]);
   });
 });

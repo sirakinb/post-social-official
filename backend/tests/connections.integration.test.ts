@@ -1,29 +1,23 @@
 // @vitest-environment node
 //
-// Connections against the dev database with a stand-in for the platforms (their sign-in
-// pages cannot be automated): `npm run test:db`. Skipped by `npm test`.
-import path from "node:path";
+// Connections on a plain Postgres with a stand-in for the platforms (their sign-in pages
+// cannot be automated): `npm run test:pg`. Skipped by `npm test`.
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createConnectionsHandler } from "../functions/connections/handler";
-import { createSql } from "../lib/insforge-admin";
 import { importKey, open, sha256Hex } from "../lib/connections/crypto";
 import { refreshDueTokens } from "../../worker/src/tokens";
-import { createAccount, resolveTarget, type AccountResult } from "../../scripts/lib/accounts";
-import { api, uniqueSuffix } from "./dev-backend";
-
-const enabled = process.env.INSFORGE_INTEGRATION === "1";
+import { localDatabase, pgTestsEnabled, uniqueSuffix, type Owner } from "./local-database";
 
 type Row = Record<string, unknown>;
 
-describe.skipIf(!enabled)("connections on the dev backend (US-016, US-025, US-026)", () => {
-  const target = enabled ? resolveTarget("dev", path.resolve(__dirname, "../..")) : null!;
-  const sql = enabled ? createSql(target.baseUrl, target.adminKey) : null!;
+describe.skipIf(!pgTestsEnabled)("connections on plain Postgres (US-016, US-025, US-026)", () => {
+  const db = localDatabase();
+  const { sql } = db;
   const suffix = uniqueSuffix();
-  const password = `Conn-${suffix}-9`;
   const encryptionKey = randomBytes(32).toString("base64");
   const metaSecret = `meta-test-secret-${suffix}`;
-  const created: AccountResult[] = [];
+  const created: Owner[] = [];
   const tokens: Record<string, string> = {};
   const igUserId = `ig-${suffix}`;
   const metaUserId = `meta-user-${suffix}`;
@@ -52,21 +46,19 @@ describe.skipIf(!enabled)("connections on the dev backend (US-016, US-025, US-02
     INSTAGRAM_APP_ID: "ig-app", INSTAGRAM_APP_SECRET: "ig-secret", META_APP_ID: "fb-app", META_APP_SECRET: "fb-secret", META_LOGIN_CONFIG_ID: "cfg",
     CONNECTIONS_BASE_URL: "https://fn.example/connections", CREDENTIAL_ENCRYPTION_KEY: encryptionKey, GOOGLE_REDIRECT_URI: "http://localhost:3333/oauth/youtube/callback",
   };
-  const handler = enabled
-    ? createConnectionsHandler({
-        sql,
-        setting: (name) => settings[name] ?? (() => { throw new Error(`missing ${name}`); })(),
-        allowedReturnOrigins: ["http://localhost:3333"],
-        http,
-        userForToken: async (token) => {
-          const entry = Object.entries(tokens).find(([, value]) => value === token);
-          return entry ? { id: entry[0], email: `${entry[0]}@test`, name: "Tester" } : null;
-        },
-        webAppHome: "http://localhost:3333/beta/accounts",
-        metaAppSecrets: ["other-app-secret", metaSecret],
-        selfBaseUrl: "https://fn.example/connections",
-      })
-    : null!;
+  const handler = createConnectionsHandler({
+    sql,
+    setting: (name) => settings[name] ?? (() => { throw new Error(`missing ${name}`); })(),
+    allowedReturnOrigins: ["http://localhost:3333"],
+    http,
+    userForToken: async (token) => {
+      const entry = Object.entries(tokens).find(([, value]) => value === token);
+      return entry ? { id: entry[0], email: `${entry[0]}@test`, name: "Tester" } : null;
+    },
+    webAppHome: "http://localhost:3333/beta/accounts",
+    metaAppSecrets: ["other-app-secret", metaSecret],
+    selfBaseUrl: "https://fn.example/connections",
+  });
 
   const call = (method: string, pathName: string, body?: unknown, token?: string) =>
     handler(new Request(`https://fn.example${pathName}`, {
@@ -75,8 +67,8 @@ describe.skipIf(!enabled)("connections on the dev backend (US-016, US-025, US-02
       body: body === undefined ? undefined : JSON.stringify(body),
     }));
 
-  const starters = new Map<string, AccountResult>();
-  async function start(platform: string, owner: AccountResult) {
+  const starters = new Map<string, Owner>();
+  async function start(platform: string, owner: Owner) {
     const response = await call("POST", "/start", { workspace_id: owner.workspaceId, platform, return_to: "http://localhost:3333/beta/accounts?workspace=x" }, tokens[owner.userId]);
     expect(response.status).toBe(200);
     const state = new URL(((await response.json()) as { url: string }).url).searchParams.get("state")!;
@@ -87,7 +79,7 @@ describe.skipIf(!enabled)("connections on the dev backend (US-016, US-025, US-02
   // The platform's callback only forwards the browser to the web app's finish page, which
   // finishes the sign-in as the signed-in person (by default, whoever started it). Returns
   // where the person ends up, like the web app's /beta/connect/finish route.
-  async function callback(platform: string, state: string, extra = "code=abc", signedInAs?: AccountResult) {
+  async function callback(platform: string, state: string, extra = "code=abc", signedInAs?: Owner) {
     const response = await call("GET", `/oauth/${platform}/callback?state=${encodeURIComponent(state)}&${extra}`);
     expect(response.status).toBe(302);
     const next = new URL(response.headers.get("location")!);
@@ -107,29 +99,27 @@ describe.skipIf(!enabled)("connections on the dev backend (US-016, US-025, US-02
     return target;
   }
 
-  let ownerA: AccountResult;
-  let ownerB: AccountResult;
-  let reviewer: AccountResult;
+  let ownerA: Owner;
+  let ownerB: Owner;
+  let reviewer: Owner;
 
   beforeAll(async () => {
-    const make = async (label: string, extra: Partial<Parameters<typeof createAccount>[1]> = {}) => {
-      const result = await createAccount(target, {
-        role: "owner", email: `conn-${label}-${suffix}@postsocial.test`, displayName: `Conn ${label}`, password, workspaceName: `Conn ${label} ${suffix}`, ...extra,
-      } as Parameters<typeof createAccount>[1]);
+    const make = async (label: string, reviewerOf?: Owner) => {
+      const email = `conn-${label}-${suffix}@postsocial.test`;
+      const result = reviewerOf ? await db.createReviewer(email, `Conn ${label}`, reviewerOf) : await db.createOwner(email, `Conn ${label}`, `Conn ${label} ${suffix}`);
       created.push(result);
       tokens[result.userId] = `token-${result.userId}`;
       return result;
     };
     ownerA = await make("a");
     ownerB = await make("b");
-    reviewer = await make("r", { role: "reviewer", workspaceSlug: ownerA.workspaceSlug } as never);
+    reviewer = await make("r", ownerA);
   }, 120_000);
 
   afterAll(async () => {
-    const ids = [...new Set(created.map((c) => c.workspaceId))];
-    if (ids.length) expect((await api(target.baseUrl, target.adminKey, "DELETE", `/api/database/records/workspaces?id=in.(${ids.join(",")})`)).status).toBeLessThan(300);
-    if (created.length) expect((await api(target.baseUrl, target.adminKey, "DELETE", "/api/auth/users", { userIds: created.map((c) => c.userId) })).status).toBeLessThan(300);
+    await db.removeUsers(created.map((c) => c.userId));
     await sql(`DELETE FROM public.data_deletion_requests WHERE external_user_hash = $1`, [await sha256Hex(metaUserId)]);
+    await db.close();
   }, 120_000);
 
   it("connects Instagram: encrypted tokens, connected health, capabilities and an audit entry", async () => {
@@ -273,19 +263,5 @@ describe.skipIf(!enabled)("connections on the dev backend (US-016, US-025, US-02
 
     const status = await call("GET", `/meta/data-deletion/status?code=${receipt.confirmation_code}`);
     expect(await status.json()).toMatchObject({ status: "completed", removed_accounts: 1 });
-  });
-
-  it("the deployed dev function builds real sign-in links with its own keys", async () => {
-    const session = await api<{ accessToken: string }>(target.baseUrl, "", "POST", "/api/auth/sessions?client_type=server", { email: `conn-a-${suffix}@postsocial.test`, password });
-    const response = await fetch("https://syydd6ck-zqc.function2.insforge.app/connections/start", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${session.body.accessToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ workspace_id: ownerA.workspaceId, platform: "threads", return_to: "http://localhost:3333/beta/accounts" }),
-    });
-    expect(response.status).toBe(200);
-    const url = new URL(((await response.json()) as { url: string }).url);
-    expect(url.origin).toBe("https://threads.net");
-    expect(url.searchParams.get("redirect_uri")).toBe("https://syydd6ck-zqc.function2.insforge.app/connections/oauth/threads/callback");
-    expect(url.searchParams.get("client_id")).toMatch(/^\d+$/);
   });
 });
