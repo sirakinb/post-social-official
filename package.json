@@ -19,7 +19,7 @@
     "test:db": "INSFORGE_INTEGRATION=1 vitest run backend/tests --testTimeout=60000",
     "db:local": "scripts/local-database.sh",
     "db:view": "AWS_PROFILE=${AWS_PROFILE:-postsocial} AWS_REGION=${AWS_REGION:-us-east-1} node scripts/aws-db-view.mjs",
-    "test:pg": "TZ=UTC POSTSOCIAL_PG_TESTS=1 vitest run backend/tests/postgres.integration.test.ts backend/tests/sign-in.integration.test.ts backend/tests/core-schema.integration.test.ts backend/tests/signup.integration.test.ts backend/tests/billing.integration.test.ts backend/tests/oauth.integration.test.ts --no-file-parallelism --testTimeout=60000",
+    "test:pg": "TZ=UTC POSTSOCIAL_PG_TESTS=1 vitest run backend/tests --no-file-parallelism --testTimeout=60000",
     "api:build": "backend/build.sh",
     "config:dev": "scripts/insforge-env.sh dev config apply",
     "account:create": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/create-account.ts",

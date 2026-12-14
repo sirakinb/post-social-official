@@ -1,137 +1,78 @@
 // @vitest-environment node
 //
-// Runs against the InsForge dev branch: `npm run test:db`. Skipped by `npm test`.
-import path from "node:path";
+// The statements the admin account script runs (scripts/lib/accounts.ts), on a plain
+// Postgres: `npm run test:pg`. Each sets up a person's workspace in one go, or not at all.
+// The script's own call to make the sign-in is not covered here: that part talks to InsForge.
 import { afterAll, describe, expect, it } from "vitest";
-import { createAccount, resolveTarget, type AccountResult } from "../../scripts/lib/accounts";
-import { api, uniqueSuffix } from "./dev-backend";
+import { ownerSetupSql, reviewerSetupSql } from "../../scripts/lib/accounts";
+import { localDatabase, pgTestsEnabled, uniqueSuffix, type Owner } from "./local-database";
 
-const enabled = process.env.INSFORGE_INTEGRATION === "1";
-
-describe.skipIf(!enabled)("account script on the dev backend (US-012)", () => {
-  const target = enabled ? resolveTarget("dev", path.resolve(__dirname, "../..")) : null!;
+describe.skipIf(!pgTestsEnabled)("account script on plain Postgres (US-012)", () => {
+  const db = localDatabase();
+  const { sql } = db;
   const suffix = uniqueSuffix();
-  const password = `Account-${suffix}-9`;
   const ownerEmail = `account-owner-${suffix}@postsocial.test`;
   const reviewerEmail = `account-reviewer-${suffix}@postsocial.test`;
-  const created: AccountResult[] = [];
-
-  async function signIn(email: string) {
-    const result = await api<{ accessToken?: string }>(target.baseUrl, "", "POST", "/api/auth/sessions?client_type=server", {
-      email,
-      password,
-    });
-    expect(result.status, JSON.stringify(result.body)).toBe(200);
-    return result.body.accessToken!;
-  }
+  const created: string[] = [];
+  let owner: Owner;
 
   afterAll(async () => {
-    const workspaceIds = [...new Set(created.map((c) => c.workspaceId))];
-    if (workspaceIds.length) {
-      const deleted = await api(target.baseUrl, target.adminKey, "DELETE", `/api/database/records/workspaces?id=in.(${workspaceIds.join(",")})`);
-      expect(deleted.status).toBeLessThan(300);
-    }
-    const userIds = created.map((c) => c.userId);
-    if (userIds.length) {
-      const removed = await api(target.baseUrl, target.adminKey, "DELETE", "/api/auth/users", { userIds });
-      expect(removed.status).toBeLessThan(300);
-    }
+    await db.removeUsers(created);
+    await db.close();
   }, 60_000);
 
-  it("creates an owner who can sign in and see their new workspace", async () => {
-    const owner = await createAccount(target, {
-      role: "owner",
-      email: ownerEmail,
-      displayName: "Test Owner",
-      password,
-      workspaceName: `Account Test ${suffix}`,
-    });
-    created.push(owner);
+  it("sets up an owner who can see their new workspace, on the Tester plan", async () => {
+    owner = await db.createOwner(ownerEmail, "Test Owner", `Account Test ${suffix}`);
+    created.push(owner.userId);
 
-    const token = await signIn(ownerEmail);
-    const memberships = await api<Array<{ role: string; workspaces: { slug: string } }>>(
-      target.baseUrl,
-      token,
-      "GET",
-      "/api/database/records/workspace_members?select=role,workspaces(slug)",
-    );
-    expect(memberships.body).toEqual([{ role: "owner", workspaces: { slug: owner.workspaceSlug } }]);
+    const asOwner = db.as(owner.userId);
+    const memberships = await asOwner<{ role: string; slug: string }>(`SELECT m.role, w.slug FROM public.workspace_members m JOIN public.workspaces w ON w.id = m.workspace_id`, []);
+    expect(memberships).toEqual([{ role: "owner", slug: owner.workspaceSlug }]);
 
-    const audit = await api<Array<{ event_type: string }>>(
-      target.baseUrl,
-      token,
-      "GET",
-      `/api/database/records/audit_events?workspace_id=eq.${owner.workspaceId}&select=event_type`,
+    const audit = await asOwner<{ event_type: string }>(`SELECT event_type FROM public.audit_events WHERE workspace_id = $1`, [owner.workspaceId]);
+    expect(audit).toEqual([{ event_type: "workspace.created" }]);
+
+    const [setup] = await sql<{ plan_id: string; actors: number }>(
+      `SELECT p.plan_id, (SELECT count(*)::int FROM public.actors a WHERE a.workspace_id = p.workspace_id AND a.kind = 'user' AND a.user_id = $2) AS actors
+       FROM public.workspace_plans p WHERE p.workspace_id = $1`,
+      [owner.workspaceId, owner.userId],
     );
-    expect(audit.body).toEqual([{ event_type: "workspace.created" }]);
+    expect(setup).toEqual({ plan_id: "tester", actors: 1 });
   });
 
   it("adds a reviewer to an existing workspace", async () => {
-    const owner = created[0];
-    const reviewer = await createAccount(target, {
-      role: "reviewer",
-      email: reviewerEmail,
-      displayName: "Test Reviewer",
-      password,
-      workspaceSlug: owner.workspaceSlug,
-    });
-    created.push(reviewer);
+    const reviewer = await db.createReviewer(reviewerEmail, "Test Reviewer", owner);
+    created.push(reviewer.userId);
     expect(reviewer.workspaceId).toBe(owner.workspaceId);
 
-    const token = await signIn(reviewerEmail);
-    const memberships = await api<Array<{ role: string }>>(
-      target.baseUrl,
-      token,
-      "GET",
-      "/api/database/records/workspace_members?select=role&user_id=eq." + reviewer.userId,
-    );
-    expect(memberships.body).toEqual([{ role: "reviewer" }]);
+    const memberships = await db.as(reviewer.userId)<{ role: string }>(`SELECT role FROM public.workspace_members WHERE user_id = $1`, [reviewer.userId]);
+    expect(memberships).toEqual([{ role: "reviewer" }]);
+    const audit = await sql<{ event_type: string }>(`SELECT event_type FROM public.audit_events WHERE workspace_id = $1 ORDER BY occurred_at`, [owner.workspaceId]);
+    expect(audit.map((event) => event.event_type)).toEqual(["workspace.created", "member.added"]);
   });
 
-  it("refuses a duplicate workspace address or an unknown one before creating a sign-in", async () => {
-    const owner = created[0];
-    await expect(
-      createAccount(target, {
-        role: "owner",
-        email: `account-dup-${suffix}@postsocial.test`,
-        displayName: "Dup",
-        password,
-        workspaceName: "Whatever",
-        workspaceSlug: owner.workspaceSlug,
-      }),
-    ).rejects.toThrow(/already exists/);
+  it("refuses a duplicate workspace address and leaves nothing half made; an unknown address adds no one", async () => {
+    const stray = await db.createUser(`account-dup-${suffix}@postsocial.test`, "Dup");
+    created.push(stray);
+    const counts = async () =>
+      (await sql<{ members: number; actors: number; workspaces: number }>(
+        `SELECT (SELECT count(*)::int FROM public.workspace_members WHERE user_id = $1) AS members,
+                (SELECT count(*)::int FROM public.actors WHERE user_id = $1) AS actors,
+                (SELECT count(*)::int FROM public.workspaces WHERE created_by = $1) AS workspaces`,
+        [stray],
+      ))[0];
 
-    await expect(
-      createAccount(target, {
-        role: "reviewer",
-        email: `account-none-${suffix}@postsocial.test`,
-        displayName: "None",
-        password,
-        workspaceSlug: `missing-${suffix}`,
-      }),
-    ).rejects.toThrow(/No workspace/);
+    const duplicate = ownerSetupSql(stray, { role: "owner", email: "dup@postsocial.test", displayName: "Dup", password: "", workspaceName: "Whatever", workspaceSlug: owner.workspaceSlug });
+    await expect(sql(duplicate.query, duplicate.params)).rejects.toMatchObject({ code: "23505" });
+    expect(await counts()).toEqual({ members: 0, actors: 0, workspaces: 0 });
 
-    const users = await api<{ data?: Array<{ email: string }> }>(
-      target.baseUrl,
-      target.adminKey,
-      "GET",
-      `/api/auth/users?limit=10&search=${suffix}`,
-    );
-    const emails = (users.body.data ?? []).map((u) => u.email).sort();
-    expect(emails).toEqual([ownerEmail, reviewerEmail].sort());
+    const unknown = reviewerSetupSql(stray, { role: "reviewer", email: "none@postsocial.test", displayName: "None", password: "", workspaceSlug: `missing-${suffix}` });
+    expect(await sql(unknown.query, unknown.params)).toEqual([]);
+    expect(await counts()).toEqual({ members: 0, actors: 0, workspaces: 0 });
   });
 
+  // The same address in capitals is the sign-up code's to catch: it saves emails in lower case.
   it("refuses an email that already has a sign-in", async () => {
-    const owner = created[0];
-    // A second sign-in with the owner's email is refused by the auth service itself.
-    await expect(
-      createAccount(target, {
-        role: "reviewer",
-        email: ownerEmail,
-        displayName: "Again",
-        password,
-        workspaceSlug: owner.workspaceSlug,
-      }),
-    ).rejects.toThrow(/Could not create the sign-in/);
+    await expect(db.createUser(ownerEmail, "Again")).rejects.toMatchObject({ code: "23505" });
   });
 });

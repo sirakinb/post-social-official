@@ -142,9 +142,10 @@ every write is tied to the claim, so two workers can never send the same post.
   makes one by hand. A nightly job also saves a full copy of the prod database to our own S3
   bucket, outside InsForge (`environments.md`, "Nightly backups to S3").
 - **Checks:** every change runs typecheck, lint, tests and build in CI, and the database
-  tests on a plain Postgres set up like the AWS one (`npm run test:pg`: access policies, the
-  core schema's rules, sign-up, billing, sign-in for AI apps). The older `npm run test:db`
-  runs the rest against InsForge dev, by hand only.
+  tests on a plain Postgres set up like the AWS one (`npm run test:pg`: every file in
+  `backend/tests` except the two below). The older `npm run test:db` runs only the two media
+  tests that need real file storage (`media-function`, `media-worker`), against InsForge
+  dev, by hand.
 
 ## Not built yet
 

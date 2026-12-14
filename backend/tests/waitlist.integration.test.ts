@@ -1,22 +1,18 @@
 // @vitest-environment node
 //
-// The landing page's waitlist on the dev database: `npm run test:db`.
-import path from "node:path";
+// The landing page's waitlist on a plain Postgres: `npm run test:pg`.
 import { afterAll, describe, expect, it } from "vitest";
-import { createSql } from "../lib/insforge-admin";
 import { joinWaitlist } from "../lib/waitlist";
-import { resolveTarget } from "../../scripts/lib/accounts";
-import { uniqueSuffix } from "./dev-backend";
+import { localDatabase, pgTestsEnabled, uniqueSuffix } from "./local-database";
 
-const enabled = process.env.INSFORGE_INTEGRATION === "1";
-
-describe.skipIf(!enabled)("waitlist on the dev backend", () => {
-  const target = enabled ? resolveTarget("dev", path.resolve(__dirname, "../..")) : null!;
-  const sql = enabled ? createSql(target.baseUrl, target.adminKey) : null!;
+describe.skipIf(!pgTestsEnabled)("waitlist on plain Postgres", () => {
+  const db = localDatabase();
+  const { sql } = db;
   const email = `wait-${uniqueSuffix()}@postsocial.test`;
 
   afterAll(async () => {
     await sql(`DELETE FROM public.waitlist WHERE email = $1`, [email]);
+    await db.close();
   });
 
   it("stores the email once, lowercased, however often it is sent", async () => {
@@ -36,6 +32,6 @@ describe.skipIf(!enabled)("waitlist on the dev backend", () => {
   });
 
   it("refuses rows the database rules forbid", async () => {
-    await expect(sql(`INSERT INTO public.waitlist (email) VALUES ('Not-Lower@x.com')`, [])).rejects.toThrow();
+    await expect(sql(`INSERT INTO public.waitlist (email) VALUES ('Not-Lower@x.com')`, [])).rejects.toMatchObject({ code: "23514" });
   });
 });
