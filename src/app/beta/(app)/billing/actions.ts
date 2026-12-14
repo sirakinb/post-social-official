@@ -3,6 +3,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { browserReferral } from "@/lib/affiliate-referral";
 import { sessionToken } from "@/lib/sign-in/session";
 import { OUR_SIDE, UNREACHABLE, requestError } from "../../../../../backend/lib/support";
 import { flashCookie, type BillingErrorCode } from "@/lib/beta/flash";
@@ -59,9 +60,12 @@ async function datafastIds() {
 
 export async function addCard(formData: FormData) {
   // Rewardful adds a hidden "referral" field to the form for visitors who came through an
-  // affiliate's link. The server drops anything that isn't a valid referral id.
-  const referral = formData.get("referral");
-  const result = await callBilling<{ url: string }>({ action: "billing_checkout", workspace_id: formData.get("workspace_id"), return_origin: await ownOrigin(), referral: typeof referral === "string" ? referral : undefined, ...(await datafastIds()) });
+  // affiliate's link. When its script hasn't got to the form yet, the same referral is read
+  // from its cookie. The server drops anything that isn't a valid referral id, and falls back
+  // to the referral saved with the workspace at sign-up.
+  const field = formData.get("referral");
+  const referral = (typeof field === "string" && field) || (await browserReferral());
+  const result = await callBilling<{ url: string }>({ action: "billing_checkout", workspace_id: formData.get("workspace_id"), return_origin: await ownOrigin(), referral, ...(await datafastIds()) });
   if (!result.ok) await back(result.error);
   const url = result.ok ? stripeUrl(result.data.url) : null;
   if (!url) await back(OUR_SIDE);

@@ -11,7 +11,7 @@ import type { Caller } from "../lib/access";
 import { callerForKey, createKey } from "../lib/api/keys";
 import { accountsPage, activityPage, apiPage, appFrame, calendarPage, composerPage, draftsPage, inboxAccountsList, mediaByIds, mediaPage, myWorkspaces } from "../lib/api/pages";
 import { automationPause, automationThisMonth, releaseAutomationPerson, reserveAutomationPerson } from "../lib/automation-billing";
-import { addUsageToInvoice, handleStripeEvent, recordSubscription, type Stripe } from "../lib/billing";
+import { addUsageToInvoice, handleStripeEvent, recordSubscription, startCheckout, type Stripe } from "../lib/billing";
 import { billingOverview } from "../lib/billing-overview";
 import { assertUtc, DatabaseError, poolConfig, poolSql, userSql } from "../lib/database";
 import { optOut } from "../lib/nudges";
@@ -19,7 +19,7 @@ import { callerForAccessToken, decideAuthorization, exchangeToken, registerClien
 import { findRecipients, runUpdateSweep } from "../lib/update-emails";
 import { X_PRICES } from "../lib/pricing";
 import { scramVerifier, setPasswordStatement } from "../lib/scram";
-import { provisionWorkspace } from "../lib/signup";
+import { provisionWorkspace, saveReferral } from "../lib/signup";
 import { recordWorkerBeat, secondsSinceWorkerBeat } from "../lib/worker-heartbeat";
 import { createService } from "../service";
 import { answerComment, runInboxSweep, subscribeAccounts } from "../../worker/src/inbox/runner";
@@ -356,6 +356,46 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
         [people.ada.workspaceId],
       );
       expect(row).toEqual({ subscription_status: "active", billed_quantity: 3, stripe_customer_id: customer });
+    });
+
+    it("keeps the affiliate referral from sign-up and sends it with a checkout started without one", async () => {
+      const referral = "98288128-0d5f-45a9-88b3-ef95b229f798";
+      const later = "5d2a7c1e-3b4f-4a6d-9e8c-0f1a2b3c4d5e";
+      const ben: Caller = { userId: people.ben.id, displayName: `ben ${suffix}`, entryPoint: "ui" };
+      const saved = async (workspaceId: string) => (await sql<{ affiliate_referral: string | null }>(`SELECT affiliate_referral FROM public.workspace_billing WHERE workspace_id = $1`, [workspaceId]))[0]?.affiliate_referral ?? null;
+
+      // Ben's workspace is minutes old: the app asking for it with a referral saves the referral.
+      await expect(provisionWorkspace(sql, ben, { referral })).resolves.toEqual({ workspace_id: people.ben.workspaceId });
+      expect(await saved(people.ben.workspaceId)).toBe(referral);
+      // A later one never replaces it, and nobody saves one on a workspace they didn't create.
+      await saveReferral(sql, people.ben.workspaceId, people.ben.id, later);
+      expect(await saved(people.ben.workspaceId)).toBe(referral);
+      await saveReferral(sql, people.ada.workspaceId, people.ben.id, later);
+      expect(await saved(people.ada.workspaceId)).toBeNull();
+      // Nor on a workspace that isn't new: sign-up is the only moment it is saved.
+      await sql(`UPDATE public.workspaces SET created_at = created_at - interval '1 hour' WHERE id = $1`, [people.ada.workspaceId]);
+      try {
+        await saveReferral(sql, people.ada.workspaceId, people.ada.id, later);
+        expect(await saved(people.ada.workspaceId)).toBeNull();
+      } finally {
+        await sql(`UPDATE public.workspaces SET created_at = created_at + interval '1 hour' WHERE id = $1`, [people.ada.workspaceId]);
+      }
+      // The cap on X spending is what it would be with no billing row at all.
+      expect(await sql(`SELECT x_monthly_cap_cents, stripe_customer_id FROM public.workspace_billing WHERE workspace_id = $1`, [people.ben.workspaceId])).toEqual([{ x_monthly_cap_cents: 1000, stripe_customer_id: null }]);
+
+      const sent: Array<Record<string, unknown>> = [];
+      const checkout: Stripe = {
+        async request(method, path, params) {
+          if (path === "/v1/prices") return { data: [{ id: "price_pg" }] } as never;
+          if (method === "POST" && path === "/v1/checkout/sessions") sent.push(params as Record<string, unknown>);
+          return { url: "https://checkout.stripe.com/c/pay/cs_pg" } as never;
+        },
+      };
+      await startCheckout({ sql, stripe: checkout, webAppUrl: "" }, ben, { workspace_id: people.ben.workspaceId });
+      expect(sent[0]).toMatchObject({ client_reference_id: referral, metadata: { workspace_id: people.ben.workspaceId } });
+      // The referral the browser holds at checkout comes first.
+      await startCheckout({ sql, stripe: checkout, webAppUrl: "" }, ben, { workspace_id: people.ben.workspaceId, referral: later });
+      expect(sent[1].client_reference_id).toBe(later);
     });
 
     it("adds each month's unbilled X posts to a renewal invoice, and never twice", async () => {
@@ -1579,6 +1619,73 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       await sql(`DELETE FROM public.automation_people WHERE workspace_id = $1 AND person_id = $2`, [ws, fan]);
     }
   }, 60_000);
+
+  // Login renewals (migration 20261214070000_claim-due-credentials.sql). The old function took
+  // the 20 logins that run out soonest within a week, so 20 TikTok logins that were not due
+  // yet hid an Instagram login that was.
+  it("login renewals: only logins that are due are claimed, however many short-lived ones exist", async () => {
+    const ws = people.ada.workspaceId;
+    const windows = JSON.stringify({ tiktok: 1800, youtube: 900, instagram: 604800 });
+    const accounts: string[] = [];
+    // The Free plan stops at 2 connected accounts (connected_accounts_within_limit), and this
+    // needs 28, so the workspace is on the paid plan while the test runs.
+    const [{ plan_id: planBefore }] = await sql<{ plan_id: string }>(`SELECT plan_id FROM public.workspace_plans WHERE workspace_id = $1`, [ws]);
+    await sql(`UPDATE public.workspace_plans SET plan_id = 'paid' WHERE workspace_id = $1`, [ws]);
+    const login = async (platform: string, n: number, expiresIn: string, health = "connected") => {
+      const [account] = await sql<{ id: string }>(
+        `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, capabilities, health) VALUES ($1, $2, $3, $3, $3, '{}', $4) RETURNING id`,
+        [ws, platform, `renew-${platform}-${n}-${suffix}`, health],
+      );
+      accounts.push(account.id);
+      const [credential] = await sql<{ id: string }>(
+        `INSERT INTO public.credentials (workspace_id, connected_account_id, encrypted_payload, initialization_vector, key_version, access_token_expires_at) VALUES ($1, $2, 'x', 'x', 1, now() + $3::interval) RETURNING id`,
+        [ws, account.id, expiresIn],
+      );
+      return credential.id;
+    };
+    try {
+      // 25 TikTok logins with 20 hours left: none is due (TikTok's window is 30 minutes).
+      const notDue: string[] = [];
+      for (let n = 0; n < 25; n++) notDue.push(await login("tiktok", n, "20 hours"));
+      // Due: a TikTok login in its last half hour, and an Instagram login in its last week.
+      const tiktokDue = await login("tiktok", 99, "20 minutes");
+      const instagramDue = await login("instagram", 0, "6 days");
+      // A YouTube login that ran out two days ago, on an account already asked to reconnect.
+      const dead = await login("youtube", 0, "-2 days", "needs_attention");
+      const mine = [...notDue, tiktokDue, instagramDue, dead];
+      const claimed = async (query: string, params: unknown[]) => (await sql<{ id: string }>(query, params)).map((row) => row.id).filter((id) => mine.includes(id)).sort();
+      const release = () => sql(`UPDATE public.credentials SET refresh_lease_until = NULL WHERE id = ANY($1::uuid[])`, [mine]);
+
+      // The old way: 26 of these logins run out before the Instagram one, so it is never in the 20.
+      expect(await claimed(`SELECT id FROM public.claim_credentials_to_refresh(interval '7 days', 300, 20)`, [])).not.toContain(instagramDue);
+      await release();
+
+      // Healthy logins that are due come first. With exactly enough places for them (ours and
+      // any other test's), the login that can no longer be renewed does not take one.
+      const [{ n: others }] = await sql<{ n: number }>(
+        `SELECT count(*)::int AS n FROM public.credentials c JOIN public.connected_accounts a ON a.id = c.connected_account_id
+         WHERE a.health = 'connected' AND c.access_token_expires_at IS NOT NULL
+           AND c.access_token_expires_at < now() + make_interval(secs => coalesce(($2::jsonb ->> a.platform)::double precision, 0))
+           AND (c.refresh_lease_until IS NULL OR c.refresh_lease_until < now()) AND c.id <> ALL($1::uuid[])`,
+        [mine, windows],
+      );
+      expect(await claimed(`SELECT id FROM public.claim_due_credentials($1::jsonb, 300, $2)`, [windows, others + 2])).toEqual([tiktokDue, instagramDue].sort());
+      // The next round has room for it: it is retried, and the two just claimed are leased.
+      expect(await claimed(`SELECT id FROM public.claim_due_credentials($1::jsonb, 300, 500)`, [windows])).toEqual([dead]);
+      expect(await claimed(`SELECT id FROM public.claim_due_credentials($1::jsonb, 300, 500)`, [windows])).toEqual([]);
+      // The logins that were not due were never touched.
+      const [{ n: leased }] = await sql<{ n: number }>(`SELECT count(*)::int AS n FROM public.credentials WHERE id = ANY($1::uuid[]) AND refresh_lease_until IS NOT NULL`, [notDue]);
+      expect(leased).toBe(0);
+
+      // A disconnected account's login is never claimed.
+      await release();
+      await sql(`UPDATE public.connected_accounts SET health = 'disconnected' WHERE id = (SELECT connected_account_id FROM public.credentials WHERE id = $1)`, [instagramDue]);
+      expect(await claimed(`SELECT id FROM public.claim_due_credentials($1::jsonb, 300, 500)`, [windows])).toEqual([tiktokDue, dead].sort());
+    } finally {
+      await sql(`DELETE FROM public.connected_accounts WHERE id = ANY($1::uuid[])`, [accounts]);
+      await sql(`UPDATE public.workspace_plans SET plan_id = $2 WHERE workspace_id = $1`, [ws, planBefore]);
+    }
+  });
 
   it("a login can sign in with a password that was only ever sent to the database as a hash", async () => {
     // What migrate.mjs --bootstrap does on AWS for app_admin, on a throwaway login here.

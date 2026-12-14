@@ -3,6 +3,7 @@
 // server functions (`callServer`), which apply the same rules as the API and MCP.
 import { cache } from "react";
 import { redirect } from "next/navigation";
+import { browserReferral } from "@/lib/affiliate-referral";
 import { pageReadsViaApi } from "@/lib/sign-in/rules";
 import { sessionToken, signedOutPath } from "@/lib/sign-in/session";
 import type { AppFrame, MyWorkspace } from "../../../backend/lib/api/pages";
@@ -35,7 +36,9 @@ export async function loadViewer(path: string, slug?: string) {
 // signed-in person can land first: the app, and the screen an AI app sends them to.
 export async function withFirstWorkspace<T>(read: () => Promise<T[]>): Promise<T[]> {
   const found = await read();
-  if (found.length || !(await callServer<{ workspace_id: string }>("provision_workspace", {}))) return found;
+  // The affiliate referral their browser holds, if any, is saved with the new workspace, so
+  // the affiliate is still credited when the card is added later or on another device.
+  if (found.length || !(await callServer<{ workspace_id: string }>("provision_workspace", { referral: await browserReferral() }))) return found;
   return read();
 }
 
