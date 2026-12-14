@@ -97,6 +97,7 @@ export const reelWatchStats = (v: Record<string, number>): WatchStats => watchSt
 // for a Page's other videos. Facebook answers 0 where it has none (a video shared again from
 // another Page), which is left out rather than shown as "0 watched". Used for videos sent
 // through Post Social (below) and for every other video on the Page (account.ts).
+export const FB_PLAY_METRICS = { reel: "blue_reels_play_count", video: "total_video_views" } as const;
 export const FB_WATCH_METRICS = { reel: "post_video_view_time,post_video_avg_time_watched", video: "total_video_view_total_time,total_video_avg_time_watched" } as const;
 export const fbWatchStats = (v: Record<string, number>): WatchStats =>
   watchStats((v.post_video_view_time ?? v.total_video_view_total_time) || undefined, (v.post_video_avg_time_watched ?? v.total_video_avg_time_watched) || undefined);
@@ -142,19 +143,8 @@ async function facebook(ctx: FetchContext): Promise<MetricsResult> {
   if (video) {
     const basic = await getJson(ctx, withToken(`${base}/${ctx.platformId}?fields=likes.summary(true).limit(0),comments.summary(true).limit(0)`, token));
     const result: MetricsResult = { likes: num(basic.likes?.summary?.total_count), comments: num(basic.comments?.summary?.total_count), extra: {}, unavailable: [] };
-    // Plays need read_insights; Reels and videos each have their own name for them.
-    const reel = ctx.mediaType === "reel";
-    const plays = reel ? "blue_reels_play_count" : "total_video_views";
-    const views = (await numbers(`${base}/${ctx.platformId}/video_insights?metric=${plays}`))[plays];
-    if (views === undefined) return { ...result, unavailable: ["views"] };
-    if (!views) return { ...result, views };
-    // How long it was watched, in calls of their own so that a refusal leaves the plays. Asked
-    // by its own kind's names first, then the other's: Facebook turns a short video sent as a
-    // plain video into a Reel and keeps its watch time under the Reel names (as the Page read
-    // in account.ts already allows for).
-    const unknown = (w: WatchStats) => w.watch_minutes === undefined && w.avg_view_seconds === undefined;
-    // What Facebook answered each time it was asked for the watch time, in words: kept only to
-    // say so in the log when a played video ends up with none (a refusal and "no numbers"
+    // What Facebook answered each time it was asked for plays or watch time, in words: kept
+    // only to say so in the log when a video ends up without them (a refusal and "no numbers"
     // otherwise look the same from outside).
     const asked: string[] = [];
     const ask = async (what: string, url: string) => {
@@ -169,9 +159,33 @@ async function facebook(ctx: FetchContext): Promise<MetricsResult> {
         return {};
       }
     };
+    // Plays need read_insights; Reels and videos each have their own name for them. Facebook
+    // turns a short video sent as a plain video into a Reel, and then has its plays and watch
+    // time under the Reel names only (prod, 2026-12-14: a video sent as a plain video had no
+    // plays under the video name). So the kind it was sent as is asked first, then the other,
+    // and the kind that answers is the kind it is from here on.
+    const sentAs = ctx.mediaType === "reel" ? "reel" : "video";
+    let kind: "reel" | "video" = sentAs;
+    let views: number | undefined;
+    for (const candidate of [sentAs, sentAs === "reel" ? "video" : "reel"] as const) {
+      views = (await ask(`the video's plays, by the ${candidate} name`, `${base}/${ctx.platformId}/video_insights?metric=${FB_PLAY_METRICS[candidate]}`))[FB_PLAY_METRICS[candidate]];
+      if (views !== undefined) {
+        kind = candidate;
+        break;
+      }
+    }
+    if (views === undefined) {
+      ctx.note?.("facebook video's plays can't be read", { video: ctx.platformId, sent_as: ctx.mediaType, asked });
+      return { ...result, unavailable: ["views"] };
+    }
+    if (!views) return { ...result, views };
+    const reel = kind === "reel";
+    // How long it was watched, in calls of their own so that a refusal leaves the plays. Asked
+    // by its own kind's names first, then the other's (as the Page read in account.ts does).
+    const unknown = (w: WatchStats) => w.watch_minutes === undefined && w.avg_view_seconds === undefined;
     let watch: WatchStats = {};
-    for (const kind of reel ? (["reel", "video"] as const) : (["video", "reel"] as const)) {
-      watch = fbWatchStats(await ask(`the video, by ${kind} names`, `${base}/${ctx.platformId}/video_insights?metric=${FB_WATCH_METRICS[kind]}`));
+    for (const names of reel ? (["reel", "video"] as const) : (["video", "reel"] as const)) {
+      watch = fbWatchStats(await ask(`the video, by ${names} names`, `${base}/${ctx.platformId}/video_insights?metric=${FB_WATCH_METRICS[names]}`));
       if (!unknown(watch)) break;
     }
     // The rest is on the video's post: the watch time of a Reel too new for its video to have
