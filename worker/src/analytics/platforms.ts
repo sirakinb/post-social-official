@@ -22,6 +22,8 @@ export type FetchContext = {
   accountExternalId?: string; // the connected account's platform id (a LinkedIn profile or Page)
   token: () => Promise<string>;
   http: typeof fetch;
+  // Something worth a line in the worker's log about this read. Never the access token.
+  note?: (message: string, details: Record<string, unknown>) => void;
 };
 
 const num = (value: unknown) => (value === undefined || value === null || value === "" || Number.isNaN(Number(value)) ? undefined : Number(value));
@@ -151,16 +153,33 @@ async function facebook(ctx: FetchContext): Promise<MetricsResult> {
     // plain video into a Reel and keeps its watch time under the Reel names (as the Page read
     // in account.ts already allows for).
     const unknown = (w: WatchStats) => w.watch_minutes === undefined && w.avg_view_seconds === undefined;
+    // What Facebook answered each time it was asked for the watch time, in words: kept only to
+    // say so in the log when a played video ends up with none (a refusal and "no numbers"
+    // otherwise look the same from outside).
+    const asked: string[] = [];
+    const ask = async (what: string, url: string) => {
+      try {
+        const values = insightValues(await getJson(ctx, withToken(url, token)));
+        const answer = Object.entries(values).map(([name, value]) => `${name}=${value}`).join(", ");
+        asked.push(`${what}: ${answer || "no numbers"}`);
+        return values;
+      } catch (error) {
+        if ((error as { expired?: boolean })?.expired) throw error;
+        asked.push(`${what}: refused (${plainReason(error, token)})`);
+        return {};
+      }
+    };
     let watch: WatchStats = {};
     for (const kind of reel ? (["reel", "video"] as const) : (["video", "reel"] as const)) {
-      watch = fbWatchStats(await numbers(`${base}/${ctx.platformId}/video_insights?metric=${FB_WATCH_METRICS[kind]}`));
+      watch = fbWatchStats(await ask(`the video, by ${kind} names`, `${base}/${ctx.platformId}/video_insights?metric=${FB_WATCH_METRICS[kind]}`));
       if (!unknown(watch)) break;
     }
     // The rest is on the video's post: the watch time of a Reel too new for its video to have
     // it, and reach. Facebook has no reach for Reels, so one with its watch time needs no post.
     const waiting = unknown(watch);
-    const post = waiting || !reel ? await fbPostOf(ctx, base, token) : undefined;
-    if (post && waiting) watch = fbWatchStats(await numbers(fbPostWatchUrl(base, post)));
+    const post = waiting || !reel ? await fbPostOf(ctx, base, token, asked) : undefined;
+    if (post && waiting) watch = fbWatchStats(await ask("its post, by reel names", fbPostWatchUrl(base, post)));
+    if (unknown(watch)) ctx.note?.("facebook video has plays but no watch time", { video: ctx.platformId, sent_as: ctx.mediaType, plays: views, asked });
     return { ...result, views, extra: { ...(post ? await reachOf(post, views) : {}), ...watch } };
   }
   const basic = await getJson(ctx, withToken(`${base}/${ctx.platformId}?fields=reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0),shares`, token));
@@ -183,13 +202,36 @@ async function facebook(ctx: FetchContext): Promise<MetricsResult> {
 }
 
 // The Page post that carries a video Post Social published, which is known here by the
-// video's id only: looked for among the Page's latest posts.
-async function fbPostOf(ctx: FetchContext, base: string, token: string): Promise<string | undefined> {
-  if (!ctx.accountExternalId) return undefined;
-  const body = await tryOr(() => getJson(ctx, withToken(`${base}/${ctx.accountExternalId}/published_posts?fields=id,permalink_url,attachments{target}&limit=50`, token)));
+// video's id only: looked for among the Page's latest posts. `asked` takes a line saying how
+// the search went, for the log.
+async function fbPostOf(ctx: FetchContext, base: string, token: string, asked: string[] = []): Promise<string | undefined> {
+  if (!ctx.accountExternalId) {
+    asked.push("the Page's posts: not asked (the Page's id isn't known)");
+    return undefined;
+  }
+  let listed: PagePost[];
+  try {
+    const body = await getJson(ctx, withToken(`${base}/${ctx.accountExternalId}/published_posts?fields=id,permalink_url,attachments{target}&limit=50`, token));
+    listed = (body?.data ?? []) as PagePost[];
+  } catch (error) {
+    if ((error as { expired?: boolean })?.expired) throw error;
+    asked.push(`the Page's posts: refused (${plainReason(error, token)})`);
+    return undefined;
+  }
   // Newest first: the oldest post carrying the video is its own, a later one shares it again.
-  const post = ((body?.data ?? []) as PagePost[]).filter((p) => fbMediaId(p) === ctx.platformId).pop();
+  const carrying = listed.filter((p) => fbMediaId(p) === ctx.platformId);
+  const post = carrying.pop();
+  const link = typeof post?.permalink_url === "string" ? post.permalink_url : "";
+  const kind = /\/reel\//.test(link) ? "a reel link" : /\/videos\//.test(link) ? "a video link" : "another kind of link";
+  asked.push(`the Page's posts: ${listed.length} listed, ${carrying.length + (post ? 1 : 0)} carrying this video${post ? ` (its own has ${kind})` : ""}`);
   return post?.id === undefined ? undefined : String(post.id);
+}
+
+// Why a call was refused, short enough for a log line and never with the access token in it.
+function plainReason(error: unknown, token: string) {
+  const message = error instanceof Error ? error.message : String(error);
+  const hidden = message.replace(/access_token=[^&\s"]+/g, "access_token=[hidden]");
+  return (token ? hidden.split(token).join("[hidden]") : hidden).slice(0, 160);
 }
 
 async function threads(ctx: FetchContext): Promise<MetricsResult> {

@@ -180,6 +180,7 @@ async function fetchOne(deps: MetricsDeps, row: Claimed, now: () => number) {
         accountExternalId: target.external_account_id ?? undefined,
         token,
         http: deps.http ?? fetch,
+        note: (message, details) => deps.log?.(message, { destination: row.destination_id, ...details }),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
