@@ -7,12 +7,15 @@ import { publicFollowers } from "./public";
 type PostRow = { platform: string; tracked: number; failing: number; example: string | null; overdue?: number };
 type AccountRow = { platform: string; handle: string | null; external_account_id: string };
 
-function setup(extra: Partial<HealthDeps> & { posts?: PostRow[]; noFollowers?: AccountRow[] } = {}) {
+type CreditRow = { platform: string; credits: number | string; accounts: number | string };
+
+function setup(extra: Partial<HealthDeps> & { posts?: PostRow[]; noFollowers?: AccountRow[]; publicReads?: CreditRow[] } = {}) {
   const alerts: Array<{ subject: string; lines: string[] }> = [];
   const recorded: Array<Record<string, unknown>> = [];
   const queries: Array<{ query: string; params: unknown[] }> = [];
   const sql = (async (query: string, params: unknown[]) => {
     queries.push({ query, params });
+    if (query.includes("f.source = 'public'")) return extra.publicReads ?? [];
     return query.includes("account_follower_days") ? (extra.noFollowers ?? []) : (extra.posts ?? []);
   }) as Sql;
   const deps: HealthDeps = {
@@ -78,6 +81,61 @@ describe("daily stats health check", () => {
     const result = await runStatsHealthCheck(deps);
     expect(result.creditsLeft).toBe(240);
     expect(result.problems).toEqual(["ScrapeCreators credits are low: 240 left. Stats stop for every user when they reach 0."]);
+    expect(alerts).toHaveLength(1);
+  });
+
+  it("says what follower counts cost in credits each month, per account, whether or not anything is wrong", async () => {
+    // The database counts as text; 287 TikTok days across 10 accounts, 30 Threads days for 1.
+    const publicReads = [{ platform: "threads", credits: "30", accounts: "1" }, { platform: "tiktok", credits: "287", accounts: "10" }];
+    const { deps, alerts, recorded, queries } = setup({ publicReads });
+    const result = await runStatsHealthCheck(deps);
+    expect(result.followerCredits).toEqual({
+      month: 317,
+      accounts: 11,
+      perAccount: 29,
+      byPlatform: [{ platform: "threads", credits: 30, accounts: 1 }, { platform: "tiktok", credits: 287, accounts: 10 }],
+    });
+    expect(recorded[0]).toMatchObject({ ok: true, follower_credits_30d: 317, follower_credit_accounts: 11, follower_credits_per_account: 29 });
+    expect(alerts).toEqual([]); // a cost is not a problem
+    // Counted from the days marked 'public', over the 30 full days before today, without LinkedIn.
+    const costQuery = queries.find((q) => q.query.includes("f.source = 'public'"))!;
+    expect(costQuery.query).toMatch(/a\.platform <> 'linkedin'/);
+    expect(costQuery.query).toMatch(/f\.day >= \(now\(\) AT TIME ZONE 'UTC'\)::date - 30 AND f\.day < \(now\(\) AT TIME ZONE 'UTC'\)::date/);
+  });
+
+  it("puts that cost next to the low-credit warning, and at the foot of any alert", async () => {
+    const http = (async () => new Response(JSON.stringify({ credits_remaining: 240, data: { user: { edge_followed_by: { count: 9 } } }, statsV2: { followerCount: 9 } }))) as typeof fetch;
+    const cost = "Follower counts took up to 31 credits in the last 30 days: about 16 per account across 2 accounts (TikTok 2).";
+    const { deps, alerts } = setup({ http, readProfile: publicFollowers, creditsWarnBelow: 500, publicReads: [{ platform: "tiktok", credits: 31, accounts: 2 }] });
+    const result = await runStatsHealthCheck(deps);
+    expect(result.problems).toEqual([`ScrapeCreators credits are low: 240 left. Stats stop for every user when they reach 0. ${cost}`]);
+    expect(alerts[0].lines.at(-1)).toBe(`ScrapeCreators: 240 credits left. ${cost}`);
+
+    // Another problem, credits fine and unknown (no public read reported them): the cost alone.
+    const other = setup({ posts: [{ platform: "instagram", tracked: 10, failing: 0, example: null, overdue: 2 }], publicReads: [{ platform: "tiktok", credits: 1, accounts: 1 }] });
+    await runStatsHealthCheck(other.deps);
+    expect(other.alerts[0].lines.at(-1)).toBe("Follower counts took up to 1 credit in the last 30 days: about 1 per account across 1 account (TikTok 1).");
+
+    // Nothing spent and no credit reading: the alert ends where it always did.
+    const none = setup({ posts: [{ platform: "instagram", tracked: 10, failing: 0, example: null, overdue: 2 }] });
+    const quiet = await runStatsHealthCheck(none.deps);
+    expect(quiet.followerCredits).toEqual({ month: 0, accounts: 0, perAccount: 0, byPlatform: [] });
+    expect(none.alerts[0].lines.at(-1)).toMatch(/^Checked: /);
+  });
+
+  it("still sends its other alerts when the cost can't be worked out, and says so", async () => {
+    const { deps, alerts } = setup({ posts: [{ platform: "instagram", tracked: 10, failing: 0, example: null, overdue: 2 }] });
+    const sql = deps.sql;
+    deps.sql = (async (query: string, params: unknown[]) => {
+      if (query.includes("f.source = 'public'")) throw new Error("relation moved");
+      return sql(query, params);
+    }) as Sql;
+    const result = await runStatsHealthCheck(deps);
+    expect(result.problems).toEqual([
+      "Instagram: stats for 2 recent posts haven't updated in over 6 hours.",
+      "Couldn't work out what follower counts cost in ScrapeCreators credits: relation moved",
+    ]);
+    expect(result.followerCredits).toEqual({ month: 0, accounts: 0, perAccount: 0, byPlatform: [] });
     expect(alerts).toHaveLength(1);
   });
 

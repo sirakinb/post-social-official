@@ -183,7 +183,7 @@ if (analyticsPlatforms.length || publicPlatforms.length) {
       creditsWarnBelow: Number(process.env.ALERT_CREDITS_BELOW ?? 1000),
       record: (properties) => telemetry.capture("stats health check", properties),
     });
-    log("stats health check", { problems: result.problems.length, creditsLeft: result.creditsLeft });
+    log("stats health check", { problems: result.problems.length, creditsLeft: result.creditsLeft, followerCredits30d: result.followerCredits.month, followerCreditsPerAccount: result.followerCredits.perAccount });
     return 0;
   };
   setTimeout(() => void every(24 * 60 * 60 * 1000, "stats health check", check), 10 * 60 * 1000).unref();

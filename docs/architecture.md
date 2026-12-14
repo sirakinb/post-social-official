@@ -82,7 +82,10 @@ connecting accounts stay with a person). Environments and promotion: `environmen
    health check (`worker/src/analytics/health.ts`) reads one well-known public profile per
    switched-on platform, looks for a platform where many of every user's recent posts can't
    be read, and warns when ScrapeCreators credits drop below `ALERT_CREDITS_BELOW` (default
-   1000). Problems go to the admin only: an error in PostHog and an email to `ALERT_EMAIL`
+   1000). It also works out what follower counts cost in ScrapeCreators credits over the
+   last 30 days, in total and per account (the days whose count came from a public page:
+   one credit each at most), and puts that in the worker's log, the PostHog event and any
+   alert. Problems go to the admin only: an error in PostHog and an email to `ALERT_EMAIL`
    (sent through Resend, `RESEND_API_KEY`). Users are never emailed.
 
 Supported now: Instagram (image, Reel, carousel), Facebook Pages (text, link, image, Reel,
