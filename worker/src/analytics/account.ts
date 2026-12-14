@@ -9,7 +9,7 @@ import type { Platform, Settings } from "../../../backend/lib/connections/platfo
 import { purgeYouTubeStats } from "../../../backend/lib/youtube/stored";
 import { accountToken } from "../credentials";
 import { parseJson } from "../json";
-import { BLUESKY_APPVIEW, FB_WATCH_METRICS, REEL_WATCH_METRICS, fbWatchStats, reelWatchStats } from "./platforms";
+import { BLUESKY_APPVIEW, FB_REACH_METRICS, FB_WATCH_METRICS, REEL_WATCH_METRICS, fbMediaId, fbPostWatchUrl, fbReach, fbReachUrl, fbWatchStats, reelWatchStats } from "./platforms";
 import { TRAFFIC_SOURCES, pacificDay, reportRows, reportUrl } from "./youtube-analytics";
 
 export { purgeYouTubeStats };
@@ -234,6 +234,17 @@ async function fbMetric(ctx: ReadContext, token: string, path: string, names: st
   return undefined;
 }
 
+// How many people saw a post. Facebook answers 0 where it has no number (every Reel), which
+// is left empty rather than shown as "reached nobody" next to the post's views.
+async function fbPostReach(ctx: ReadContext, token: string, postId: string, views: number) {
+  for (const name of FB_REACH_METRICS) {
+    const body = await tryOr(() => getJson(ctx.http, withToken(fbReachUrl(FB, postId, name), token)));
+    const reach = fbReach(body ? insightValues(body)[name] : undefined, views);
+    if (reach !== undefined) return reach;
+  }
+  return undefined;
+}
+
 // How long a Page's video or Reel was watched. Facebook keeps these numbers on the video
 // (found through the post's attachment, or the number in a Reel's link), under one pair of
 // names for Reels and another for other videos; a post's own insights know the Reel pair
@@ -243,7 +254,7 @@ async function fbWatchTime(ctx: ReadContext, token: string, postId: string, vide
   const onVideo = (kind: "reel" | "video") => `${FB}/${videoId}/video_insights?metric=${FB_WATCH_METRICS[kind]}`;
   const urls = [
     ...(videoId ? (reel ? [onVideo("reel"), onVideo("video")] : [onVideo("video"), onVideo("reel")]) : []),
-    `${FB}/${postId}/insights?metric=${FB_WATCH_METRICS.reel}&period=lifetime`,
+    fbPostWatchUrl(FB, postId),
   ];
   for (const url of urls) {
     const body = await tryOr(() => getJson(ctx.http, withToken(url, token)));
@@ -268,9 +279,8 @@ async function facebook(ctx: ReadContext): Promise<AccountRead> {
   for (const p of items) {
     // The video, Reel or photo the post carries: named by the attachment, or by a Reel's link.
     const permalink = typeof p.permalink_url === "string" ? p.permalink_url : null;
-    const attached = p.attachments?.data?.[0]?.target?.id;
     const inLink = /\/reel\/(\d+)/.exec(permalink ?? "")?.[1];
-    const mediaId = typeof attached === "string" || typeof attached === "number" ? String(attached) : inLink;
+    const mediaId = fbMediaId(p);
     const post: AccountPost = {
       platformPostId: String(p.id),
       ...(mediaId && mediaId !== String(p.id) ? { mediaId } : {}),
@@ -286,7 +296,7 @@ async function facebook(ctx: ReadContext): Promise<AccountRead> {
     if (recent(ctx, post.publishedAt) && insightCalls < INSIGHT_POSTS) {
       insightCalls++;
       post.views = await fbMetric(ctx, token, post.platformPostId, ["post_media_view", "post_impressions"]);
-      if (post.views !== undefined) post.reach = await fbMetric(ctx, token, post.platformPostId, ["post_total_media_view_unique", "post_impressions_unique"]);
+      if (post.views !== undefined) post.reach = await fbPostReach(ctx, token, post.platformPostId, post.views);
       if (post.views !== undefined && post.format === "video") {
         Object.assign(post, await fbWatchTime(ctx, token, post.platformPostId, mediaId, Boolean(inLink)));
       }

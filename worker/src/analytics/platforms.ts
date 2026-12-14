@@ -103,25 +103,57 @@ async function reelWatchTime(ctx: FetchContext, base: string, token: string): Pr
   return insights ? reelWatchStats(insightValues(insights)) : {};
 }
 
+// Reach (people who saw a post) is kept on the post only, under a name Meta has changed once.
+// Facebook answers 0 where it has no number at all (every Reel since it took reach off
+// Reels in 2026), so a 0 on a post that was seen is "not reported", never shown as 0.
+export const FB_REACH_METRICS = ["post_total_media_view_unique", "post_impressions_unique"];
+export const fbReachUrl = (base: string, postId: string, metric: string) => `${base}/${postId}/insights?metric=${metric}&period=lifetime`;
+export const fbReach = (reach: number | undefined, views: number | undefined) => (reach !== undefined && (reach > 0 || !views) ? reach : undefined);
+// A post's own insights know a video's watch time by the Reel names, and have a new Reel's
+// before the video itself does.
+export const fbPostWatchUrl = (base: string, postId: string) => `${base}/${postId}/insights?metric=${FB_WATCH_METRICS.reel}&period=lifetime`;
+// The video, Reel or photo a Page post carries: named by its attachment, or by the number in
+// a Reel's or a video's link. It is the id Post Social keeps for the videos it publishes.
+type PagePost = { id?: unknown; permalink_url?: unknown; attachments?: { data?: Array<{ target?: { id?: unknown } }> } };
+export function fbMediaId(post: PagePost): string | undefined {
+  const attached = post.attachments?.data?.[0]?.target?.id;
+  if (typeof attached === "string" || typeof attached === "number") return String(attached);
+  return /\/(?:reel|videos)\/(\d+)/.exec(typeof post.permalink_url === "string" ? post.permalink_url : "")?.[1];
+}
+
 async function facebook(ctx: FetchContext): Promise<MetricsResult> {
   const base = "https://graph.facebook.com/v25.0";
   const token = await ctx.token();
+  // One insights call: its numbers by name, or none when Facebook refuses it.
+  const numbers = async (url: string) => {
+    const body = await tryOr(() => getJson(ctx, withToken(url, token)));
+    return body ? insightValues(body) : {};
+  };
+  const reachOf = async (postId: string, views: number): Promise<Record<string, number>> => {
+    for (const metric of FB_REACH_METRICS) {
+      const reach = fbReach((await numbers(fbReachUrl(base, postId, metric)))[metric], views);
+      if (reach !== undefined) return { reach };
+    }
+    return {};
+  };
   const video = ctx.mediaType === "reel" || ctx.mediaType === "video";
   if (video) {
     const basic = await getJson(ctx, withToken(`${base}/${ctx.platformId}?fields=likes.summary(true).limit(0),comments.summary(true).limit(0)`, token));
     const result: MetricsResult = { likes: num(basic.likes?.summary?.total_count), comments: num(basic.comments?.summary?.total_count), extra: {}, unavailable: [] };
-    // Plays and reach need read_insights; each has its own name for Reels and for videos.
+    // Plays need read_insights; Reels and videos each have their own name for them.
     const reel = ctx.mediaType === "reel";
-    const videoInsight = async (metric: string) => {
-      const insights = await tryOr(() => getJson(ctx, withToken(`${base}/${ctx.platformId}/video_insights?metric=${metric}`, token)));
-      return insights ? insightValues(insights)[metric] : undefined;
-    };
-    const views = await videoInsight(reel ? "blue_reels_play_count" : "total_video_views");
+    const plays = reel ? "blue_reels_play_count" : "total_video_views";
+    const views = (await numbers(`${base}/${ctx.platformId}/video_insights?metric=${plays}`))[plays];
     if (views === undefined) return { ...result, unavailable: ["views"] };
-    const reach = await videoInsight(reel ? "post_impressions_unique" : "total_video_impressions_unique");
-    // How long it was watched, in a call of its own so that a refusal leaves the numbers above.
-    const watch = await tryOr(() => getJson(ctx, withToken(`${base}/${ctx.platformId}/video_insights?metric=${FB_WATCH_METRICS[reel ? "reel" : "video"]}`, token)));
-    return { ...result, views, extra: { ...(reach === undefined ? {} : { reach }), ...(watch ? fbWatchStats(insightValues(watch)) : {}) } };
+    if (!views) return { ...result, views };
+    // How long it was watched, in a call of its own so that a refusal leaves the plays.
+    let watch = fbWatchStats(await numbers(`${base}/${ctx.platformId}/video_insights?metric=${FB_WATCH_METRICS[reel ? "reel" : "video"]}`));
+    // The rest is on the video's post: the watch time of a Reel too new for its video to have
+    // it, and reach. Facebook has no reach for Reels, so one with its watch time needs no post.
+    const waiting = watch.watch_minutes === undefined && watch.avg_view_seconds === undefined;
+    const post = waiting || !reel ? await fbPostOf(ctx, base, token) : undefined;
+    if (post && waiting) watch = fbWatchStats(await numbers(fbPostWatchUrl(base, post)));
+    return { ...result, views, extra: { ...(post ? await reachOf(post, views) : {}), ...watch } };
   }
   const basic = await getJson(ctx, withToken(`${base}/${ctx.platformId}?fields=reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0),shares`, token));
   const result: MetricsResult = {
@@ -131,20 +163,25 @@ async function facebook(ctx: FetchContext): Promise<MetricsResult> {
     extra: {},
     unavailable: [],
   };
-  // Views and reach need read_insights. Meta has been renaming these metrics, so try the
-  // new name first, then the old one.
-  const insight = async (metrics: string[]) => {
-    for (const metric of metrics) {
-      const insights = await tryOr(() => getJson(ctx, withToken(`${base}/${ctx.platformId}/insights?metric=${metric}`, token)));
-      const value = insights ? insightValues(insights)[metric] : undefined;
-      if (value !== undefined) return value;
-    }
-    return undefined;
-  };
-  const views = await insight(["post_media_view", "post_impressions"]);
+  // Views need read_insights. Meta has been renaming these metrics, so try the new name
+  // first, then the old one.
+  let views: number | undefined;
+  for (const metric of ["post_media_view", "post_impressions"]) {
+    views = (await numbers(`${base}/${ctx.platformId}/insights?metric=${metric}`))[metric];
+    if (views !== undefined) break;
+  }
   if (views === undefined) return { ...result, unavailable: ["views"] };
-  const reach = await insight(["post_total_media_view_unique", "post_impressions_unique"]);
-  return { ...result, views, extra: reach === undefined ? {} : { reach } };
+  return { ...result, views, extra: await reachOf(ctx.platformId, views) };
+}
+
+// The Page post that carries a video Post Social published, which is known here by the
+// video's id only: looked for among the Page's latest posts.
+async function fbPostOf(ctx: FetchContext, base: string, token: string): Promise<string | undefined> {
+  if (!ctx.accountExternalId) return undefined;
+  const body = await tryOr(() => getJson(ctx, withToken(`${base}/${ctx.accountExternalId}/published_posts?fields=id,permalink_url,attachments{target}&limit=50`, token)));
+  // Newest first: the oldest post carrying the video is its own, a later one shares it again.
+  const post = ((body?.data ?? []) as PagePost[]).filter((p) => fbMediaId(p) === ctx.platformId).pop();
+  return post?.id === undefined ? undefined : String(post.id);
 }
 
 async function threads(ctx: FetchContext): Promise<MetricsResult> {

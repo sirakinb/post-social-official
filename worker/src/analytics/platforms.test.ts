@@ -6,11 +6,12 @@ type Route = (url: URL, init: RequestInit) => Response | undefined;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const denied = () => json({ error: { code: 10, message: "(#10) Application does not have permission for this action" } }, 400);
 
-function ctx(platformId: string, routes: Route[], mediaType?: string): FetchContext & { calls: string[] } {
+function ctx(platformId: string, routes: Route[], mediaType?: string, accountExternalId?: string): FetchContext & { calls: string[] } {
   const calls: string[] = [];
   return {
     platformId,
     mediaType,
+    accountExternalId,
     token: async () => "tok",
     calls,
     http: (async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -96,16 +97,93 @@ describe("Facebook stats", () => {
     expect(await FETCHERS.facebook(c)).toMatchObject({ likes: 8, comments: 1, views: 1500, unavailable: [] });
   });
 
-  it("reads reach for Reels and for videos, each by its own metric name", async () => {
-    const insights = (id: string, values: Record<string, number>) => (u: URL) =>
-      u.pathname === `/v25.0/${id}/video_insights` && u.searchParams.get("metric")! in values
-        ? json({ data: [{ name: u.searchParams.get("metric"), values: [{ value: values[u.searchParams.get("metric")!] }] }] })
-        : undefined;
+  it("leaves a reach of 0 out when the post was seen, trying Meta's old name first, and keeps it for a post nobody saw", async () => {
+    const post = (views: number, reach: Record<string, number>): Route[] => [
+      (u) => (u.pathname === "/v25.0/p_1" ? json({ reactions: { summary: { total_count: 3 } }, comments: { summary: { total_count: 0 } } }) : undefined),
+      (u) => (u.pathname === "/v25.0/p_1/insights" && u.searchParams.get("metric") === "post_media_view" ? json({ data: [{ name: "post_media_view", values: [{ value: views }] }] }) : undefined),
+      (u) => {
+        const metric = u.searchParams.get("metric")!;
+        return u.pathname === "/v25.0/p_1/insights" && u.searchParams.get("period") === "lifetime" && metric in reach ? json({ data: [{ name: metric, period: "lifetime", values: [{ value: reach[metric] }] }] }) : undefined;
+      },
+    ];
+    // Facebook has no reach number for it: 80 views and "reached 0" would mislead.
+    expect((await FETCHERS.facebook(ctx("p_1", post(80, { post_total_media_view_unique: 0 })))).extra).toEqual({});
+    expect((await FETCHERS.facebook(ctx("p_1", post(80, { post_total_media_view_unique: 0, post_impressions_unique: 0 })))).extra).toEqual({});
+    // The old name still has a number.
+    expect((await FETCHERS.facebook(ctx("p_1", post(80, { post_total_media_view_unique: 0, post_impressions_unique: 55 })))).extra).toEqual({ reach: 55 });
+    expect((await FETCHERS.facebook(ctx("p_1", post(0, { post_total_media_view_unique: 0 })))).extra).toEqual({ reach: 0 });
+  });
+
+  describe("a video's post", () => {
     const basic = (id: string) => (u: URL) => (u.pathname === `/v25.0/${id}` ? json({ likes: { summary: { total_count: 2 } }, comments: { summary: { total_count: 0 } } }) : undefined);
-    const reel = ctx("r1", [basic("r1"), insights("r1", { blue_reels_play_count: 300, post_impressions_unique: 250 })], "reel");
-    expect(await FETCHERS.facebook(reel)).toEqual({ likes: 2, comments: 0, views: 300, extra: { reach: 250 }, unavailable: [] });
-    const video = ctx("v1", [basic("v1"), insights("v1", { total_video_views: 90, total_video_impressions_unique: 70 })], "video");
-    expect(await FETCHERS.facebook(video)).toEqual({ likes: 2, comments: 0, views: 90, extra: { reach: 70 }, unavailable: [] });
+    // Each insights call answers only for the exact list of metrics it was asked.
+    const insights = (path: string, answers: Record<string, Record<string, number>>) => (u: URL) => {
+      const values = u.pathname === `/v25.0/${path}` ? answers[u.searchParams.get("metric")!] : undefined;
+      return values ? json({ data: Object.entries(values).map(([name, value]) => ({ name, period: "lifetime", values: [{ value }] })) }) : undefined;
+    };
+    const pagePosts = (posts: unknown[]) => (u: URL) => (u.pathname === "/v25.0/page1/published_posts" ? json({ data: posts }) : undefined);
+    const watchNames = "post_video_view_time,post_video_avg_time_watched";
+    const watched = { post_video_view_time: 58_800, post_video_avg_time_watched: 2_600 };
+
+    it("reads a new Reel's watch time from its post while the Reel itself has none yet", async () => {
+      const reel = ctx("900", [
+        basic("900"),
+        insights("900/video_insights", { blue_reels_play_count: { blue_reels_play_count: 26 }, [watchNames]: { post_video_view_time: 0, post_video_avg_time_watched: 0 } }),
+        pagePosts([
+          { id: "page1_3", permalink_url: "https://www.facebook.com/photo/903", attachments: { data: [{ target: { id: "903" } }] } },
+          { id: "page1_2", permalink_url: "https://www.facebook.com/reel/900/", attachments: { data: [{ target: { id: "900" } }] } },
+          { id: "page1_1", permalink_url: "https://www.facebook.com/reel/899/", attachments: { data: [{ target: { id: "899" } }] } },
+        ]),
+        insights("page1_2/insights", { [watchNames]: watched, post_total_media_view_unique: { post_total_media_view_unique: 0 } }),
+      ], "reel", "page1");
+      // Facebook has no reach for Reels (it answers 0), so none is shown.
+      expect(await FETCHERS.facebook(reel)).toEqual({ likes: 2, comments: 0, views: 26, extra: { watch_minutes: 0.98, avg_view_seconds: 2.6 }, unavailable: [] });
+      expect(reel.calls).toContain("GET /v25.0/page1/published_posts");
+    });
+
+    it("finds the post by the number in the Reel's link, and takes the Reel's own post over a later one sharing it again", async () => {
+      const reel = ctx("900", [
+        basic("900"),
+        insights("900/video_insights", { blue_reels_play_count: { blue_reels_play_count: 26 } }), // the watch-time call is refused
+        pagePosts([
+          { id: "page1_9", permalink_url: "https://www.facebook.com/page1/posts/9", attachments: { data: [{ target: { id: "900" } }] } },
+          { id: "page1_2", permalink_url: "https://www.facebook.com/reel/900/", attachments: { data: [{}] } },
+        ]),
+        insights("page1_2/insights", { [watchNames]: watched }),
+      ], "reel", "page1");
+      expect((await FETCHERS.facebook(reel)).extra).toEqual({ watch_minutes: 0.98, avg_view_seconds: 2.6 });
+    });
+
+    it("doesn't look for the post of a Reel that has its watch time, or of one nobody played", async () => {
+      const known = ctx("900", [basic("900"), insights("900/video_insights", { blue_reels_play_count: { blue_reels_play_count: 300 }, [watchNames]: { post_video_view_time: 7_614_000, post_video_avg_time_watched: 8_460 } })], "reel", "page1");
+      expect(await FETCHERS.facebook(known)).toEqual({ likes: 2, comments: 0, views: 300, extra: { watch_minutes: 126.9, avg_view_seconds: 8.5 }, unavailable: [] });
+      expect(known.calls).toEqual(["GET /v25.0/900", "GET /v25.0/900/video_insights", "GET /v25.0/900/video_insights"]);
+      const unplayed = ctx("901", [basic("901"), insights("901/video_insights", { blue_reels_play_count: { blue_reels_play_count: 0 } })], "reel", "page1");
+      expect(await FETCHERS.facebook(unplayed)).toEqual({ likes: 2, comments: 0, views: 0, extra: {}, unavailable: [] });
+      expect(unplayed.calls).toEqual(["GET /v25.0/901", "GET /v25.0/901/video_insights"]);
+    });
+
+    it("keeps the plays when the post can't be found, the Page won't list its posts, or the post has no watch time either", async () => {
+      const video = [basic("900"), insights("900/video_insights", { blue_reels_play_count: { blue_reels_play_count: 26 } })];
+      const plays = { likes: 2, comments: 0, views: 26, extra: {}, unavailable: [] };
+      expect(await FETCHERS.facebook(ctx("900", [...video, pagePosts([{ id: "page1_1", permalink_url: "https://www.facebook.com/reel/899/" }])], "reel", "page1"))).toEqual(plays);
+      expect(await FETCHERS.facebook(ctx("900", [...video, (u) => (u.pathname.endsWith("/published_posts") ? denied() : undefined)], "reel", "page1"))).toEqual(plays);
+      const reshared = ctx("900", [...video, pagePosts([{ id: "page1_2", permalink_url: "https://www.facebook.com/reel/900/" }]), insights("page1_2/insights", { [watchNames]: { post_video_view_time: 0, post_video_avg_time_watched: 0 } })], "reel", "page1");
+      expect(await FETCHERS.facebook(reshared)).toEqual(plays);
+    });
+
+    it("reads a video's reach from its post, which is the only place Facebook still keeps it", async () => {
+      const videoWatch = "total_video_view_total_time,total_video_avg_time_watched";
+      const video = ctx("700", [
+        basic("700"),
+        insights("700/video_insights", { total_video_views: { total_video_views: 90 }, [videoWatch]: { total_video_view_total_time: 1_800_000, total_video_avg_time_watched: 20_000 } }),
+        pagePosts([{ id: "page1_7", permalink_url: "https://www.facebook.com/page1/videos/700/" }]),
+        insights("page1_7/insights", { post_total_media_view_unique: { post_total_media_view_unique: 70 } }),
+      ], "video", "page1");
+      expect(await FETCHERS.facebook(video)).toEqual({ likes: 2, comments: 0, views: 90, extra: { reach: 70, watch_minutes: 30, avg_view_seconds: 20 }, unavailable: [] });
+      // The names Facebook took off videos in 2026 are no longer asked.
+      expect(video.calls.filter((call) => call.includes("video_insights"))).toHaveLength(2);
+    });
   });
 
   describe("watch time", () => {
