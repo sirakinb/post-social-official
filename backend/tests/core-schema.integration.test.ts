@@ -1,45 +1,38 @@
 // @vitest-environment node
 //
-// Runs against the InsForge dev branch: `npm run test:db`. Skipped by `npm test`.
+// The core schema's own rules on a plain Postgres: `npm run test:pg`. Skipped by `npm test`.
+// "The service" below is the API and the worker (project_admin); "a signed-in person" is a
+// query the API runs on someone's behalf, where the database's access policies apply.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { api, devBackend, uniqueSuffix } from "./dev-backend";
-
-const enabled = process.env.INSFORGE_INTEGRATION === "1";
+import type { DatabaseError } from "../lib/database";
+import { localDatabase, pgTestsEnabled, uniqueSuffix } from "./local-database";
 
 type Row = Record<string, unknown> & { id: string };
 
-describe.skipIf(!enabled)("core schema on the dev backend", () => {
-  const { baseUrl, adminKey } = enabled ? devBackend() : { baseUrl: "", adminKey: "" };
-  const suffix = uniqueSuffix();
-  const password = `Test-${suffix}-Aa1!`;
+// Postgres's own codes for the refusals these tests expect.
+const NOT_ALLOWED = "42501"; // no permission on the table, column or function
+const DUPLICATE = "23505";
+const BROKEN_LINK = "23503"; // a row would point at, or be left pointing at, the wrong thing
+const RULE_BROKEN = "23514"; // a CHECK on the row
 
-  const admin = <T = unknown>(method: string, p: string, body?: unknown) =>
-    api<T>(baseUrl, adminKey, method, p, body);
-  const records = (table: string, query = "") => `/api/database/records/${table}${query}`;
+describe.skipIf(!pgTestsEnabled)("core schema on plain Postgres", () => {
+  const db = localDatabase();
+  const { sql } = db;
+  const suffix = uniqueSuffix();
 
   async function insert(table: string, row: Record<string, unknown>): Promise<Row> {
-    const result = await admin<Row[]>("POST", records(table), [row]);
-    if (result.status >= 300) {
-      throw new Error(`insert into ${table} failed: ${result.status} ${JSON.stringify(result.body)}`);
-    }
-    return result.body[0];
-  }
-
-  async function createUser(label: string) {
-    const email = `schema-test-${label}-${suffix}@postsocial.test`;
-    const result = await admin<{ user: { id: string }; accessToken: string }>(
-      "POST",
-      "/api/auth/users?client_type=server",
-      { email, password },
+    const columns = Object.keys(row);
+    const [created] = await sql<Row>(
+      `INSERT INTO public.${table} (${columns.join(", ")}) VALUES (${columns.map((_, index) => `$${index + 1}`).join(", ")}) RETURNING *`,
+      columns.map((column) => row[column]),
     );
-    if (result.status !== 200 || !result.body.accessToken) {
-      throw new Error(`could not create test user: ${result.status} ${JSON.stringify(result.body)}`);
-    }
-    return { id: result.body.user.id, token: result.body.accessToken };
+    return created;
   }
+  // The error a query ends in, or null when it went through.
+  const refusal = (work: Promise<unknown>) => work.then(() => null, (error: DatabaseError) => error);
 
-  let userA: { id: string; token: string };
-  let userB: { id: string; token: string };
+  let userA = "";
+  let userB = "";
   let workspaceA: Row;
   let workspaceB: Row;
   let accountA: Row;
@@ -47,18 +40,16 @@ describe.skipIf(!enabled)("core schema on the dev backend", () => {
   let postB: Row;
   let apiKeyActor: Row;
 
-  const asA = <T = unknown>(method: string, p: string, body?: unknown) =>
-    api<T>(baseUrl, userA.token, method, p, body);
+  const asA = <T = Row>(query: string, params: unknown[] = []) => db.as(userA)<T>(query, params);
 
   beforeAll(async () => {
-    userA = await createUser("a");
-    userB = await createUser("b");
+    userA = await db.createUser(`schema-test-a-${suffix}@postsocial.test`);
+    userB = await db.createUser(`schema-test-b-${suffix}@postsocial.test`);
 
-    // Publishing paused: the always-on dev worker must never pick up this test's jobs.
-    workspaceA = await insert("workspaces", { name: "Workspace A", slug: `ws-a-${suffix}`, created_by: userA.id, publishing_paused: true });
-    workspaceB = await insert("workspaces", { name: "Workspace B", slug: `ws-b-${suffix}`, created_by: userB.id, publishing_paused: true });
-    await insert("workspace_members", { workspace_id: workspaceA.id, user_id: userA.id, role: "owner" });
-    await insert("workspace_members", { workspace_id: workspaceB.id, user_id: userB.id, role: "owner" });
+    workspaceA = await insert("workspaces", { name: "Workspace A", slug: `ws-a-${suffix}`, created_by: userA, publishing_paused: true });
+    workspaceB = await insert("workspaces", { name: "Workspace B", slug: `ws-b-${suffix}`, created_by: userB, publishing_paused: true });
+    await insert("workspace_members", { workspace_id: workspaceA.id, user_id: userA, role: "owner" });
+    await insert("workspace_members", { workspace_id: workspaceB.id, user_id: userB, role: "owner" });
 
     accountA = await insert("connected_accounts", {
       workspace_id: workspaceA.id,
@@ -76,7 +67,7 @@ describe.skipIf(!enabled)("core schema on the dev backend", () => {
     });
     const apiKey = await insert("api_keys", {
       workspace_id: workspaceA.id,
-      created_by: userA.id,
+      created_by: userA,
       name: "Zapier",
       key_prefix: "ps_test_abc",
       key_hash: `hash-${suffix}`,
@@ -126,88 +117,82 @@ describe.skipIf(!enabled)("core schema on the dev backend", () => {
   }, 60_000);
 
   afterAll(async () => {
-    const workspaceIds = [workspaceA?.id, workspaceB?.id].filter(Boolean);
-    if (workspaceIds.length) {
-      // Audit rows are append-only by trigger, so they go away only with their workspace.
-      // This also proves a full workspace deletion works with every kind of child row.
-      const deleted = await admin<Row[]>("DELETE", records("workspaces", `?id=in.(${workspaceIds.join(",")})`));
-      expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
-      expect(deleted.body).toHaveLength(workspaceIds.length);
-    }
-    const userIds = [userA?.id, userB?.id].filter(Boolean);
-    if (userIds.length) {
-      const removed = await admin("DELETE", "/api/auth/users", { userIds });
-      expect(removed.status, JSON.stringify(removed.body)).toBeLessThan(300);
+    try {
+      const workspaceIds = [workspaceA?.id, workspaceB?.id].filter(Boolean);
+      if (workspaceIds.length) {
+        // Audit rows are append-only by trigger, so they go away only with their workspace.
+        // This also proves a full workspace deletion works with every kind of child row.
+        const deleted = await sql<Row>(`DELETE FROM public.workspaces WHERE id = ANY($1::uuid[]) RETURNING id`, [workspaceIds]);
+        expect(deleted).toHaveLength(workspaceIds.length);
+        const [left] = await sql<{ rows: number }>(
+          `SELECT (SELECT count(*) FROM public.audit_events WHERE workspace_id = ANY($1::uuid[]))::int
+                + (SELECT count(*) FROM public.posts WHERE workspace_id = ANY($1::uuid[]))::int
+                + (SELECT count(*) FROM public.publish_jobs WHERE workspace_id = ANY($1::uuid[]))::int AS rows`,
+          [workspaceIds],
+        );
+        expect(left.rows).toBe(0);
+      }
+      await db.removeUsers([userA, userB]);
+    } finally {
+      await db.close();
     }
   }, 60_000);
 
   describe("workspace isolation (US-005)", () => {
     it("a member sees only their own workspace", async () => {
-      const result = await asA<Row[]>("GET", records("workspaces"));
-      expect(result.status).toBe(200);
-      expect(result.body.map((w) => w.id)).toEqual([workspaceA.id]);
+      expect((await asA(`SELECT id FROM public.workspaces`)).map((workspace) => workspace.id)).toEqual([workspaceA.id]);
     });
 
     it("a member of workspace A cannot read workspace B's posts, even by asking for them", async () => {
-      const all = await asA<Row[]>("GET", records("posts"));
-      expect(all.body.map((p) => p.id)).toEqual([postA.id]);
-
-      const targeted = await asA<Row[]>("GET", records("posts", `?workspace_id=eq.${workspaceB.id}`));
-      expect(targeted.body).toEqual([]);
-      const byId = await asA<Row[]>("GET", records("posts", `?id=eq.${postB.id}`));
-      expect(byId.body).toEqual([]);
+      expect((await asA(`SELECT id FROM public.posts`)).map((post) => post.id)).toEqual([postA.id]);
+      expect(await asA(`SELECT id FROM public.posts WHERE workspace_id = $1`, [workspaceB.id])).toEqual([]);
+      expect(await asA(`SELECT id FROM public.posts WHERE id = $1`, [postB.id])).toEqual([]);
     });
 
-    it("app clients cannot write directly, even to their own workspace", async () => {
-      const create = await asA("POST", records("posts"), [
-        { workspace_id: workspaceA.id, entry_point: "ui", caption: "x", effective_approval_policy: "autonomous" },
-      ]);
-      expect(create.status).toBeGreaterThanOrEqual(400);
+    it("a signed-in person cannot write directly, even to their own workspace", async () => {
+      const create = await refusal(
+        asA(`INSERT INTO public.posts (workspace_id, entry_point, caption, effective_approval_policy) VALUES ($1, 'ui', 'x', 'autonomous')`, [workspaceA.id]),
+      );
+      expect(create).toMatchObject({ code: NOT_ALLOWED });
 
-      const update = await asA<Row[]>("PATCH", records("posts", `?id=eq.${postA.id}`), { caption: "changed" });
-      expect(update.status).toBeGreaterThanOrEqual(400);
+      const update = await refusal(asA(`UPDATE public.posts SET caption = 'changed' WHERE id = $1`, [postA.id]));
+      expect(update).toMatchObject({ code: NOT_ALLOWED });
 
-      const membership = await asA("POST", records("workspace_members"), [
-        { workspace_id: workspaceB.id, user_id: userA.id, role: "owner" },
-      ]);
-      expect(membership.status).toBeGreaterThanOrEqual(400);
+      const membership = await refusal(asA(`INSERT INTO public.workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`, [workspaceB.id, userA]));
+      expect(membership).toMatchObject({ code: NOT_ALLOWED });
+
+      const [post] = await sql<{ caption: string }>(`SELECT caption FROM public.posts WHERE id = $1`, [postA.id]);
+      expect(post.caption).toBe("Post in A");
+      expect(await sql(`SELECT 1 FROM public.workspace_members WHERE workspace_id = $1 AND user_id = $2`, [workspaceB.id, userA])).toEqual([]);
     });
   });
 
   describe("credentials stay server-only (US-006)", () => {
-    it("the web app client cannot select from credentials", async () => {
-      const result = await asA<Row[]>("GET", records("credentials"));
-      expect(result.status).toBeGreaterThanOrEqual(400);
+    it("a signed-in person cannot select from credentials", async () => {
+      expect(await refusal(asA(`SELECT * FROM public.credentials`))).toMatchObject({ code: NOT_ALLOWED });
+      expect(await refusal(asA(`SELECT id FROM public.credentials`))).toMatchObject({ code: NOT_ALLOWED });
     });
 
-    it("the web app client cannot read API key hashes", async () => {
-      const hashes = await asA("GET", records("api_keys", "?select=key_hash"));
-      expect(hashes.status).toBeGreaterThanOrEqual(400);
+    it("a signed-in person cannot read API key hashes", async () => {
+      expect(await refusal(asA(`SELECT key_hash FROM public.api_keys`))).toMatchObject({ code: NOT_ALLOWED });
 
-      const safe = await asA<Row[]>("GET", records("api_keys", "?select=id,name,key_prefix"));
-      expect(safe.status).toBe(200);
-      expect(safe.body).toHaveLength(1);
-      expect(safe.body[0].name).toBe("Zapier");
+      const safe = await asA<{ id: string; name: string; key_prefix: string }>(`SELECT id, name, key_prefix FROM public.api_keys`);
+      expect(safe).toHaveLength(1);
+      expect(safe[0].name).toBe("Zapier");
     });
   });
 
   describe("publishing model (US-007)", () => {
-    it("rejects impossible post transitions and allows valid ones", async () => {
-      const skip = await admin("PATCH", records("posts", `?id=eq.${postA.id}`), { status: "published" });
-      expect(skip.status).toBeGreaterThanOrEqual(400);
-      expect(JSON.stringify(skip.body)).toContain("Invalid post transition");
+    const setStatus = (status: string) => sql<Row>(`UPDATE public.posts SET status = $2 WHERE id = $1 RETURNING id`, [postA.id, status]);
 
-      const toApproval = await admin<Row[]>("PATCH", records("posts", `?id=eq.${postA.id}`), {
-        status: "awaiting_approval",
-      });
-      expect(toApproval.status).toBe(200);
-      const approve = await admin<Row[]>("PATCH", records("posts", `?id=eq.${postA.id}`), { status: "approved" });
-      expect(approve.status).toBe(200);
+    it("rejects impossible post transitions and allows valid ones", async () => {
+      const skip = await refusal(setStatus("published"));
+      expect(skip?.message).toContain("Invalid post transition");
+
+      expect(await setStatus("awaiting_approval")).toHaveLength(1);
+      expect(await setStatus("approved")).toHaveLength(1);
       // A caption edit after approval sends the post back for approval.
-      const back = await admin<Row[]>("PATCH", records("posts", `?id=eq.${postA.id}`), {
-        status: "awaiting_approval",
-      });
-      expect(back.status).toBe(200);
+      expect(await setStatus("awaiting_approval")).toHaveLength(1);
     });
 
     it("never allows two publish jobs with the same idempotency key, or two live jobs per destination", async () => {
@@ -226,56 +211,52 @@ describe.skipIf(!enabled)("core schema on the dev backend", () => {
       };
       await insert("publish_jobs", job);
 
-      const sameKey = await admin("POST", records("publish_jobs"), [job]);
-      expect(sameKey.status).toBe(409);
-
-      const secondLive = await admin("POST", records("publish_jobs"), [{ ...job, idempotency_key: `idem2-${suffix}` }]);
-      expect(secondLive.status).toBe(409);
+      expect(await refusal(insert("publish_jobs", job))).toMatchObject({ code: DUPLICATE });
+      expect(await refusal(insert("publish_jobs", { ...job, idempotency_key: `idem2-${suffix}` }))).toMatchObject({ code: DUPLICATE });
+      expect(await sql(`SELECT id FROM public.publish_jobs WHERE destination_id = $1`, [destination.id])).toHaveLength(1);
     });
   });
 
   describe("workspace integrity", () => {
     it("rejects a destination that mixes a post and an account from different workspaces", async () => {
-      const mixed = await admin("POST", records("destinations"), [
-        {
+      const mixed = await refusal(
+        insert("destinations", {
           workspace_id: workspaceA.id,
           post_id: postB.id,
           connected_account_id: accountA.id,
           platform: "instagram",
           effective_approval_policy: "confirm_each",
-        },
-      ]);
-      expect(mixed.status).toBeGreaterThanOrEqual(400);
+        }),
+      );
+      expect(mixed).toMatchObject({ code: BROKEN_LINK });
     });
 
     it("rejects a post attributed to another workspace's actor", async () => {
-      const foreignActor = await admin("POST", records("posts"), [
-        {
+      const foreignActor = await refusal(
+        insert("posts", {
           workspace_id: workspaceB.id,
           actor_id: apiKeyActor.id,
           entry_point: "api",
           effective_approval_policy: "confirm_each",
-        },
-      ]);
-      expect(foreignActor.status).toBeGreaterThanOrEqual(400);
+        }),
+      );
+      expect(foreignActor).toMatchObject({ code: BROKEN_LINK });
     });
 
     it("does not let a connected account with posts be deleted on its own", async () => {
-      const removal = await admin("DELETE", records("connected_accounts", `?id=eq.${accountA.id}`));
-      expect(removal.status).toBeGreaterThanOrEqual(400);
+      const removal = await refusal(sql(`DELETE FROM public.connected_accounts WHERE id = $1`, [accountA.id]));
+      expect(removal).toMatchObject({ code: BROKEN_LINK });
+      expect(await sql(`SELECT id FROM public.connected_accounts WHERE id = $1`, [accountA.id])).toHaveLength(1);
     });
   });
 
   describe("who did it (US-008)", () => {
     it("the audit log names the API key that created a post", async () => {
-      const result = await asA<Array<{ summary: string; actors: { display_name: string; kind: string } }>>(
-        "GET",
-        records("audit_events", `?entity_id=eq.${postA.id}&select=summary,actors(display_name,kind)`),
+      const events = await asA<{ summary: string; display_name: string; kind: string }>(
+        `SELECT e.summary, a.display_name, a.kind FROM public.audit_events e JOIN public.actors a ON a.id = e.actor_id WHERE e.entity_id = $1`,
+        [postA.id],
       );
-      expect(result.status).toBe(200);
-      expect(result.body).toEqual([
-        { summary: "Created a draft post", actors: { display_name: "Zapier key", kind: "api_key" } },
-      ]);
+      expect(events).toEqual([{ summary: "Created a draft post", display_name: "Zapier key", kind: "api_key" }]);
     });
 
     it("the audit log accepts automation changes", async () => {
@@ -291,35 +272,31 @@ describe.skipIf(!enabled)("core schema on the dev backend", () => {
       expect(event.id).toBeTruthy();
     });
 
-    it("the audit log is append-only, even for the server", async () => {
-      const edit = await admin("PATCH", records("audit_events", `?entity_id=eq.${postA.id}`), { summary: "rewritten" });
-      expect(edit.status).toBeGreaterThanOrEqual(400);
-      const removal = await admin("DELETE", records("audit_events", `?entity_id=eq.${postA.id}`));
-      expect(removal.status).toBeGreaterThanOrEqual(400);
+    it("the audit log is append-only, even for the service", async () => {
+      const edit = await refusal(sql(`UPDATE public.audit_events SET summary = 'rewritten' WHERE entity_id = $1`, [postA.id]));
+      expect(edit?.message).toContain("audit_events is append-only");
+      const removal = await refusal(sql(`DELETE FROM public.audit_events WHERE entity_id = $1`, [postA.id]));
+      expect(removal?.message).toContain("audit_events is append-only");
+      const [event] = await sql<{ summary: string }>(`SELECT summary FROM public.audit_events WHERE entity_id = $1`, [postA.id]);
+      expect(event.summary).toBe("Created a draft post");
     });
 
     it("an actor's kind must match the identity it points to", async () => {
-      const mismatched = await admin("POST", records("actors"), [
-        { workspace_id: workspaceA.id, kind: "user", api_key_id: apiKeyActor.api_key_id, display_name: "bad" },
-      ]);
-      expect(mismatched.status).toBeGreaterThanOrEqual(400);
+      const mismatched = await refusal(insert("actors", { workspace_id: workspaceA.id, kind: "user", api_key_id: apiKeyActor.api_key_id, display_name: "bad" }));
+      expect(mismatched).toMatchObject({ code: RULE_BROKEN });
     });
 
     it("an API key actor must point at a key when created", async () => {
-      const missing = await admin("POST", records("actors"), [
-        { workspace_id: workspaceA.id, kind: "api_key", display_name: "No key" },
-      ]);
-      expect(missing.status).toBeGreaterThanOrEqual(400);
-      expect(JSON.stringify(missing.body)).toContain("must point at its API key");
+      const missing = await refusal(insert("actors", { workspace_id: workspaceA.id, kind: "api_key", display_name: "No key" }));
+      expect(missing?.message).toContain("must point at its API key");
     });
 
     it("an actor cannot be re-pointed or change kind", async () => {
-      const rekind = await admin("PATCH", records("actors", `?id=eq.${apiKeyActor.id}`), { kind: "system" });
-      expect(rekind.status).toBeGreaterThanOrEqual(400);
-      const rename = await admin<Row[]>("PATCH", records("actors", `?id=eq.${apiKeyActor.id}`), {
-        display_name: "Zapier key",
-      });
-      expect(rename.status).toBe(200);
+      const rekind = await refusal(sql(`UPDATE public.actors SET kind = 'system' WHERE id = $1`, [apiKeyActor.id]));
+      expect(rekind?.message).toContain("An actor cannot be re-pointed at a different identity");
+      const [actor] = await sql<{ kind: string }>(`SELECT kind FROM public.actors WHERE id = $1`, [apiKeyActor.id]);
+      expect(actor.kind).toBe("api_key");
+      expect(await sql(`UPDATE public.actors SET display_name = 'Zapier key' WHERE id = $1 RETURNING id`, [apiKeyActor.id])).toHaveLength(1);
     });
   });
 
@@ -329,43 +306,23 @@ describe.skipIf(!enabled)("core schema on the dev backend", () => {
       await insert("usage_events", { workspace_id: workspaceA.id, event_type: "post_published", quantity: 1 });
       await insert("usage_events", { workspace_id: workspaceB.id, event_type: "post_published", quantity: 7 });
 
-      const own = await asA<Array<{ event_type: string; quantity: number }>>(
-        "POST",
-        "/api/database/rpc/workspace_usage",
-        { target_workspace: workspaceA.id },
-      );
-      expect(own.status).toBe(200);
-      expect(own.body).toEqual([{ event_type: "post_published", quantity: 3 }]);
+      const own = await asA<{ event_type: string; quantity: string }>(`SELECT event_type, quantity FROM public.workspace_usage($1)`, [workspaceA.id]);
+      expect(own).toEqual([{ event_type: "post_published", quantity: "3" }]);
 
-      const other = await asA<unknown[]>("POST", "/api/database/rpc/workspace_usage", {
-        target_workspace: workspaceB.id,
-      });
-      expect(other.body).toEqual([]);
+      expect(await asA(`SELECT event_type, quantity FROM public.workspace_usage($1)`, [workspaceB.id])).toEqual([]);
     });
 
     it("explains in plain language when a plan limit would be exceeded", async () => {
-      const within = await admin("POST", "/api/database/rpc/assert_within_limit", {
-        target_workspace: workspaceA.id,
-        limit_name: "connected_accounts",
-        adding: 1,
-      });
-      expect(within.status).toBeLessThan(300);
+      const check = (adding: number) => sql(`SELECT public.assert_within_limit($1, 'connected_accounts', $2)`, [workspaceA.id, adding]);
+      expect(await refusal(check(1))).toBeNull();
 
-      const over = await admin("POST", "/api/database/rpc/assert_within_limit", {
-        target_workspace: workspaceA.id,
-        limit_name: "connected_accounts",
-        adding: 1000,
-      });
-      expect(over.status).toBeGreaterThanOrEqual(400);
-      expect(JSON.stringify(over.body)).toContain("Your Tester plan allows 50 connected accounts. You have used 1");
+      const over = await refusal(check(1000));
+      expect(over?.message).toContain("Your Tester plan allows 50 connected accounts. You have used 1");
     });
 
-    it("app clients cannot call the limit check directly", async () => {
-      const result = await asA("POST", "/api/database/rpc/assert_within_limit", {
-        target_workspace: workspaceA.id,
-        limit_name: "connected_accounts",
-      });
-      expect(result.status).toBeGreaterThanOrEqual(400);
+    it("a signed-in person cannot call the limit check directly", async () => {
+      const result = await refusal(asA(`SELECT public.assert_within_limit($1, 'connected_accounts', 1)`, [workspaceA.id]));
+      expect(result).toMatchObject({ code: NOT_ALLOWED });
     });
   });
 });
