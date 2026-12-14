@@ -26,6 +26,7 @@ import { answerComment, runInboxSweep, subscribeAccounts } from "../../worker/sr
 import { catchUpYouTubeComments, purgeYouTubeComments, resetYouTubeInbox, sendYouTube } from "../../worker/src/inbox/youtube";
 import { purgeYouTubeStats, runAccountSweep, type AccountRead } from "../../worker/src/analytics/account";
 import { analyticsDashboard } from "../lib/analytics-dashboard";
+import { readFollowerCredits } from "../../worker/src/analytics/health";
 import { NO_YOUTUBE_AUTOMATIONS, createAutomation, getAutomation, updateAutomation } from "../lib/inbox/automations";
 import { storeEvents } from "../lib/inbox/webhooks";
 import { postActions } from "../lib/publishing/service";
@@ -1681,6 +1682,45 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       await release();
       await sql(`UPDATE public.connected_accounts SET health = 'disconnected' WHERE id = (SELECT connected_account_id FROM public.credentials WHERE id = $1)`, [instagramDue]);
       expect(await claimed(`SELECT id FROM public.claim_due_credentials($1::jsonb, 300, 500)`, [windows])).toEqual([tiktokDue, dead].sort());
+    } finally {
+      await sql(`DELETE FROM public.connected_accounts WHERE id = ANY($1::uuid[])`, [accounts]);
+      await sql(`UPDATE public.workspace_plans SET plan_id = $2 WHERE workspace_id = $1`, [ws, planBefore]);
+    }
+  });
+
+  it("the stats check's credit estimate: follower counts read from public pages in the last 30 full days, without LinkedIn", async () => {
+    const ws = people.ben.workspaceId;
+    const [{ plan_id: planBefore }] = await sql<{ plan_id: string }>(`SELECT plan_id FROM public.workspace_plans WHERE workspace_id = $1`, [ws]);
+    await sql(`UPDATE public.workspace_plans SET plan_id = 'paid' WHERE workspace_id = $1`, [ws]);
+    const accounts: string[] = [];
+    const account = async (platform: string) => {
+      const [row] = await sql<{ id: string }>(
+        `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, capabilities, health) VALUES ($1, $2, $3, $3, $3, '{}', 'connected') RETURNING id`,
+        [ws, platform, `credits-${platform}-${suffix}`],
+      );
+      accounts.push(row.id);
+      return row.id;
+    };
+    const day = (accountId: string, daysAgo: number, source: string) =>
+      sql(`INSERT INTO public.account_follower_days (connected_account_id, workspace_id, day, followers, source) VALUES ($1, $2, (now() AT TIME ZONE 'UTC')::date - $3::int, 10, $4)`, [accountId, ws, daysAgo, source]);
+    const of = (cost: Awaited<ReturnType<typeof readFollowerCredits>>, platform: string) => cost.byPlatform.find((row) => row.platform === platform) ?? { credits: 0, accounts: 0 };
+    try {
+      const before = await readFollowerCredits(sql);
+      const tiktok = await account("tiktok");
+      const linkedin = await account("linkedin");
+      // Counted: public days 1, 2 and 30 days ago. Not counted: today (not a full day yet),
+      // 31 days ago, a day read officially, and LinkedIn (its days never cost a read).
+      for (const daysAgo of [0, 1, 2, 30, 31]) await day(tiktok, daysAgo, "public");
+      await day(tiktok, 3, "official");
+      await day(linkedin, 1, "public");
+
+      const after = await readFollowerCredits(sql);
+      expect(of(after, "tiktok").credits - of(before, "tiktok").credits).toBe(3);
+      expect(of(after, "tiktok").accounts - of(before, "tiktok").accounts).toBe(1);
+      expect(after.month - before.month).toBe(3);
+      expect(after.accounts - before.accounts).toBe(1);
+      expect(of(after, "linkedin")).toEqual({ credits: 0, accounts: 0 });
+      expect(after.perAccount).toBe(Math.round(after.month / after.accounts));
     } finally {
       await sql(`DELETE FROM public.connected_accounts WHERE id = ANY($1::uuid[])`, [accounts]);
       await sql(`UPDATE public.workspace_plans SET plan_id = $2 WHERE workspace_id = $1`, [ws, planBefore]);
