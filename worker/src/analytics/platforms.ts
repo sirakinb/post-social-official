@@ -146,11 +146,19 @@ async function facebook(ctx: FetchContext): Promise<MetricsResult> {
     const views = (await numbers(`${base}/${ctx.platformId}/video_insights?metric=${plays}`))[plays];
     if (views === undefined) return { ...result, unavailable: ["views"] };
     if (!views) return { ...result, views };
-    // How long it was watched, in a call of its own so that a refusal leaves the plays.
-    let watch = fbWatchStats(await numbers(`${base}/${ctx.platformId}/video_insights?metric=${FB_WATCH_METRICS[reel ? "reel" : "video"]}`));
+    // How long it was watched, in calls of their own so that a refusal leaves the plays. Asked
+    // by its own kind's names first, then the other's: Facebook turns a short video sent as a
+    // plain video into a Reel and keeps its watch time under the Reel names (as the Page read
+    // in account.ts already allows for).
+    const unknown = (w: WatchStats) => w.watch_minutes === undefined && w.avg_view_seconds === undefined;
+    let watch: WatchStats = {};
+    for (const kind of reel ? (["reel", "video"] as const) : (["video", "reel"] as const)) {
+      watch = fbWatchStats(await numbers(`${base}/${ctx.platformId}/video_insights?metric=${FB_WATCH_METRICS[kind]}`));
+      if (!unknown(watch)) break;
+    }
     // The rest is on the video's post: the watch time of a Reel too new for its video to have
     // it, and reach. Facebook has no reach for Reels, so one with its watch time needs no post.
-    const waiting = watch.watch_minutes === undefined && watch.avg_view_seconds === undefined;
+    const waiting = unknown(watch);
     const post = waiting || !reel ? await fbPostOf(ctx, base, token) : undefined;
     if (post && waiting) watch = fbWatchStats(await numbers(fbPostWatchUrl(base, post)));
     return { ...result, views, extra: { ...(post ? await reachOf(post, views) : {}), ...watch } };

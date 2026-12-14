@@ -172,6 +172,39 @@ describe("Facebook stats", () => {
       expect(await FETCHERS.facebook(reshared)).toEqual(plays);
     });
 
+    it("reads a video's watch time by the other kind's names when its own have none: a short video Facebook turned into a Reel", async () => {
+      const videoWatch = "total_video_view_total_time,total_video_avg_time_watched";
+      // Sent as a plain video; Facebook made it a Reel and keeps its watch time under the Reel names.
+      const video = ctx("800", [
+        basic("800"),
+        insights("800/video_insights", { total_video_views: { total_video_views: 29 }, [videoWatch]: { total_video_view_total_time: 0, total_video_avg_time_watched: 0 }, [watchNames]: watched }),
+        pagePosts([{ id: "page1_8", permalink_url: "https://www.facebook.com/reel/800/", attachments: { data: [{ target: { id: "800" } }] } }]),
+        insights("page1_8/insights", { post_total_media_view_unique: { post_total_media_view_unique: 0 } }),
+      ], "video", "page1");
+      expect(await FETCHERS.facebook(video)).toEqual({ likes: 2, comments: 0, views: 29, extra: { watch_minutes: 0.98, avg_view_seconds: 2.6 }, unavailable: [] });
+      // The post was asked for reach only: the watch time was already known.
+      expect(video.calls.filter((call) => call === "GET /v25.0/page1_8/insights").length).toBeLessThanOrEqual(2);
+
+      // The other way round: sent as a Reel, kept under the video names. No post is needed.
+      const reel = ctx("801", [
+        basic("801"),
+        insights("801/video_insights", { blue_reels_play_count: { blue_reels_play_count: 90 }, [watchNames]: { post_video_view_time: 0, post_video_avg_time_watched: 0 }, [videoWatch]: { total_video_view_total_time: 1_800_000, total_video_avg_time_watched: 20_000 } }),
+      ], "reel", "page1");
+      expect(await FETCHERS.facebook(reel)).toEqual({ likes: 2, comments: 0, views: 90, extra: { watch_minutes: 30, avg_view_seconds: 20 }, unavailable: [] });
+      expect(reel.calls).toEqual(["GET /v25.0/801", "GET /v25.0/801/video_insights", "GET /v25.0/801/video_insights", "GET /v25.0/801/video_insights"]);
+    });
+
+    it("still reads the post when neither kind's names have a video's watch time", async () => {
+      const videoWatch = "total_video_view_total_time,total_video_avg_time_watched";
+      const video = ctx("802", [
+        basic("802"),
+        insights("802/video_insights", { total_video_views: { total_video_views: 29 }, [videoWatch]: { total_video_view_total_time: 0, total_video_avg_time_watched: 0 }, [watchNames]: { post_video_view_time: 0, post_video_avg_time_watched: 0 } }),
+        pagePosts([{ id: "page1_9", permalink_url: "https://www.facebook.com/reel/802/", attachments: { data: [{ target: { id: "802" } }] } }]),
+        insights("page1_9/insights", { [watchNames]: watched, post_total_media_view_unique: { post_total_media_view_unique: 0 } }),
+      ], "video", "page1");
+      expect((await FETCHERS.facebook(video)).extra).toEqual({ watch_minutes: 0.98, avg_view_seconds: 2.6 });
+    });
+
     it("reads a video's reach from its post, which is the only place Facebook still keeps it", async () => {
       const videoWatch = "total_video_view_total_time,total_video_avg_time_watched";
       const video = ctx("700", [
