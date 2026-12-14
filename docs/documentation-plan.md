@@ -52,7 +52,7 @@ What I confirmed in code while preparing the quickstart is marked "seen". Everyt
 ### Concepts (b)
 - Workspace, profile, account: a workspace holds profiles (a business, organisation or client, up to a limit set in `profiles.ts`) and connected accounts. Confirm the profile limit before stating a number. Seen: profiles are optional groupings; deleting one leaves its accounts connected.
 - Post states (seen in `operations.ts`): draft, awaiting_approval, approved, scheduled, processing, published, partially_published, failed, cancelled. A post made without a time is only a draft (seen).
-- Test and live keys (seen): test keys can do everything except publish or schedule.
+- Test and live keys (seen): test keys can't publish or schedule, message anyone or change automations.
 - Approvals: see the open questions.
 
 ### Platform guides (c)

@@ -21,7 +21,7 @@ A person creates the Post Social account and connects their social accounts. An 
    - Authorization server metadata: ${SITE}/.well-known/oauth-authorization-server (issuer ${SITE})
    - Register the client at ${SITE}/oauth/register, send the person to ${SITE}/oauth/authorize, and exchange the code at ${SITE}/oauth/token. The person sees what the agent may do and presses Allow.
    - Scope: \`posts\`.
-2. **API key.** The person creates a key in Post Social (Connect your AI, API keys) and gives it to the agent. Test keys can do everything except publish.
+2. **API key.** The person creates a key in Post Social (Connect your AI, API keys) and gives it to the agent. Test keys can't publish, message anyone or change automations.
 
 Agents cannot create Post Social accounts or credentials on their own: there is no self-registration endpoint. Send the person to ${SITE}/beta/signup if they don't have an account.
 

@@ -20,7 +20,7 @@ npx postsocial create-post --help           # every option for one command
 - **The same commands as the Post Social MCP tools,** read from the server, so the CLI
   never falls behind.
 - **Servers and CI:** `--key ps_live_...` or `POSTSOCIAL_API_KEY`. Test keys
-  (`ps_test_...`) can do everything except publish.
+  (`ps_test_...`) can't publish, message anyone or change automations.
 - **Big files:** `upload` sends files straight to storage in parts, up to 20 GB with a card on file. It prints the media id as it starts; if the upload stops, carry on with `--resume <media id>` and only the missing parts are sent.
 
 Docs: https://www.postsocial.xyz/docs

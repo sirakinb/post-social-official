@@ -48,7 +48,7 @@ connecting accounts stay with a person). Environments and promotion: `environmen
   (read-only, for platform reviews). Row-level security enforces it in the database.
 - **Who did what:** every person, API key and AI app is an *actor*. Posts, approvals,
   uploads and connections record their actor, and `audit_events` keeps the history.
-- **AIs:** API keys (`ps_live_…`, `ps_test_…`; test keys can't publish) or OAuth sign-in from
+- **AIs:** API keys (`ps_live_…`, `ps_test_…`; test keys can't publish, message anyone or change automations) or OAuth sign-in from
   AI apps (consent page, 1-hour access tokens, rotating refresh tokens). Both are limited per
   key (120/min) and by each plan's daily cap.
 

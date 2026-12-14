@@ -44,9 +44,11 @@ export async function accountSession(deps: CredentialDeps, account: AccountRef, 
   let { credential, tokens, expires } = await load();
   if (expires - now() > 5 * 60_000) return tokens;
 
-  // Bluesky and X refresh tokens work once, so only one worker may renew at a time: take the
-  // credential's lease, and if someone else holds it, wait for their new tokens.
-  const rotating = account.platform === "bluesky" || account.platform === "x";
+  // Bluesky, X and TikTok refresh tokens work once, so only one caller may renew at a time
+  // (the API and the worker both come through here, and the worker's sweep takes the same
+  // lease): take the credential's lease, and if someone else holds it, wait for their new
+  // tokens. A second renewal with the used token would be refused and look like a lost login.
+  const rotating = account.platform === "bluesky" || account.platform === "x" || account.platform === "tiktok";
   if (rotating) {
     let leased = false;
     for (let attempt = 0; attempt < 10 && !leased; attempt++) {
