@@ -1,27 +1,33 @@
 // @vitest-environment node
 //
-// OAuth sign-in for AI apps on the dev database: `npm run test:db`. Runs the whole flow an
-// app like ChatGPT or the Claude app goes through, against the real `api` function code.
-import path from "node:path";
+// OAuth sign-in for AI apps on a plain Postgres: `npm run test:pg`. Runs the whole flow an
+// app like ChatGPT or the Claude app goes through, against the API's real handler.
 import { createHash, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createSql } from "../lib/insforge-admin";
 import { callerForKey } from "../lib/api/keys";
 import { callerForAccessToken } from "../lib/oauth/server";
+import { provisionWorkspace } from "../lib/signup";
 import { createApiHandler } from "../functions/api/handler";
-import { createAccount, resolveTarget, type AccountResult } from "../../scripts/lib/accounts";
-import { api, uniqueSuffix } from "./dev-backend";
+import { localDatabase, pgTestsEnabled, testAddress, uniqueSuffix } from "./local-database";
 
-const enabled = process.env.INSFORGE_INTEGRATION === "1";
+type Person = { userId: string; workspaceId: string };
+
 const ISSUER = "http://localhost:3333";
 const REDIRECT = "https://app.example/oauth/callback";
 
-describe.skipIf(!enabled)("OAuth sign-in for AI apps on the dev backend (US-042)", () => {
-  const target = enabled ? resolveTarget("dev", path.resolve(__dirname, "../..")) : null!;
-  const sql = enabled ? createSql(target.baseUrl, target.adminKey) : null!;
+describe.skipIf(!pgTestsEnabled)("OAuth sign-in for AI apps on plain Postgres (US-042)", () => {
+  const db = localDatabase();
+  const { sql } = db;
   const suffix = uniqueSuffix();
-  let owner: AccountResult;
-  let reviewerUser: AccountResult;
+  const address = testAddress();
+  let owner: Person;
+  let reviewerUser: Person;
+  // A person who signed up the way everyone does: their own workspace, as its owner.
+  const signUp = async (email: string, displayName: string): Promise<Person> => {
+    const userId = await db.createUser(email, displayName);
+    const { workspace_id } = await provisionWorkspace(sql, { userId, displayName, entryPoint: "ui" });
+    return { userId, workspaceId: workspace_id };
+  };
   let signedIn: { id: string; email: string; name: string } | null = null;
   let clientId = "";
 
@@ -42,7 +48,7 @@ describe.skipIf(!enabled)("OAuth sign-in for AI apps on the dev backend (US-042)
     const response = await handler()(
       new Request(`https://fn${url}`, {
         method,
-        headers: { "Content-Type": form ? "application/x-www-form-urlencoded" : "application/json", ...headers },
+        headers: { "Content-Type": form ? "application/x-www-form-urlencoded" : "application/json", "X-Forwarded-For": address, ...headers },
         body: body === undefined ? undefined : form ? new URLSearchParams(body as Record<string, string>).toString() : JSON.stringify(body),
       }),
     );
@@ -56,7 +62,7 @@ describe.skipIf(!enabled)("OAuth sign-in for AI apps on the dev backend (US-042)
     response_type: "code", client_id: clientId, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: "S256", state, resource: `${ISSUER}/mcp`,
   });
   // Signs in as `who`, approves the app for their workspace, and returns the code.
-  const approve = async (who: AccountResult, challenge: string) => {
+  const approve = async (who: Person, challenge: string) => {
     signedIn = { id: who.userId, email: "x@postsocial.test", name: "Person" };
     const decided = await send("POST", "/oauth/consent", { action: "decide", params: authParams(challenge), workspace_id: who.workspaceId, approve: true }, { Authorization: "Bearer session" });
     const back = new URL(decided.body.redirect);
@@ -70,19 +76,16 @@ describe.skipIf(!enabled)("OAuth sign-in for AI apps on the dev backend (US-042)
   const mcp = (token: string, method: string, params?: unknown) => send("POST", "/mcp", { jsonrpc: "2.0", id: 1, method, params }, { Authorization: `Bearer ${token}` });
 
   beforeAll(async () => {
-    owner = await createAccount(target, { role: "owner", email: `oauth-${suffix}@postsocial.test`, displayName: "Owner", password: `Oauth-${suffix}-pass-1`, workspaceName: `OAuth Test ${suffix}` });
-    reviewerUser = await createAccount(target, { role: "owner", email: `oauth-rev-${suffix}@postsocial.test`, displayName: "Rev", password: `Oauth-${suffix}-pass-2`, workspaceName: `OAuth Rev ${suffix}` });
-    await sql(`UPDATE public.workspaces SET publishing_paused = true WHERE id = ANY($1::uuid[])`, [[owner.workspaceId, reviewerUser.workspaceId]]);
+    owner = await signUp(`oauth-${suffix}@postsocial.test`, "Owner");
+    reviewerUser = await signUp(`oauth-rev-${suffix}@postsocial.test`, "Rev");
     // The second person is only a reviewer in the first workspace.
     await sql(`INSERT INTO public.workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'reviewer')`, [owner.workspaceId, reviewerUser.userId]);
   }, 120_000);
 
   afterAll(async () => {
-    for (const who of [owner, reviewerUser].filter(Boolean)) {
-      await api(target.baseUrl, target.adminKey, "DELETE", `/api/database/records/workspaces?id=eq.${who.workspaceId}`);
-      await api(target.baseUrl, target.adminKey, "DELETE", "/api/auth/users", { userIds: [who.userId] });
-    }
+    await db.removeUsers([owner, reviewerUser].filter(Boolean).map((who) => who.userId));
     if (clientId) await sql(`DELETE FROM public.oauth_clients WHERE client_id = $1`, [clientId]);
+    await db.close();
   }, 60_000);
 
   it("tells an app where to sign in", async () => {
@@ -108,11 +111,15 @@ describe.skipIf(!enabled)("OAuth sign-in for AI apps on the dev backend (US-042)
     signedIn = { id: owner.userId, email: "x@postsocial.test", name: "Owner" };
     const { challenge } = pkce();
     const ok = await send("POST", "/oauth/consent", { action: "check", params: authParams(challenge) }, { Authorization: "Bearer session" });
-    expect(ok.body).toEqual({ client_name: `Test AI ${suffix}`, client_uri: null, redirect_host: "app.example" });
+    // read_only is false: the app asked for full access, so the person may choose either.
+    expect(ok.body).toEqual({ client_name: `Test AI ${suffix}`, client_uri: null, redirect_host: "app.example", read_only: false });
     const wrongRedirect = await send("POST", "/oauth/consent", { action: "check", params: { ...authParams(challenge), redirect_uri: "https://evil.example/cb" } }, { Authorization: "Bearer session" });
     expect(wrongRedirect).toMatchObject({ status: 400, body: { error: { message: expect.stringMatching(/did not register/) } } });
     const noPkce = await send("POST", "/oauth/consent", { action: "check", params: { ...authParams(challenge), code_challenge_method: "plain" } }, { Authorization: "Bearer session" });
-    expect(new URL(noPkce.body.redirect).searchParams.get("error")).toBe("invalid_request");
+    // Nobody has approved this app yet, so a request it got wrong is explained on the page: an
+    // address no one has approved is never followed (RFC 9700 4.11.2).
+    expect(noPkce).toMatchObject({ status: 400, body: { error: { code: "invalid_request", message: expect.stringMatching(/S256 is required/) } } });
+    expect(noPkce.body.redirect).toBeUndefined();
     const denied = await send("POST", "/oauth/consent", { action: "decide", params: authParams(challenge), workspace_id: owner.workspaceId, approve: false }, { Authorization: "Bearer session" });
     expect(new URL(denied.body.redirect).searchParams.get("error")).toBe("access_denied");
   });
@@ -141,6 +148,18 @@ describe.skipIf(!enabled)("OAuth sign-in for AI apps on the dev backend (US-042)
       [owner.workspaceId],
     );
     expect(actor).toEqual({ kind: "oauth_grant", display_name: `Test AI ${suffix}` });
+  });
+
+  it("once a person has approved the app, a request it gets wrong goes back to the app as an error", async () => {
+    signedIn = { id: owner.userId, email: "x@postsocial.test", name: "Owner" };
+    const noPkce = await send("POST", "/oauth/consent", { action: "check", params: { ...authParams(pkce().challenge), code_challenge_method: "plain" } }, { Authorization: "Bearer session" });
+    const back = new URL(noPkce.body.redirect);
+    expect(back.origin + back.pathname).toBe(REDIRECT);
+    expect(back.searchParams.get("error")).toBe("invalid_request");
+    // The other person has never approved it, so for them it still stops on the page.
+    signedIn = { id: reviewerUser.userId, email: "y@postsocial.test", name: "Rev" };
+    const stranger = await send("POST", "/oauth/consent", { action: "check", params: { ...authParams(pkce().challenge), code_challenge_method: "plain" } }, { Authorization: "Bearer session" });
+    expect(stranger).toMatchObject({ status: 400, body: { error: { code: "invalid_request" } } });
   });
 
   it("refresh tokens rotate, and a stolen old one ends the connection", async () => {

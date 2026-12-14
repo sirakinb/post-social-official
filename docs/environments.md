@@ -325,7 +325,7 @@ sign-ins still work; they live in our database).
 
 ```bash
 npm run db:local      # a Postgres 15 set up like the AWS one, with every migration
-npm run test:pg       # the backend's tests on it: data formats, access policies, an API key
+npm run test:pg       # the backend's database tests on it (all of backend/tests but the two media storage ones)
 npm run api:build     # backend/dist: server.mjs, migrate.mjs and the SQL they read
 docker build -t postsocial-api backend
 ```

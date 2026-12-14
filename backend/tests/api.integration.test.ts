@@ -1,32 +1,28 @@
 // @vitest-environment node
 //
-// The REST API, MCP server and API keys on the dev database: `npm run test:db`. The test
+// The REST API, MCP server and API keys on a plain Postgres: `npm run test:pg`. The test
 // workspace has publishing paused, so nothing is ever sent to a platform.
-import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createSql } from "../lib/insforge-admin";
 import { callerForKey, keyActions } from "../lib/api/keys";
 import { callerForAccessToken } from "../lib/oauth/server";
 import { postActions } from "../lib/publishing/service";
 import type { Caller } from "../lib/access";
 import { createApiHandler } from "../functions/api/handler";
-import { createAccount, resolveTarget, type AccountResult } from "../../scripts/lib/accounts";
-import { api, uniqueSuffix } from "./dev-backend";
+import { localDatabase, pgTestsEnabled, testAddress, uniqueSuffix, type Owner } from "./local-database";
 
-const enabled = process.env.INSFORGE_INTEGRATION === "1";
 
-describe.skipIf(!enabled)("API keys, REST API and MCP on the dev backend (US-040, US-041, US-043)", () => {
-  const target = enabled ? resolveTarget("dev", path.resolve(__dirname, "../..")) : null!;
-  const sql = enabled ? createSql(target.baseUrl, target.adminKey) : null!;
+describe.skipIf(!pgTestsEnabled)("API keys, REST API and MCP on plain Postgres (US-040, US-041, US-043)", () => {
+  const db = localDatabase();
+  const { sql } = db;
   const suffix = uniqueSuffix();
-  let owner: AccountResult;
-  let stranger: AccountResult;
+  let owner: Owner;
+  let stranger: Owner;
   let facebook = "";
   let liveKey = "";
   let liveKeyId = "";
   let testKey = "";
 
-  const person = (who: AccountResult): Caller => ({ userId: who.userId, displayName: "Owner", entryPoint: "ui" });
+  const person = (who: Owner): Caller => ({ userId: who.userId, displayName: "Owner", entryPoint: "ui" });
   const handler = () =>
     createApiHandler({
       sql,
@@ -39,9 +35,10 @@ describe.skipIf(!enabled)("API keys, REST API and MCP on the dev backend (US-040
       userForToken: async () => null,
       allowedOrigins: [],
     });
+  const address = testAddress();
   const call = async (key: string, method: string, url: string, body?: unknown, headers: Record<string, string> = {}) => {
     const response = await handler()(
-      new Request(`https://fn${url}`, { method, headers: { Authorization: `Bearer ${key}`, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) }),
+      new Request(`https://fn${url}`, { method, headers: { Authorization: `Bearer ${key}`, "X-Forwarded-For": address, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) }),
     );
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests read loosely shaped JSON replies
     return { status: response.status, headers: response.headers, body: (await response.json().catch(() => null)) as any };
@@ -50,12 +47,8 @@ describe.skipIf(!enabled)("API keys, REST API and MCP on the dev backend (US-040
   const textPost = (caption: string, extra: Record<string, unknown> = {}) => ({ caption, destinations: [{ account_id: facebook, options: { media_type: "text" } }], ...extra });
 
   beforeAll(async () => {
-    owner = await createAccount(target, {
-      role: "owner", email: `api-${suffix}@postsocial.test`, displayName: "Owner", password: `Api-${suffix}-pass-1`, workspaceName: `API Test ${suffix}`,
-    });
-    stranger = await createAccount(target, {
-      role: "owner", email: `api-other-${suffix}@postsocial.test`, displayName: "Other", password: `Api-${suffix}-pass-2`, workspaceName: `API Other ${suffix}`,
-    });
+    owner = await db.createOwner(`api-${suffix}@postsocial.test`, "Owner", `API Test ${suffix}`);
+    stranger = await db.createOwner(`api-other-${suffix}@postsocial.test`, "Other", `API Other ${suffix}`);
     await sql(`UPDATE public.workspaces SET publishing_paused = true WHERE id = ANY($1::uuid[])`, [[owner.workspaceId, stranger.workspaceId]]);
     const [row] = await sql<{ id: string }>(
       `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, capabilities)
@@ -70,10 +63,8 @@ describe.skipIf(!enabled)("API keys, REST API and MCP on the dev backend (US-040
   }, 120_000);
 
   afterAll(async () => {
-    for (const who of [owner, stranger].filter(Boolean)) {
-      await api(target.baseUrl, target.adminKey, "DELETE", `/api/database/records/workspaces?id=eq.${who.workspaceId}`);
-      await api(target.baseUrl, target.adminKey, "DELETE", "/api/auth/users", { userIds: [who.userId] });
-    }
+    await db.removeUsers([owner, stranger].filter(Boolean).map((who) => who.userId));
+    await db.close();
   }, 60_000);
 
   it("stores only a hash of each key and shows the full key once", async () => {

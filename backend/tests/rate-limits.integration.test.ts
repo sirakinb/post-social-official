@@ -1,22 +1,18 @@
 // @vitest-environment node
 //
-// The rate-limit counter on the dev database: `npm run test:db`.
-import path from "node:path";
+// The rate-limit counter on a plain Postgres: `npm run test:pg`.
 import { afterAll, describe, expect, it } from "vitest";
-import { createSql } from "../lib/insforge-admin";
-import { resolveTarget } from "../../scripts/lib/accounts";
-import { uniqueSuffix } from "./dev-backend";
+import { localDatabase, pgTestsEnabled, uniqueSuffix } from "./local-database";
 
-const enabled = process.env.INSFORGE_INTEGRATION === "1";
-
-describe.skipIf(!enabled)("rate limits on the dev backend", () => {
-  const target = enabled ? resolveTarget("dev", path.resolve(__dirname, "../..")) : null!;
-  const sql = enabled ? createSql(target.baseUrl, target.adminKey) : null!;
+describe.skipIf(!pgTestsEnabled)("rate limits on plain Postgres", () => {
+  const db = localDatabase();
+  const { sql } = db;
   const key = `test:${uniqueSuffix()}`;
   const take = async (limit: number, windowSeconds = 3600) => (await sql<{ wait: number }>(`SELECT public.take_rate_limit($1, $2, $3) AS wait`, [key, limit, windowSeconds]))[0].wait;
 
   afterAll(async () => {
     await sql(`DELETE FROM public.rate_limits WHERE key = $1`, [key]);
+    await db.close();
   });
 
   it("allows up to the limit, then says how long to wait", async () => {

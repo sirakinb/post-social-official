@@ -1,30 +1,26 @@
 // @vitest-environment node
 //
-// The publishing engine on the dev database, with stand-in platforms: `npm run test:db`.
-// The test workspace has publishing paused, so the shared dev worker never touches it; the
-// test runner claims only this workspace's jobs.
-import path from "node:path";
+// The publishing engine on a plain Postgres, with stand-in platforms: `npm run test:pg`.
+// The test workspace has publishing paused, and the test runner claims only this
+// workspace's jobs.
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createSql } from "../lib/insforge-admin";
 import { importKey, seal } from "../lib/connections/crypto";
 import { postActions } from "../lib/publishing/service";
 import { createTelemetry, flushReports, setErrorReporter } from "../lib/telemetry";
 import type { Caller } from "../lib/access";
-import { createAccount, resolveTarget, type AccountResult } from "../../scripts/lib/accounts";
 import { runNextPublishJob, type PublishDeps } from "../../worker/src/publish/runner";
 import { PublishError, type Adapter } from "../../worker/src/publish/types";
-import { api, uniqueSuffix } from "./dev-backend";
+import { localDatabase, pgTestsEnabled, uniqueSuffix, type Owner } from "./local-database";
 
-const enabled = process.env.INSFORGE_INTEGRATION === "1";
 type View = Awaited<ReturnType<typeof postActions.get>>;
 
-describe.skipIf(!enabled)("publishing engine on the dev backend (US-027 to US-030, US-039)", () => {
-  const target = enabled ? resolveTarget("dev", path.resolve(__dirname, "../..")) : null!;
-  const sql = enabled ? createSql(target.baseUrl, target.adminKey) : null!;
+describe.skipIf(!pgTestsEnabled)("publishing engine on plain Postgres (US-027 to US-030, US-039)", () => {
+  const db = localDatabase();
+  const { sql } = db;
   const suffix = uniqueSuffix();
   const key = randomBytes(32).toString("base64");
-  let owner: AccountResult;
+  let owner: Owner;
   let facebook = "";
   let threads = "";
   let tiktok = "";
@@ -79,9 +75,7 @@ describe.skipIf(!enabled)("publishing engine on the dev backend (US-027 to US-03
   });
 
   beforeAll(async () => {
-    owner = await createAccount(target, {
-      role: "owner", email: `pub-${suffix}@postsocial.test`, displayName: "Owner", password: `Pub-${suffix}-pass-1`, workspaceName: `Publishing Test ${suffix}`,
-    });
+    owner = await db.createOwner(`pub-${suffix}@postsocial.test`, "Owner", `Publishing Test ${suffix}`);
     // AI posts go out as directed by default; this workspace opts in to asking first so
     // the approval flow stays covered.
     await sql(`UPDATE public.workspaces SET publishing_paused = true, default_approval_policy = 'confirm_each' WHERE id = $1`, [owner.workspaceId]);
@@ -105,9 +99,8 @@ describe.skipIf(!enabled)("publishing engine on the dev backend (US-027 to US-03
   }, 120_000);
 
   afterAll(async () => {
-    if (!owner) return;
-    await api(target.baseUrl, target.adminKey, "DELETE", `/api/database/records/workspaces?id=eq.${owner.workspaceId}`);
-    await api(target.baseUrl, target.adminKey, "DELETE", "/api/auth/users", { userIds: [owner.userId] });
+    if (owner) await db.removeUsers([owner.userId]);
+    await db.close();
   }, 60_000);
 
   it("explains problems before publishing and refuses to submit an invalid post", async () => {

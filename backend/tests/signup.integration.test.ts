@@ -1,34 +1,23 @@
 // @vitest-environment node
 //
-// Open sign-up on the dev database: `npm run test:db`. A new sign-in gets exactly one
+// Open sign-up on a plain Postgres: `npm run test:pg`. A new sign-in gets exactly one
 // workspace of its own on the Free plan, however often the app asks.
-import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { createSql } from "../lib/insforge-admin";
 import { provisionWorkspace } from "../lib/signup";
-import { resolveTarget } from "../../scripts/lib/accounts";
-import { api, uniqueSuffix } from "./dev-backend";
+import { localDatabase, pgTestsEnabled, uniqueSuffix } from "./local-database";
 
-const enabled = process.env.INSFORGE_INTEGRATION === "1";
-
-describe.skipIf(!enabled)("sign-up workspaces on the dev backend", () => {
-  const target = enabled ? resolveTarget("dev", path.resolve(__dirname, "../..")) : null!;
-  const sql = enabled ? createSql(target.baseUrl, target.adminKey) : null!;
+describe.skipIf(!pgTestsEnabled)("sign-up workspaces on plain Postgres", () => {
+  const db = localDatabase();
+  const { sql } = db;
   let userId = "";
 
   afterAll(async () => {
-    if (!userId) return;
-    await sql(`DELETE FROM public.workspaces WHERE created_by = $1`, [userId]);
-    await api(target.baseUrl, target.adminKey, "DELETE", "/api/auth/users", { userIds: [userId] });
+    await db.removeUsers([userId]);
+    await db.close();
   }, 60_000);
 
   it("creates one Free workspace, even when asked twice at once", async () => {
-    const made = await api<{ user?: { id: string } }>(target.baseUrl, target.adminKey, "POST", "/api/auth/users?client_type=server", {
-      email: `signup-${uniqueSuffix()}@postsocial.test`,
-      password: `Signup-${uniqueSuffix()}-1`,
-      name: "Sign Up Test",
-    });
-    userId = made.body.user!.id;
+    userId = await db.createUser(`signup-${uniqueSuffix()}@postsocial.test`, "Sign Up Test");
     const caller = { userId, displayName: "Sign Up Test", entryPoint: "ui" as const };
 
     const [a, b] = await Promise.all([provisionWorkspace(sql, caller), provisionWorkspace(sql, caller)]);

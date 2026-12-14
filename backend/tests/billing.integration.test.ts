@@ -1,22 +1,17 @@
 // @vitest-environment node
 //
-// X charges and plan switching on the dev database: `npm run test:db`.
-import path from "node:path";
+// X charges and plan switching on a plain Postgres: `npm run test:pg`.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createSql } from "../lib/insforge-admin";
 import { provisionWorkspace } from "../lib/signup";
 import { startConnection, type ConnectionDeps } from "../lib/connections/service";
 import { xNeedsCard } from "../lib/x-billing";
 import { validatePost, type PostsDeps } from "../lib/publishing/service";
-import { resolveTarget } from "../../scripts/lib/accounts";
-import { api, uniqueSuffix } from "./dev-backend";
+import { localDatabase, pgTestsEnabled, uniqueSuffix } from "./local-database";
 
-const enabled = process.env.INSFORGE_INTEGRATION === "1";
-
-describe.skipIf(!enabled)("billing on the dev backend", () => {
-  const target = enabled ? resolveTarget("dev", path.resolve(__dirname, "../..")) : null!;
-  const sql = enabled ? createSql(target.baseUrl, target.adminKey) : null!;
+describe.skipIf(!pgTestsEnabled)("billing on plain Postgres", () => {
+  const db = localDatabase();
+  const { sql } = db;
   let userId = "";
   let workspaceId = "";
   const reserve = async (cents: number) => {
@@ -25,19 +20,13 @@ describe.skipIf(!enabled)("billing on the dev backend", () => {
   };
 
   beforeAll(async () => {
-    const made = await api<{ user?: { id: string } }>(target.baseUrl, target.adminKey, "POST", "/api/auth/users?client_type=server", {
-      email: `billing-${uniqueSuffix()}@postsocial.test`,
-      password: `Billing-${uniqueSuffix()}-1`,
-      name: "Billing Test",
-    });
-    userId = made.body.user!.id;
+    userId = await db.createUser(`billing-${uniqueSuffix()}@postsocial.test`, "Billing Test");
     workspaceId = (await provisionWorkspace(sql, { userId, displayName: "Billing Test", entryPoint: "ui" })).workspace_id;
   }, 60_000);
 
   afterAll(async () => {
-    if (!userId) return;
-    await sql(`DELETE FROM public.workspaces WHERE created_by = $1`, [userId]);
-    await api(target.baseUrl, target.adminKey, "DELETE", "/api/auth/users", { userIds: [userId] });
+    await db.removeUsers([userId]);
+    await db.close();
   }, 60_000);
 
   it("stops a Free workspace's X posts at the free $1, and charges a post once", async () => {
