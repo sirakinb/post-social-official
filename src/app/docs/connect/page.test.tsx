@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { CONNECT_APPS, CONNECT_GROUPS } from "@/lib/connect-apps";
 import ConnectPage from "./page";
 
 const card = (title: string) => screen.getByRole("heading", { level: 2, name: title }).closest("section") as HTMLElement;
@@ -7,10 +8,41 @@ const card = (title: string) => screen.getByRole("heading", { level: 2, name: ti
 describe("ConnectPage", () => {
   it("has a card for each AI app, all using the one address", () => {
     render(<ConnectPage />);
-    for (const title of ["Claude (claude.ai and the desktop app)", "ChatGPT", "Claude Code", "Codex", "Cursor", "Google Antigravity", "Gemini CLI", "Grok", "Meta Muse", "Hermes", "OpenClaw", "Other MCP apps"]) {
+    for (const title of ["Claude (claude.ai and the desktop app)", "ChatGPT", "Claude Code", "Codex", "Cursor", "Google Antigravity", "Gemini CLI", "Grok", "Meta Muse", "Hermes", "OpenClaw", "Rakazo", "Other MCP apps"]) {
       expect(card(title)).toBeInTheDocument();
     }
     expect(screen.getAllByText("https://www.postsocial.xyz/mcp").length).toBeGreaterThan(0);
+  });
+
+  it("lists every app at the top, grouped, each linking to its own card", () => {
+    const { container } = render(<ConnectPage />);
+    const index = screen.getByRole("navigation", { name: "Apps on this page" });
+    for (const group of CONNECT_GROUPS) expect(within(index).getByText(group)).toBeInTheDocument();
+    for (const app of CONNECT_APPS) {
+      expect(within(index).getByRole("link", { name: app.name })).toHaveAttribute("href", `#${app.id}`);
+      expect(container.querySelector(`section#${app.id}`)).not.toBeNull();
+    }
+    // No card is left out of the list, and the cards come in the list's order.
+    const cards = [...container.querySelectorAll("section[id]")].map((s) => s.id).filter((id) => id !== "good-to-know");
+    expect(cards).toEqual(CONNECT_APPS.map((app) => app.id));
+  });
+
+  // Checked against rakazo.com/docs/integrations.md, /docs/build-a-plugin.md and
+  // /docs/routines.md on 2026-12-10: the steps are the ones Rakazo gives for installing any
+  // plugin from its repo. Post Social's own page, rakazo.com/integrations/post-social, was
+  // live on 2026-12-13.
+  it("tells Rakazo users how to connect: install from GitHub, sign in, then use it in a bot", () => {
+    render(<ConnectPage />);
+    const rakazo = card("Rakazo");
+    expect(rakazo).toHaveAttribute("id", "rakazo");
+    expect(rakazo).toHaveTextContent("open-source app for AI bots");
+    expect(rakazo).toHaveTextContent("choose Connect apps at the bottom of the sidebar to open Integrations");
+    expect(rakazo).toHaveTextContent("Choose + → From GitHub");
+    expect(rakazo).toHaveTextContent("https://github.com/sirakinb/post-social-plugin");
+    expect(rakazo).toHaveTextContent("Add skills");
+    expect(rakazo).toHaveTextContent("sign in and press Allow");
+    expect(rakazo).toHaveTextContent("Use in this bot");
+    expect(within(rakazo).getByRole("link", { name: "rakazo.com/integrations/post-social" })).toHaveAttribute("href", "https://rakazo.com/integrations/post-social/");
   });
 
   // Checked against docs.grok.com/grok/connectors, /grok/connector-management and

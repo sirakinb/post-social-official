@@ -20,6 +20,8 @@ describe("docs map", () => {
   it("searches titles, descriptions and keywords", () => {
     expect(searchDocs("tiktok").map((p) => p.href)).toContain("/docs/platforms");
     expect(searchDocs("claude code").map((p) => p.href)).toContain("/docs/connect");
+    // Every app with steps on the Connect page is found by name (the list is src/lib/connect-apps.ts).
+    for (const name of ["rakazo", "openclaw", "gemini cli", "meta muse", "integrations"]) expect(searchDocs(name).map((p) => p.href)).toContain("/docs/connect");
     expect(searchDocs("")).toEqual([]);
     expect(searchDocs("zzzzqq")).toEqual([]);
   });
