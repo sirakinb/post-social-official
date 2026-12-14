@@ -1580,6 +1580,73 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
     }
   }, 60_000);
 
+  // Login renewals (migration 20261214070000_claim-due-credentials.sql). The old function took
+  // the 20 logins that run out soonest within a week, so 20 TikTok logins that were not due
+  // yet hid an Instagram login that was.
+  it("login renewals: only logins that are due are claimed, however many short-lived ones exist", async () => {
+    const ws = people.ada.workspaceId;
+    const windows = JSON.stringify({ tiktok: 1800, youtube: 900, instagram: 604800 });
+    const accounts: string[] = [];
+    // The Free plan stops at 2 connected accounts (connected_accounts_within_limit), and this
+    // needs 28, so the workspace is on the paid plan while the test runs.
+    const [{ plan_id: planBefore }] = await sql<{ plan_id: string }>(`SELECT plan_id FROM public.workspace_plans WHERE workspace_id = $1`, [ws]);
+    await sql(`UPDATE public.workspace_plans SET plan_id = 'paid' WHERE workspace_id = $1`, [ws]);
+    const login = async (platform: string, n: number, expiresIn: string, health = "connected") => {
+      const [account] = await sql<{ id: string }>(
+        `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, capabilities, health) VALUES ($1, $2, $3, $3, $3, '{}', $4) RETURNING id`,
+        [ws, platform, `renew-${platform}-${n}-${suffix}`, health],
+      );
+      accounts.push(account.id);
+      const [credential] = await sql<{ id: string }>(
+        `INSERT INTO public.credentials (workspace_id, connected_account_id, encrypted_payload, initialization_vector, key_version, access_token_expires_at) VALUES ($1, $2, 'x', 'x', 1, now() + $3::interval) RETURNING id`,
+        [ws, account.id, expiresIn],
+      );
+      return credential.id;
+    };
+    try {
+      // 25 TikTok logins with 20 hours left: none is due (TikTok's window is 30 minutes).
+      const notDue: string[] = [];
+      for (let n = 0; n < 25; n++) notDue.push(await login("tiktok", n, "20 hours"));
+      // Due: a TikTok login in its last half hour, and an Instagram login in its last week.
+      const tiktokDue = await login("tiktok", 99, "20 minutes");
+      const instagramDue = await login("instagram", 0, "6 days");
+      // A YouTube login that ran out two days ago, on an account already asked to reconnect.
+      const dead = await login("youtube", 0, "-2 days", "needs_attention");
+      const mine = [...notDue, tiktokDue, instagramDue, dead];
+      const claimed = async (query: string, params: unknown[]) => (await sql<{ id: string }>(query, params)).map((row) => row.id).filter((id) => mine.includes(id)).sort();
+      const release = () => sql(`UPDATE public.credentials SET refresh_lease_until = NULL WHERE id = ANY($1::uuid[])`, [mine]);
+
+      // The old way: 26 of these logins run out before the Instagram one, so it is never in the 20.
+      expect(await claimed(`SELECT id FROM public.claim_credentials_to_refresh(interval '7 days', 300, 20)`, [])).not.toContain(instagramDue);
+      await release();
+
+      // Healthy logins that are due come first. With exactly enough places for them (ours and
+      // any other test's), the login that can no longer be renewed does not take one.
+      const [{ n: others }] = await sql<{ n: number }>(
+        `SELECT count(*)::int AS n FROM public.credentials c JOIN public.connected_accounts a ON a.id = c.connected_account_id
+         WHERE a.health = 'connected' AND c.access_token_expires_at IS NOT NULL
+           AND c.access_token_expires_at < now() + make_interval(secs => coalesce(($2::jsonb ->> a.platform)::double precision, 0))
+           AND (c.refresh_lease_until IS NULL OR c.refresh_lease_until < now()) AND c.id <> ALL($1::uuid[])`,
+        [mine, windows],
+      );
+      expect(await claimed(`SELECT id FROM public.claim_due_credentials($1::jsonb, 300, $2)`, [windows, others + 2])).toEqual([tiktokDue, instagramDue].sort());
+      // The next round has room for it: it is retried, and the two just claimed are leased.
+      expect(await claimed(`SELECT id FROM public.claim_due_credentials($1::jsonb, 300, 500)`, [windows])).toEqual([dead]);
+      expect(await claimed(`SELECT id FROM public.claim_due_credentials($1::jsonb, 300, 500)`, [windows])).toEqual([]);
+      // The logins that were not due were never touched.
+      const [{ n: leased }] = await sql<{ n: number }>(`SELECT count(*)::int AS n FROM public.credentials WHERE id = ANY($1::uuid[]) AND refresh_lease_until IS NOT NULL`, [notDue]);
+      expect(leased).toBe(0);
+
+      // A disconnected account's login is never claimed.
+      await release();
+      await sql(`UPDATE public.connected_accounts SET health = 'disconnected' WHERE id = (SELECT connected_account_id FROM public.credentials WHERE id = $1)`, [instagramDue]);
+      expect(await claimed(`SELECT id FROM public.claim_due_credentials($1::jsonb, 300, 500)`, [windows])).toEqual([tiktokDue, dead].sort());
+    } finally {
+      await sql(`DELETE FROM public.connected_accounts WHERE id = ANY($1::uuid[])`, [accounts]);
+      await sql(`UPDATE public.workspace_plans SET plan_id = $2 WHERE workspace_id = $1`, [ws, planBefore]);
+    }
+  });
+
   it("a login can sign in with a password that was only ever sent to the database as a hash", async () => {
     // What migrate.mjs --bootstrap does on AWS for app_admin, on a throwaway login here.
     const role = `test_login_${suffix.replace(/[^a-z0-9]/g, "_")}`;
