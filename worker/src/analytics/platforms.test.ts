@@ -205,6 +205,59 @@ describe("Facebook stats", () => {
       expect((await FETCHERS.facebook(video)).extra).toEqual({ watch_minutes: 0.98, avg_view_seconds: 2.6 });
     });
 
+    it("reads a plain video's plays and watch time by the Reel names when Facebook made it a Reel and has nothing under the video name", async () => {
+      // Prod, 2026-12-14: sent as a plain video, no plays under the video name, so the read
+      // stopped there and the watch time was never asked for.
+      const notes: unknown[] = [];
+      const made = ctx("820", [
+        basic("820"),
+        insights("820/video_insights", { blue_reels_play_count: { blue_reels_play_count: 29 }, [watchNames]: watched }),
+        (u) => (u.pathname === "/v25.0/820/video_insights" ? json({ data: [] }) : undefined), // nothing under the video names
+      ], "video", "page1");
+      made.note = (message, details) => void notes.push({ message, details });
+      expect(await FETCHERS.facebook(made)).toEqual({ likes: 2, comments: 0, views: 29, extra: { watch_minutes: 0.98, avg_view_seconds: 2.6 }, unavailable: [] });
+      // Plays by the video name, plays by the Reel name, then the watch time by the Reel names:
+      // it is a Reel from there on, so no post is looked for and nothing is logged.
+      expect(made.calls).toEqual(["GET /v25.0/820", "GET /v25.0/820/video_insights", "GET /v25.0/820/video_insights", "GET /v25.0/820/video_insights"]);
+      expect(notes).toEqual([]);
+
+      // The same when Facebook refuses the video name outright instead of answering with nothing.
+      const refused = ctx("821", [basic("821"), insights("821/video_insights", { blue_reels_play_count: { blue_reels_play_count: 29 }, [watchNames]: watched }), (u) => (u.pathname === "/v25.0/821/video_insights" ? denied() : undefined)], "video", "page1");
+      expect(await FETCHERS.facebook(refused)).toMatchObject({ views: 29, extra: { watch_minutes: 0.98, avg_view_seconds: 2.6 }, unavailable: [] });
+
+      // The other way round: sent as a Reel, kept as a plain video. Its reach is then read from its post.
+      const videoWatch = "total_video_view_total_time,total_video_avg_time_watched";
+      const kept = ctx("822", [
+        basic("822"),
+        insights("822/video_insights", { total_video_views: { total_video_views: 90 }, [videoWatch]: { total_video_view_total_time: 1_800_000, total_video_avg_time_watched: 20_000 } }),
+        (u) => (u.pathname === "/v25.0/822/video_insights" ? json({ data: [] }) : undefined),
+        pagePosts([{ id: "page1_7", permalink_url: "https://www.facebook.com/page1/videos/822/" }]),
+        insights("page1_7/insights", { post_total_media_view_unique: { post_total_media_view_unique: 70 } }),
+      ], "reel", "page1");
+      expect(await FETCHERS.facebook(kept)).toEqual({ likes: 2, comments: 0, views: 90, extra: { reach: 70, watch_minutes: 30, avg_view_seconds: 20 }, unavailable: [] });
+    });
+
+    it("says in the log what Facebook answered when a video's plays can't be read under either name, and leaves the plays to be filled in", async () => {
+      const notes: Array<{ message: string; details: Record<string, unknown> }> = [];
+      const none = ctx("823", [basic("823"), (u) => (u.pathname === "/v25.0/823/video_insights" && u.searchParams.get("metric") === "total_video_views" ? json({ data: [] }) : undefined), (u) => (u.pathname === "/v25.0/823/video_insights" ? denied() : undefined)], "video", "page1");
+      none.note = (message, details) => void notes.push({ message, details });
+      expect(await FETCHERS.facebook(none)).toEqual({ likes: 2, comments: 0, extra: {}, unavailable: ["views"] });
+      expect(notes).toEqual([
+        {
+          message: "facebook video's plays can't be read",
+          details: {
+            video: "823",
+            sent_as: "video",
+            asked: ["the video's plays, by the video name: no numbers", "the video's plays, by the reel name: refused ((#10) Application does not have permission for this action)"],
+          },
+        },
+      ]);
+      // A video nobody played is not asked twice: 0 is an answer.
+      const unplayed = ctx("824", [basic("824"), insights("824/video_insights", { total_video_views: { total_video_views: 0 } })], "video", "page1");
+      expect(await FETCHERS.facebook(unplayed)).toEqual({ likes: 2, comments: 0, views: 0, extra: {}, unavailable: [] });
+      expect(unplayed.calls).toEqual(["GET /v25.0/824", "GET /v25.0/824/video_insights"]);
+    });
+
     it("says in the log what Facebook answered when a played video ends up with no watch time, and never the access token", async () => {
       const videoWatch = "total_video_view_total_time,total_video_avg_time_watched";
       const noted = (c: FetchContext) => {
@@ -230,6 +283,7 @@ describe("Facebook stats", () => {
             sent_as: "video",
             plays: 29,
             asked: [
+              "the video's plays, by the video name: total_video_views=29",
               "the video, by video names: total_video_view_total_time=0, total_video_avg_time_watched=0",
               "the video, by reel names: refused ((#100) Unsupported metric (sent with [hidden]))",
               "the Page's posts: 2 listed, 0 carrying this video",
@@ -248,6 +302,7 @@ describe("Facebook stats", () => {
       const emptyNotes = noted(empty);
       await FETCHERS.facebook(empty);
       expect(emptyNotes[0].details.asked).toEqual([
+        "the video's plays, by the reel name: blue_reels_play_count=26",
         "the video, by reel names: post_video_view_time=0, post_video_avg_time_watched=0",
         "the video, by video names: no numbers",
         "the Page's posts: 1 listed, 1 carrying this video (its own has a reel link)",
