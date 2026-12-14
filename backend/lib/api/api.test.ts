@@ -4,7 +4,7 @@ import { createApiHandler, type ApiHandlerDeps } from "../../functions/api/handl
 import { callerForKey, newKey } from "./keys";
 import { handleMcp, PROTOCOL_VERSIONS } from "./mcp";
 import { openApiDocument } from "./openapi";
-import { accessLevel, availableOperations, operations, READ_ONLY_REFUSAL, type ApiDeps } from "./operations";
+import { accessLevel, availableOperations, operations, READ_ONLY_REFUSAL, TEST_KEY_INBOX_REFUSAL, type ApiDeps } from "./operations";
 import { membership } from "../access";
 import { handleRest, matchRoute, queryInput } from "./rest";
 import { postActions } from "../publishing/service";
@@ -675,5 +675,54 @@ describe("read-only connections", () => {
   it("is refused by the workspace write check as well", async () => {
     await expect(membership(noSql, readOnly(), readOnly().workspaceId, true)).rejects.toThrow(/read only/);
     await expect(membership(noSql, readOnly(), readOnly().workspaceId, false)).resolves.toMatchObject({ role: "grant" });
+  });
+});
+
+// A test key is for trying the API without reaching anyone: it can't publish, and nothing in
+// the Inbox goes out or changes under one either.
+describe("test keys and the Inbox", () => {
+  const all = { ...deps(noSql, ["instagram"]), inbox: { all: true } as never };
+  const inboxWrites = availableOperations(all).filter((o) => o.inbox && !o.readOnly);
+  // An empty database: a tool that gets past the checks answers "not found" or an empty list.
+  const empty = { ...all, sql: (async () => []) as Sql };
+  const mcp = async (who: AgentCaller, name: string, on: ApiDeps = all) =>
+    (await handleMcp(on, who, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } })) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+  it("covers replies, DMs, comment moderation, automations, contacts and integrations", () => {
+    expect(inboxWrites.map((o) => o.name)).toEqual(expect.arrayContaining([
+      "reply_to_comment", "dm_commenter", "hide_comment", "delete_comment", "send_message", "update_conversation",
+      "create_automation", "update_automation", "delete_automation", "update_contact", "update_integration", "delete_integration", "set_mailchimp_audience",
+    ]));
+  });
+
+  it("refuses every Inbox tool that changes something, before anything runs", async () => {
+    for (const op of inboxWrites) {
+      // noSql throws if the tool gets as far as the database.
+      const reply = await mcp(caller("test"), op.name);
+      expect(reply.result.isError, op.name).toBe(true);
+      expect(reply.result.content[0].text, op.name).toBe(TEST_KEY_INBOX_REFUSAL);
+    }
+  });
+
+  it("refuses them over the REST API too, with 403", async () => {
+    const id = "00000000-0000-4000-8000-00000000000a";
+    const reply = await handleRest(all, caller("test"), new Request(`https://fn/v1/comments/${id}/replies`, { method: "POST", body: JSON.stringify({ text: "Thanks!" }) }), `/v1/comments/${id}/replies`);
+    expect(reply.status).toBe(403);
+    expect(JSON.stringify(reply.body)).toContain(TEST_KEY_INBOX_REFUSAL);
+    const automation = await handleRest(all, caller("test"), new Request("https://fn/v1/automations", { method: "POST", body: JSON.stringify({ account_id: id, name: "Link" }) }), "/v1/automations");
+    expect(automation.status).toBe(403);
+    expect(JSON.stringify(automation.body)).toContain(TEST_KEY_INBOX_REFUSAL);
+  });
+
+  it("still lets a test key read the Inbox", async () => {
+    const reads = availableOperations(all).filter((o) => o.inbox && o.readOnly);
+    expect(reads.map((o) => o.name)).toEqual(expect.arrayContaining(["list_comments", "list_conversations", "list_automations", "list_contacts"]));
+    for (const op of reads) expect(JSON.stringify(await mcp(caller("test"), op.name, empty)), op.name).not.toContain("Test keys");
+    const comments = await mcp(caller("test"), "list_comments", empty);
+    expect(comments.result.isError).toBe(false);
+  });
+
+  it("leaves a live key alone", async () => {
+    for (const op of inboxWrites) expect(JSON.stringify(await mcp(caller("live"), op.name, empty)), op.name).not.toContain("Test keys");
   });
 });

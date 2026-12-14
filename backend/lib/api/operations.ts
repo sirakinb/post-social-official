@@ -699,9 +699,15 @@ export const accessLevel = (operation: Pick<Operation, "readOnly" | "sensitive">
 
 export const READ_ONLY_REFUSAL = "This app was connected to Post Social as read only, so it can look but not change anything. To let it post, connect it again and choose Read and post.";
 
+export const TEST_KEY_INBOX_REFUSAL = "Test keys can read the Inbox, automations and integrations but cannot change them or message anyone. Use a live key.";
+
 export function runOperation(operation: Operation, deps: ApiDeps, caller: AgentCaller, input: Record<string, unknown>) {
   // A read-only connection runs the tools labelled read and nothing else.
   if (caller.readOnly && !operation.readOnly) throw new ApiError(403, READ_ONLY_REFUSAL, "read_only_connection");
+  // A test key is for trying the API without reaching anyone. As with publishing, nothing in
+  // the Inbox goes out or changes under one: replies, DMs, hiding and deleting comments,
+  // automations, contacts, and where collected emails are sent.
+  if (caller.mode === "test" && operation.inbox && !operation.readOnly) throw new ApiError(403, TEST_KEY_INBOX_REFUSAL);
   rejectTooLong(operation, input);
   return operation.run(deps, caller, input);
 }
