@@ -72,6 +72,9 @@ const DAY = 86_400_000;
 // LOOKBACK_DAYS in worker/src/analytics/account.ts). Change them together.
 const READ_POSTS = 100;
 const READ_DAYS = 90;
+// Accounts are read twice a day. One not read for this long (a login that stopped working)
+// is missing its newest posts, so it can't be compared either.
+const READ_STALE_DAYS = 3;
 
 // What is known about how far back an account's posts go.
 export type KnownRow = {
@@ -86,12 +89,13 @@ export type KnownRow = {
 // The moment from which every post on an account is known, or null when that can't be said.
 // A comparison with an earlier period only counts accounts known from before that period:
 // anything else would show a jump that is really just missing history.
-export function postsKnownFrom(row: KnownRow): number | null {
+export function postsKnownFrom(row: KnownRow, now = Date.now()): number | null {
   const at = (value: string | Date) => new Date(value).getTime();
   // Not read through the platform (X, LinkedIn): only posts made here exist for it, in any
   // period, and those are complete from the day it was connected.
   if (!row.read) return at(row.connected_at);
   if (!row.last_synced_at) return null; // not read yet
+  if (now - at(row.last_synced_at) > READ_STALE_DAYS * DAY) return null; // its newest posts are missing
   const oldest = row.oldest_outside ? at(row.oldest_outside) : null;
   // Fewer posts than one read takes: the last read saw them all, so everything back to the
   // start of its window is known (and further, when older posts were kept).

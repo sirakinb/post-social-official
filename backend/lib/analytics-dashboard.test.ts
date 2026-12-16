@@ -162,16 +162,19 @@ describe("this period against the one before", () => {
   it("knows how far back an account's posts go", () => {
     const row = (over: Partial<KnownRow>): KnownRow => ({ connected_account_id: "ig", connected_at: ago(200), read: true, last_synced_at: ago(0), oldest_outside: ago(70), known_90: 40, ...over });
     // Fewer posts than one read takes: everything in the read's 90 days is known.
-    expect(postsKnownFrom(row({}))).toBe(NOW - 90 * DAY);
+    expect(postsKnownFrom(row({}), NOW)).toBe(NOW - 90 * DAY);
     // Older posts that were kept push it further back.
-    expect(postsKnownFrom(row({ oldest_outside: ago(150) }))).toBe(NOW - 150 * DAY);
+    expect(postsKnownFrom(row({ oldest_outside: ago(150) }), NOW)).toBe(NOW - 150 * DAY);
     // A busy account: reads stop at the newest 100, so only back to the oldest post kept.
-    expect(postsKnownFrom(row({ known_90: 130, oldest_outside: ago(55) }))).toBe(NOW - 55 * DAY);
-    expect(postsKnownFrom(row({ known_90: 130, oldest_outside: null }))).toBeNull();
+    expect(postsKnownFrom(row({ known_90: 130, oldest_outside: ago(55) }), NOW)).toBe(NOW - 55 * DAY);
+    expect(postsKnownFrom(row({ known_90: 130, oldest_outside: null }), NOW)).toBeNull();
+    // Not read for days (a login that stopped working): its newest posts are missing.
+    expect(postsKnownFrom(row({ last_synced_at: ago(4) }), NOW)).toBeNull();
+    expect(postsKnownFrom(row({ last_synced_at: ago(1) }), NOW)).toBe(NOW - 91 * DAY);
     // Never read yet: nothing can be said.
-    expect(postsKnownFrom(row({ last_synced_at: null }))).toBeNull();
+    expect(postsKnownFrom(row({ last_synced_at: null }), NOW)).toBeNull();
     // Not read through the platform at all (X, LinkedIn): its posts made here, from when it was connected.
-    expect(postsKnownFrom(row({ read: false, last_synced_at: null, connected_at: new Date(NOW - 12 * DAY) }))).toBe(NOW - 12 * DAY);
+    expect(postsKnownFrom(row({ read: false, last_synced_at: null, connected_at: new Date(NOW - 12 * DAY) }), NOW)).toBe(NOW - 12 * DAY);
   });
 
   it("has a 15-day period", () => {
