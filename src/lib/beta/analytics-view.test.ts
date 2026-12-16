@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canSeeSources, count, localSlot, percent, resultsOf, signed, sortPosts, viewLength, watchTime } from "./analytics-view";
+import { canSeeSources, count, localSlot, percent, resultsOf, signed, sortPosts, versus, viewLength, watchTime } from "./analytics-view";
 
 describe("who sees where numbers came from", () => {
   it("everyone on dev; on production only the admins listed", () => {
@@ -20,6 +20,36 @@ describe("number formatting", () => {
     expect(signed(0)).toBe("0");
     expect(percent(0.064)).toBe("6.4%");
     expect(percent(0.25)).toBe("25%");
+  });
+
+  it("keeps a small rate readable instead of rounding it to nothing", () => {
+    expect(percent(0.0004)).toBe("0.04%");
+    expect(percent(0.00004)).toBe("<0.01%");
+    expect(percent(0.001)).toBe("0.1%");
+    expect(percent(0)).toBe("0%");
+  });
+});
+
+describe("a number against the period before", () => {
+  it("gives the change as a percentage of what it was", () => {
+    expect(versus(112, 100, 30)).toEqual({ text: "+12% against the 30 days before", tone: "up" });
+    expect(versus(95, 100, 7)).toEqual({ text: "−5% against the 7 days before", tone: "down" });
+    expect(versus(1_015, 1_000, 15)).toEqual({ text: "+1.5% against the 15 days before", tone: "up" });
+    expect(versus(2_600, 100, 30)?.text).toBe("+2,500% against the 30 days before");
+  });
+
+  it("says where a rate, or a count that started from nothing, came from", () => {
+    expect(versus(0.004, 0.003, 30, true)).toEqual({ text: "Up from 0.3% in the 30 days before", tone: "up" });
+    expect(versus(0.002, 0.003, 30, true)?.text).toBe("Down from 0.3% in the 30 days before");
+    expect(versus(40, 0, 30)).toEqual({ text: "Up from 0 in the 30 days before", tone: "up" });
+  });
+
+  it("says when nothing moved, and nothing when a side is missing", () => {
+    expect(versus(100, 100, 30)).toEqual({ text: "Same as the 30 days before", tone: "same" });
+    expect(versus(0, 0, 30)?.tone).toBe("same");
+    expect(versus(0.00301, 0.00302, 30, true)?.tone).toBe("same"); // both read 0.3%
+    expect(versus(null, 100, 30)).toBeNull();
+    expect(versus(100, null, 30)).toBeNull();
   });
 });
 

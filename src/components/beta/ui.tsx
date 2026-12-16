@@ -1,6 +1,7 @@
 // Small building blocks of the redesigned app (Phase 6 design direction).
 import { BlueskyLogo, FacebookLogo, InstagramLogo, LinkedInLogo, ThreadsLogo, TikTokLogo, XLogo, YouTubeLogo } from "@/components/platform-logos";
 import { cn } from "@/lib/utils";
+import { InfoTip } from "./info-tip";
 
 export type Tone = "live" | "scheduled" | "failed" | "attention" | "quiet";
 
@@ -51,10 +52,14 @@ export function Card({ className, children, ...rest }: React.HTMLAttributes<HTML
   );
 }
 
-export function CardHeader({ title, action }: { title: string; action?: React.ReactNode }) {
+// `info` puts a small "i" beside the title that explains what the card shows.
+export function CardHeader({ title, info, action }: { title: string; info?: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between border-b border-ps-fg/[0.06] px-4 py-3.5">
-      <h2 className="m-0 text-[13px] font-medium text-ps-text">{title}</h2>
+    <div className="flex items-center justify-between gap-3 border-b border-ps-fg/[0.06] px-4 py-3.5">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <h2 className="m-0 text-[13px] font-medium text-ps-text">{title}</h2>
+        {info && <InfoTip label={title}>{info}</InfoTip>}
+      </div>
       {action}
     </div>
   );
