@@ -106,7 +106,30 @@ describe("buildDashboard", () => {
     expect(dash.posts_by_platform[0]).toMatchObject({ platform: "instagram", posts: 2 });
     expect(dash.formats.map((f) => f.format)).toEqual(["video", "photo"]);
     expect(dash.best_times).toEqual([{ hour_of_week_utc: 60, posts: 2, engagement_rate: 0.075, engagements: 150, audience: 2000 }]); // both went out Wednesday noon UTC
-    expect(dash.cadence[0]).toMatchObject({ platform: "instagram", buckets: [{ bucket: "1-2", weeks: 2 }] });
+  });
+
+  it("how often to post goes by whole weeks only, and counts every post in them", () => {
+    const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
+    // NOW is Friday Oct 16. The 30 days hold three whole weeks (from Sep 21, Sep 28 and Oct 5),
+    // part of the week of Sep 14 and the week still running.
+    const posts = [
+      post("cut-start", { likes: 500, published_at: ago(29) }),
+      post("w1", { likes: 30, published_at: ago(22) }),
+      post("w3a", { likes: 10, published_at: ago(8) }),
+      post("w3b", { likes: 10, published_at: ago(7) }),
+      post("w3c", { likes: undefined, comments: undefined, published_at: ago(6) }), // no numbers yet: still a post that week
+      post("running", { likes: 900, published_at: ago(1) }),
+    ];
+    const d = buildDashboard({ now: NOW, days: 30, accounts, followers, history: [], refreshesUsed: 0, posts });
+    expect(d.cadence).toEqual([{ platform: "instagram", platform_name: "Instagram", buckets: [
+      { bucket: "1-2", weeks: 1, posts: 1, engagement_rate: 0.03 },
+      { bucket: "3-5", weeks: 1, posts: 3, engagement_rate: 0.01 },
+    ] }]);
+    // The bars say which weeks the period only holds part of.
+    expect(d.weekly.map((w) => w.cut)).toEqual(["start", null, null, null, "end"]);
+    const week = buildDashboard({ now: NOW, days: 7, accounts, followers, history: [], refreshesUsed: 0, posts });
+    expect(week.weekly.map((w) => w.cut)).toEqual(["start", "end"]);
+    expect(week.cadence).toEqual([]);
   });
 
   it("knows when numbers were last read and next due", () => {
@@ -130,7 +153,7 @@ describe("the engagement rate of several posts", () => {
   const lucky = (id: string, days: number) => post(id, { connected_account_id: "tiny", likes: 63, published_at: ago(days), format: "video" });
   const dash = buildDashboard({
     now: NOW, days: 30, accounts: two, followers: counts, history: [], refreshesUsed: 0,
-    posts: [big("b1", 2), big("b2", 2), big("b3", 2), big("b4", 2), lucky("t1", 2)],
+    posts: [big("b1", 9), big("b2", 9), big("b3", 9), big("b4", 9), lucky("t1", 9)],
     previousPosts: [big("o1", 40), lucky("o2", 40), lucky("o3", 41)],
     knownFrom: [{ connected_account_id: "big", from: NOW - 80 * DAY }, { connected_account_id: "tiny", from: NOW - 80 * DAY }],
   });
@@ -139,9 +162,9 @@ describe("the engagement rate of several posts", () => {
     // 163 engagements over 20,012 followers reached. A plain average of the posts' rates is 105%.
     expect(dash.summary.engagement_rate).toBe(0.0081);
     expect(dash.posts.find((p) => p.destination_id === "t1")!.engagement_rate).toBe(5.25); // the post's own rate stays
-    expect(dash.weekly.at(-1)!.engagement_rate).toBe(0.0081);
+    expect(dash.weekly.at(-2)!.engagement_rate).toBe(0.0081); // the week before the one still running
     expect(dash.best_times).toEqual([{ hour_of_week_utc: 60, posts: 5, engagement_rate: 0.0081, engagements: 163, audience: 20012 }]);
-    expect(dash.cadence[0].buckets).toEqual([{ bucket: "3-5", weeks: 1, engagement_rate: 0.0081 }]);
+    expect(dash.cadence[0].buckets).toEqual([{ bucket: "3-5", weeks: 1, posts: 5, engagement_rate: 0.0081 }]);
   });
 
   it("leaves one account's rate as the average of its posts", () => {

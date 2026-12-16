@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildDashboard, type PostRow } from "../../../../../backend/lib/analytics-dashboard";
 import { AccountTable, AnalyticsView, type AnalyticsData, type Tab } from "./analytics-view";
@@ -346,11 +346,45 @@ describe("a page that explains itself", () => {
     expect(screen.getByText(/38% engagement rate from 1 post, too few to rely on yet/)).toBeInTheDocument();
   });
 
-  it("says how often to post in plain words", () => {
+  it("says how often to post in plain words, from whole weeks only", () => {
+    // Every post here went out in the week still running: there is no whole week to go by.
     show("best-times");
+    expect(within(screen.getByText("How often to post").closest("section")!).getByText(/needs at least one whole week, Monday to Sunday/)).toBeInTheDocument();
+    cleanup();
+
+    // Three whole weeks: two with one post, one with three (one of them without numbers yet).
+    const at = (days: number) => new Date(NOW - days * DAY).toISOString();
+    const whole = buildDashboard({
+      now: NOW, days: 30, refreshesUsed: 0, history: [], followers,
+      accounts: [{ id: "a", platform: "instagram", display_name: "Aki", handle: "sirakinb", avatar_url: null }],
+      posts: [
+        row("w1", { connected_account_id: "a", likes: 30, published_at: at(22) }),
+        row("w2", { connected_account_id: "a", likes: 50, published_at: at(15) }),
+        row("w3a", { connected_account_id: "a", likes: 10, published_at: at(8) }),
+        row("w3b", { connected_account_id: "a", likes: 10, published_at: at(7) }),
+        row("w3c", { connected_account_id: "a", likes: undefined, comments: undefined, published_at: at(6) }),
+        row("now", { connected_account_id: "a", likes: 900, published_at: at(1) }), // this week is still running: left out
+      ],
+    });
+    const data: AnalyticsData = { ...whole, period: "last_30_days", platforms: [{ platform: "instagram", platform_name: "Instagram" }] };
+    render(<AnalyticsView data={{ ...data, posts: [] }} postCount={data.posts.length} tab="best-times" query={{ tab: "best-times" }} posts={data.posts} topPosts={data.posts} showSources={false} />);
     const card = screen.getByText("How often to post").closest("section")!;
     expect(within(card).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Posts in a week", "Weeks like that", "Engagement rate"]);
-    expect(within(card).getByText("3 to 5 posts")).toBeInTheDocument();
+    const line = (label: string) => within(card).getByText(label).closest("tr")!;
+    expect(within(line("1 to 2 posts")).getByText("2")).toBeInTheDocument(); // two weeks like that
+    expect(within(line("3 to 5 posts")).getByText("1")).toBeInTheDocument(); // the unrated post still makes it a 3-post week
+    // Only a group with at least two weeks behind it is called the best.
+    expect(within(line("1 to 2 posts")).getByText("Best so far")).toBeInTheDocument();
+    expect(within(line("3 to 5 posts")).queryByText("Best so far")).toBeNull();
+  });
+
+  it("says when a weekly bar holds only part of a week", () => {
+    show("overview", 7);
+    const card = screen.getByText("Posts per week").closest("section")!;
+    fireEvent.keyDown(within(card).getByRole("img"), { key: "Home" });
+    expect(within(card).getByRole("status").textContent).toContain("(only partly in this period)");
+    fireEvent.keyDown(within(card).getByRole("img"), { key: "End" });
+    expect(within(card).getByRole("status").textContent).toContain("(so far)");
   });
 });
 
@@ -378,6 +412,24 @@ describe("this period against the one before", () => {
     expect(screen.getByText(/cover 1 of 2 accounts\. Left out, because their numbers don't go back far enough yet: Post Social \(@postsocial\.ai\)\./)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "About Engagements" }));
     expect(screen.getByRole("tooltip").textContent).toMatch(/it was 50, against 56 now for the same account\./);
+  });
+
+  it("doesn't call a drop over a short period a loss: the newest posts are still collecting", () => {
+    const at = (days: number) => new Date(NOW - days * DAY).toISOString();
+    const built = buildDashboard({
+      now: NOW, days: 7, refreshesUsed: 0, history: [], accounts: [accounts[0]], followers,
+      posts: [row("n1", { connected_account_id: "a", likes: 40, views: 1500, published_at: at(1), source: "official" })],
+      previousPosts: [row("o1", { connected_account_id: "a", likes: 50, views: 1000, published_at: at(9), source: "official" }), row("o2", { connected_account_id: "a", likes: 0, views: 0, published_at: at(10), source: "official" })],
+      knownFrom: [{ connected_account_id: "a", from: NOW - 80 * DAY }],
+    });
+    const data: AnalyticsData = { ...built, period: "last_7_days", platforms: [{ platform: "instagram", platform_name: "Instagram" }] };
+    render(<AnalyticsView data={{ ...data, posts: [] }} postCount={data.posts.length} tab="overview" query={{}} posts={data.posts} topPosts={data.posts} showSources={false} />);
+    // Engagements went from 50 to 40: said without the red, and with the reason.
+    const drop = screen.getByText("−20% against the 7 days before. Newer posts are still collecting.");
+    expect(drop.className).toContain("text-ps-muted");
+    // A rise is a rise, and a change in how many posts went out is not about collecting.
+    expect(screen.getByText("+50% against the 7 days before").className).toContain("text-ps-live-text");
+    expect(screen.getByText("−50% against the 7 days before").className).toContain("text-ps-failed-text"); // posts: 1 against 2
   });
 
   it("says so when there is nothing to compare with yet", () => {

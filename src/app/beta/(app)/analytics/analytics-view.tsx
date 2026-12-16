@@ -178,7 +178,14 @@ function Overview({ data, topPosts, showSources, manageIn, handles }: { data: An
   const before = `the ${data.days} days before`;
   const earlierRange = useEarlierRange(data.days, c?.period_start, c?.period_end);
   type Total = keyof NonNullable<typeof c>["current"];
-  const moved = (key: Total) => (c ? versus(c.current[key], c.previous[key], data.days, key === "engagement_rate") : null);
+  // Over a short period the newest posts are still collecting engagement while the earlier
+  // period's have finished, so a drop in anything but the number of posts may be only that:
+  // it is said in plain colour, with the reason, instead of as a loss.
+  const moved = (key: Total) => {
+    const m = c ? versus(c.current[key], c.previous[key], data.days, key === "engagement_rate") : null;
+    if (!m || !c?.still_collecting || key === "posts" || m.tone !== "down") return m;
+    return { text: `${m.text}. Newer posts are still collecting.`, tone: "same" as const };
+  };
   // What the comparison is made of, for a number's info: the earlier figure, and this period's
   // for the same accounts when some accounts are left out of it.
   const basis = (key: Total) => {
@@ -309,6 +316,7 @@ export function EngagementChart({ weekly, hasViews }: { weekly: AnalyticsData["w
   const postsIn = (w: Week) => Object.values(w.posts_by_platform).reduce((a, b) => a + b, 0);
   const bars: WeekBar[] = weekly.map((w) => ({
     week_start: w.week_start,
+    cut: w.cut,
     aria: label(w),
     top: show(total(w)),
     ...(measure === "engagements"
@@ -359,6 +367,7 @@ function PostsPerWeek({ data }: { data: AnalyticsData }) {
   if (!data.posts_by_platform.length) return <Empty>No posts in this period yet.</Empty>;
   const bars: WeekBar[] = data.weekly.map((w) => ({
     week_start: w.week_start,
+    cut: w.cut,
     aria: `Week of ${day(w.week_start)}: ${sum(w)} post${sum(w) === 1 ? "" : "s"}`,
     top: count(sum(w)),
     parts: data.posts_by_platform.map((p) => ({ label: p.platform_name, value: w.posts_by_platform[p.platform] ?? 0, color: PLATFORM_COLORS[p.platform] })),
@@ -830,10 +839,10 @@ function BestTimes({ data, onePlatform }: { data: AnalyticsData; onePlatform: bo
             <p className="px-4 pb-3 text-[11px] text-ps-subtle">Engagement rate of each kind of post.</p>
           </Card>
         )}
-        {data.cadence.length > 0 && (
+        {(data.cadence.length > 0 || data.posts_by_platform.length > 0) && (
           <Card>
-            <CardHeader title="How often to post" info={`Your weeks in ${span}, grouped by how many posts went out on a platform that week. The percentage is the engagement rate of the posts from those weeks. If busier weeks show a lower rate, each post got less attention. A group with only a week or two is a hint, not a rule.`} action={<Period days={data.days} />} />
-            <Cadence cadence={data.cadence} />
+            <CardHeader title="How often to post" info={`The whole weeks (Monday to Sunday) in ${span}, grouped by how many posts went out on a platform that week. Weeks the period cuts short are left out, because their count is only part of a week. The percentage is the engagement rate of the posts from those weeks. If busier weeks show a lower rate, each post got less attention. A group needs at least two weeks before it is called the best.`} action={<Period days={data.days} />} />
+            {data.cadence.length > 0 ? <Cadence cadence={data.cadence} /> : <Empty>This needs at least one whole week, Monday to Sunday, with posts in it. Pick a longer period.</Empty>}
           </Card>
         )}
       </div>
@@ -855,7 +864,9 @@ function Cadence({ cadence }: { cadence: AnalyticsData["cadence"] }) {
           </tr>
         </thead>
         {cadence.map((c) => {
-          const top = c.buckets.length > 1 ? Math.max(...c.buckets.map((b) => b.engagement_rate)) : null;
+          // "Best" needs something to be best of, and more than one week behind it.
+          const solid = c.buckets.filter((b) => b.weeks >= 2);
+          const top = c.buckets.length > 1 && solid.length ? Math.max(...solid.map((b) => b.engagement_rate)) : null;
           return (
             <tbody key={c.platform} className="border-t border-ps-fg/[0.06]">
               <tr>
@@ -868,7 +879,7 @@ function Cadence({ cadence }: { cadence: AnalyticsData["cadence"] }) {
                   <td className="py-1 pl-6 text-ps-muted">{CADENCE_LABELS[b.bucket] ?? b.bucket}</td>
                   <td className="px-3 py-1 text-right tabular-nums text-ps-muted">{b.weeks}</td>
                   <td className="py-1 text-right tabular-nums text-ps-text">
-                    {top !== null && top > 0 && b.engagement_rate === top && <span className="mr-2 text-[11px] text-ps-live-text">Best so far</span>}
+                    {top !== null && top > 0 && b.weeks >= 2 && b.engagement_rate === top && <span className="mr-2 text-[11px] text-ps-live-text">Best so far</span>}
                     {percent(b.engagement_rate)}
                   </td>
                 </tr>

@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-16T07:15:00-05:00",
+    kind: "Improved",
+    title: "Analytics: fairer comparisons over short periods",
+    body: "Over 7 or 15 days, your newest posts are still collecting likes and views while the period before has finished, so a drop could be nothing more than that. Such a drop is now shown in plain colour with the reason beside it, instead of in red. Weekly bars say when the period holds only part of a week. And \"How often to post\" now goes by whole weeks only, counts every post in them, and calls a group the best only when at least two weeks are behind it.",
+  },
+  {
     at: "2026-12-16T06:30:00-05:00",
     kind: "Fixed",
     title: "Analytics: older posts, deleted posts and accounts that stopped updating",

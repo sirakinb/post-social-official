@@ -258,6 +258,9 @@ export function buildDashboard(input: {
     const total = (key: Counter) => inWeek.reduce((t, p) => t + (p.stats[key] ?? 0), 0);
     return {
       week_start: isoDay(w),
+      // A week the period only holds part of: it began before the period did ("start"), or is
+      // still running ("end"). Its bar is lower than a whole week's for that reason alone.
+      cut: w < since && w + 7 * DAY > now ? ("both" as const) : w < since ? ("start" as const) : w + 7 * DAY > now ? ("end" as const) : null,
       likes: total("likes"),
       comments: total("comments"),
       shares: total("shares") + total("reposts") + total("quotes"),
@@ -356,23 +359,26 @@ export function buildDashboard(input: {
   for (const p of rated(posts)) byFormat.set(p.format, [...(byFormat.get(p.format) ?? []), p]);
   const formats = [...byFormat.entries()].map(([format, list]) => ({ format, posts: list.length, engagement_rate: rateOf(list)! })).sort((a, b) => b.engagement_rate - a.engagement_rate);
 
-  // How often to post: weeks grouped by how many posts went out on a platform that week.
+  // How often to post: whole weeks (Monday to Sunday, UTC) grouped by how many posts went out
+  // on a platform that week. A week the period cuts short would be sorted by a count that is
+  // only part of it, so those are left out, and every post counts toward the size of its week,
+  // rated or not. The rate is that of the rated posts from those weeks.
+  const wholeWeek = (w: number) => w >= since && w + 7 * DAY <= now;
   const cadence = postsByPlatform.map(({ platform, platform_name }) => {
     const byWeek = new Map<number, typeof posts>();
-    for (const p of rated(posts)) {
+    for (const p of posts) {
       if (p.platform !== platform) continue;
       const w = weekStart(Date.parse(p.published_at));
-      byWeek.set(w, [...(byWeek.get(w) ?? []), p]);
+      if (wholeWeek(w)) byWeek.set(w, [...(byWeek.get(w) ?? []), p]);
     }
-    const buckets = new Map<string, typeof posts>();
-    for (const list of byWeek.values()) {
-      const bucket = cadenceBucket(list.length);
-      buckets.set(bucket, [...(buckets.get(bucket) ?? []), ...list]);
-    }
+    const lists = [...byWeek.values()];
     return {
       platform,
       platform_name,
-      buckets: CADENCE_BUCKETS.filter((b) => buckets.has(b)).map((b) => ({ bucket: b, weeks: [...byWeek.values()].filter((l) => cadenceBucket(l.length) === b).length, engagement_rate: rateOf(buckets.get(b)!)! })),
+      buckets: CADENCE_BUCKETS.map((b) => {
+        const weeksIn = lists.filter((l) => cadenceBucket(l.length) === b);
+        return { bucket: b, weeks: weeksIn.length, posts: weeksIn.flat().length, engagement_rate: rateOf(weeksIn.flat()) };
+      }).filter((b): b is typeof b & { engagement_rate: number } => b.weeks > 0 && b.engagement_rate !== null),
     };
   }).filter((c) => c.buckets.length);
 
@@ -387,6 +393,9 @@ export function buildDashboard(input: {
         period_start: isoDay(earlier),
         period_end: isoDay(since),
         accounts: compared.size,
+        // The newest posts are still collecting engagement while the earlier period's have
+        // finished, so over a short period a drop in engagement or views may be only that.
+        still_collecting: days < 30,
         // Why each is left out: its numbers stopped coming in ("not_read": reconnect it), or
         // they don't go back far enough yet ("too_new").
         left_out: accounts.filter((a) => !compared.has(a.id)).map((a) => ({ id: a.id, platform: a.platform, name: a.name, handle: a.handle, reason: a.needs_reconnecting || a.read_stale ? ("not_read" as const) : ("too_new" as const) })),
