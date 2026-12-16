@@ -750,14 +750,33 @@ export function bestTimeGrid(times: AnalyticsData["best_times"], offsetMinutes: 
   return new Map([...cells].map(([key, c]) => [key, { posts: c.posts, rate: c.audience ? c.engagements / c.audience : 0 }]));
 }
 
+// The same slots from each post's own moment, in the viewer's time zone: the browser knows
+// which side of a clock change every post fell on, which one offset for them all can't.
+export function localTimeGrid(times: Array<[number, number, number]>) {
+  const cells = new Map<string, { posts: number; engagements: number; audience: number }>();
+  for (const [at, engagements, audience] of times) {
+    const d = new Date(at * 1000);
+    const key = `${(d.getDay() + 6) % 7}:${Math.floor(d.getHours() / 3)}`;
+    const cell = cells.get(key) ?? { posts: 0, engagements: 0, audience: 0 };
+    cell.posts += 1;
+    cell.engagements += engagements;
+    cell.audience += audience;
+    cells.set(key, cell);
+  }
+  return new Map([...cells].map(([key, c]) => [key, { posts: c.posts, rate: c.audience ? c.engagements / c.audience : 0 }]));
+}
+
 function BestTimes({ data, onePlatform }: { data: AnalyticsData; onePlatform: boolean }) {
   const offset = useOffset();
   const zone = useZone();
-  const grid = bestTimeGrid(data.best_times, offset);
+  const inBrowser = useInBrowser();
+  const grid = inBrowser && data.rated_times ? localTimeGrid(data.rated_times) : bestTimeGrid(data.best_times, offset);
   const [at, setAt] = useState<string | null>(null);
-  // Shade by rank, not by size: one very high slot would otherwise leave all the others looking alike.
-  const ranked = [...new Set([...grid.values()].map((c) => c.rate))].sort((a, b) => a - b);
-  const shade = (rate: number) => (ranked.length > 1 ? 0.16 + 0.74 * (ranked.indexOf(rate) / (ranked.length - 1)) : 0.9);
+  // Shade by rank, not by size: one very high slot would otherwise leave all the others looking
+  // alike. Only slots with enough posts are ranked; one lucky post must not be the brightest
+  // box on the page, so a slot with fewer is pale whatever its rate.
+  const ranked = [...new Set([...grid.values()].filter((c) => c.posts >= ENOUGH_POSTS).map((c) => c.rate))].sort((a, b) => a - b);
+  const shade = (cell: { posts: number; rate: number }) => (cell.posts < ENOUGH_POSTS ? 0.08 : ranked.length > 1 ? 0.28 + 0.62 * (ranked.indexOf(cell.rate) / (ranked.length - 1)) : 0.9);
   const slots = [...grid.entries()];
   const steady = slots.filter(([, c]) => c.posts >= ENOUGH_POSTS);
   const best = (steady.length ? steady : slots).sort((a, b) => b[1].rate - a[1].rate)[0];
@@ -767,7 +786,7 @@ function BestTimes({ data, onePlatform }: { data: AnalyticsData; onePlatform: bo
   return (
     <>
       <Card>
-        <CardHeader title="When your posts do best" info={`Each box is a three-hour slot on a day of the week. Its number is the engagement rate of the posts you published in that slot in ${span}. Brighter boxes did better, and empty boxes had no posts. ${RATE}`} action={<Period days={data.days} />} />
+        <CardHeader title="When your posts do best" info={`Each box is a three-hour slot on a day of the week. Its number is the engagement rate of the posts you published in that slot in ${span}. Brighter boxes did better. A pale box has fewer than ${ENOUGH_POSTS} posts, too few to rank, and an empty box has none. ${RATE}`} action={<Period days={data.days} />} />
         {grid.size ? (
           <div className="px-4 py-4">
             {best && (
@@ -797,10 +816,14 @@ function BestTimes({ data, onePlatform }: { data: AnalyticsData; onePlatform: bo
                             aria-label={cell ? `${name(key, DAY_NAMES)}: ${percent(cell.rate)} from ${posted(cell.posts)}` : `${name(key, DAY_NAMES)}: no posts`}
                             onPointerEnter={() => setAt(cell ? key : null)}
                             onPointerDown={() => setAt(cell ? key : null)}
-                            className={cn("h-8 rounded-md bg-ps-segment text-center tabular-nums", at === key && "outline outline-1 outline-ps-fg/40")}
+                            // Reachable with the Tab key too, so the post count isn't mouse-only.
+                            tabIndex={cell ? 0 : undefined}
+                            onFocus={() => cell && setAt(key)}
+                            onBlur={() => setAt((now) => (now === key ? null : now))}
+                            className={cn("h-8 rounded-md bg-ps-segment text-center tabular-nums focus-visible:outline focus-visible:outline-1 focus-visible:outline-ps-fg/60", at === key && "outline outline-1 outline-ps-fg/40")}
                           >
                             {cell && (
-                              <span className="flex h-full w-full items-center justify-center rounded-md text-ps-text" style={{ background: `rgb(var(--ps-plum) / ${shade(cell.rate).toFixed(2)})` }}>
+                              <span className={cn("flex h-full w-full items-center justify-center rounded-md", cell.posts < ENOUGH_POSTS ? "text-ps-subtle" : "text-ps-text")} style={{ background: `rgb(var(--ps-plum) / ${shade(cell).toFixed(2)})` }}>
                                 {percent(cell.rate)}
                               </span>
                             )}

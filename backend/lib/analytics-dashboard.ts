@@ -441,6 +441,11 @@ export function buildDashboard(input: {
     accounts,
     posts,
     best_times: bestTimes,
+    // Each rated post as [published (seconds since 1970, UTC), engagements, audience], so the
+    // page can put it in the hour it went out in the viewer's own time. An hour of the week
+    // in UTC can't be turned into local time across a clock change: a post made at 9 every
+    // morning would land in two slots.
+    rated_times: rated(posts).map((p) => [Math.floor(Date.parse(p.published_at) / 1000), p.engagements, p.audience ?? 0] as [number, number, number]),
     formats,
     cadence,
     build_up: buildUpCurve(input.posts, input.history),

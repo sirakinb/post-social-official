@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildDashboard, type PostRow } from "../../../../../backend/lib/analytics-dashboard";
-import { AccountTable, AnalyticsView, type AnalyticsData, type Tab } from "./analytics-view";
+import { AccountTable, AnalyticsView, localTimeGrid, type AnalyticsData, type Tab } from "./analytics-view";
 
 const NOW = Date.parse("2026-10-16T12:00:00Z");
 const DAY = 86_400_000;
@@ -517,6 +517,49 @@ describe("accounts whose other posts aren't read", () => {
     expect(screen.getByText("Account activity").closest("section")!.textContent).not.toContain("Not listed");
     fireEvent.click(screen.getByRole("button", { name: "About Posts" }));
     expect(screen.getByRole("tooltip").textContent).not.toContain("only posts made in Post Social");
+  });
+});
+
+describe("best times in the viewer's own time", () => {
+  it("puts each post in the hour it went out locally, on either side of a clock change", () => {
+    const before = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      // 9:00 in New York on two Tuesdays: Oct 27 (13:00 UTC, daylight time) and Nov 3 (14:00 UTC, standard time).
+      const at = (iso: string) => Math.floor(Date.parse(iso) / 1000);
+      if (new Date("2026-11-03T14:00:00Z").getHours() !== 9) return; // this runtime can't change time zone: nothing to check
+      const grid = localTimeGrid([[at("2026-10-27T13:00:00Z"), 10, 1000], [at("2026-11-03T14:00:00Z"), 30, 1000]]);
+      // One slot, Tuesday 9 AM to 12 PM, with both posts: one UTC offset for both would split them.
+      expect([...grid.entries()]).toEqual([["1:3", { posts: 2, rate: 0.02 }]]);
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
+  });
+
+  it("keeps a slot with too few posts pale, however high its rate, and lets the keyboard reach it", () => {
+    const at = (days: number, hour: number) => { const d = new Date(NOW - days * DAY); d.setHours(hour, 0, 0, 0); return d.toISOString(); };
+    const built = buildDashboard({
+      now: NOW, days: 30, refreshesUsed: 0, history: [],
+      accounts: [{ id: "ig", platform: "instagram", display_name: "Maker IG", handle: "maker", avatar_url: null }],
+      followers: [{ connected_account_id: "ig", day: "2026-09-01", followers: 1000, source: "official" }],
+      posts: [
+        row("s1", { likes: 10, published_at: at(8, 10) }), row("s2", { likes: 10, published_at: at(15, 10) }), row("s3", { likes: 10, published_at: at(22, 10) }),
+        row("lucky", { likes: 400, published_at: at(9, 19) }),
+      ],
+    });
+    const d: AnalyticsData = { ...built, period: "last_30_days", platforms: [{ platform: "instagram", platform_name: "Instagram" }] };
+    render(<AnalyticsView data={{ ...d, posts: [] }} postCount={d.posts.length} tab="best-times" query={{ tab: "best-times" }} posts={d.posts} topPosts={d.posts} showSources={false} />);
+    const lucky = screen.getByRole("cell", { name: /: 40% from 1 post$/ });
+    const steady = screen.getByRole("cell", { name: /: 1\.0% from 3 posts$/ });
+    const alpha = (cell: HTMLElement) => Number(/\/ ([\d.]+)\)/.exec(cell.querySelector("span")!.getAttribute("style") ?? "")![1]);
+    expect(alpha(lucky)).toBeLessThan(alpha(steady));
+    expect(lucky.querySelector("span")!.className).toContain("text-ps-subtle");
+    expect(screen.getByText(/Your best slot so far is/).textContent).toMatch(/at 1\.0% engagement rate from 3 posts/);
+    // Tab reaches a box and reads it out, like pointing at it.
+    expect(lucky).toHaveAttribute("tabindex", "0");
+    fireEvent.focus(lucky);
+    expect(screen.getByText(/40% engagement rate from 1 post, too few to rely on yet/)).toBeInTheDocument();
   });
 });
 

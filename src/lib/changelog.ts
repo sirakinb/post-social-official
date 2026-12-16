@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-16T07:45:00-05:00",
+    kind: "Improved",
+    title: "Best times no longer led by one lucky post",
+    body: "On the best times grid, a slot with only one or two posts could be the brightest box on the page while the sentence above named a different best slot. Slots with fewer than three posts are now pale, whatever their rate. Each post is also placed by the hour it went out in your own time, so a clock change no longer splits a regular posting time into two slots, and the boxes can be reached with the Tab key.",
+  },
+  {
     at: "2026-12-16T07:30:00-05:00",
     kind: "Fixed",
     title: "Engagement rate uses the followers you had at the time",
