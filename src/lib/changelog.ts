@@ -14,6 +14,36 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-16T08:00:00-05:00",
+    kind: "Fixed",
+    title: "Account activity fills in days it missed",
+    body: "Instagram, Facebook and Threads account numbers were read one day at a time, for yesterday only. A day when that read failed was never asked for again, so a 30-day total could quietly cover fewer days. Each read now also asks for up to three days of the last week that are missing, and a second read of a day never blanks a number the first one saved.",
+  },
+  {
+    at: "2026-12-16T07:45:00-05:00",
+    kind: "Improved",
+    title: "Best times no longer led by one lucky post",
+    body: "On the best times grid, a slot with only one or two posts could be the brightest box on the page while the sentence above named a different best slot. Slots with fewer than three posts are now pale, whatever their rate. Each post is also placed by the hour it went out in your own time, so a clock change no longer splits a regular posting time into two slots, and the boxes can be reached with the Tab key.",
+  },
+  {
+    at: "2026-12-16T07:30:00-05:00",
+    kind: "Fixed",
+    title: "Engagement rate uses the followers you had at the time",
+    body: "A post's engagement rate used to be its engagements divided by the followers your account has today. On an account that is growing, that made older posts look weaker than they were, and the weekly chart climb for no other reason. Each post is now divided by the followers the account had on the day it went out.",
+  },
+  {
+    at: "2026-12-16T07:15:00-05:00",
+    kind: "Improved",
+    title: "Analytics: fairer comparisons over short periods",
+    body: "Over 7 or 15 days, your newest posts are still collecting likes and views while the period before has finished, so a drop could be nothing more than that. Such a drop is now shown in plain colour with the reason beside it, instead of in red. Weekly bars say when the period holds only part of a week. And \"How often to post\" now goes by whole weeks only, counts every post in them, and calls a group the best only when at least two weeks are behind it.",
+  },
+  {
+    at: "2026-12-16T06:30:00-05:00",
+    kind: "Fixed",
+    title: "Analytics: older posts, deleted posts and accounts that stopped updating",
+    body: "Four fixes from a full check of Analytics. Posts older than 30 days when an account was first read had no views, reach or, on Threads, any numbers at all: they are now filled in, and every older post is read again each week. A post you deleted on its platform no longer counts in your totals. A read the platform refused no longer blanks numbers that were already there, and a post is only treated as deleted once its platform has said so twice, a day apart. And the Accounts table now says when an account needs reconnecting, when its numbers were last read if that was days ago, and which day an old follower count is from.",
+  },
+  {
     at: "2026-12-16T05:30:00-05:00",
     kind: "New",
     title: "Analytics count every post on your X account",

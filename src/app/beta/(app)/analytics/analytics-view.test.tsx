@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildDashboard, type PostRow } from "../../../../../backend/lib/analytics-dashboard";
-import { AccountTable, AnalyticsView, type AnalyticsData, type Tab } from "./analytics-view";
+import { AccountTable, AnalyticsView, localTimeGrid, type AnalyticsData, type Tab } from "./analytics-view";
 
 const NOW = Date.parse("2026-10-16T12:00:00Z");
 const DAY = 86_400_000;
@@ -135,6 +135,16 @@ describe("Analytics page", () => {
   it("shows the Data column on dev and to admins", () => {
     view("overview", true);
     expect(screen.getByRole("columnheader", { name: "Data" })).toBeInTheDocument();
+  });
+
+  it("a post whose numbers haven't been read says so, and still counts as a post", () => {
+    const built = buildDashboard({ now: NOW, days: 30, refreshesUsed: 0, history: [], accounts: [{ id: "ig", platform: "instagram", display_name: "Maker IG", handle: "maker", avatar_url: null }], followers: [],
+      posts: [row("read", { likes: 4 }), row("unread", { fetched_at: null, caption: "Just went out" })] });
+    const d: AnalyticsData = { ...built, period: "last_30_days", platforms: [{ platform: "instagram", platform_name: "Instagram" }] };
+    render(<AnalyticsView data={{ ...d, posts: [] }} postCount={d.posts.length} tab="posts" query={{ tab: "posts" }} posts={d.posts} topPosts={d.posts} showSources={false} />);
+    expect(screen.getByText("Posts · 2")).toBeTruthy();
+    expect(within(screen.getByText("Just went out").closest("li")!).getByText("No numbers read yet")).toBeTruthy();
+    expect(screen.getAllByText("No numbers read yet")).toHaveLength(1);
   });
 
   it("each post lists only its own platform's results", () => {
@@ -295,7 +305,7 @@ describe("a page that explains itself", () => {
     }
     expect(screen.queryByRole("tooltip")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "About Accounts" }));
-    expect(screen.getByRole("tooltip").textContent).toMatch(/Followers is today's count.*cover the last 30 days/);
+    expect(screen.getByRole("tooltip").textContent).toMatch(/Followers is the latest count, today's unless it says otherwise.*cover the last 30 days/);
     fireEvent.keyDown(screen.getByRole("button", { name: "About Accounts" }), { key: "Escape" });
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
@@ -341,16 +351,50 @@ describe("a page that explains itself", () => {
     // One post at 40% (the small account) loses to three posts averaging 0.3% (the big one).
     expect(screen.getByText(/Your best slot so far is/).textContent).toMatch(/at 0\.3% engagement rate from 3 posts/);
     expect(screen.getByText(/Pick a platform at the top to see its own best times/)).toBeInTheDocument();
-    const lucky = screen.getByRole("cell", { name: /: 38% from 1 post$/ });
+    const lucky = screen.getByRole("cell", { name: /: 40% from 1 post$/ });
     fireEvent.pointerEnter(lucky);
-    expect(screen.getByText(/38% engagement rate from 1 post, too few to rely on yet/)).toBeInTheDocument();
+    expect(screen.getByText(/40% engagement rate from 1 post, too few to rely on yet/)).toBeInTheDocument();
   });
 
-  it("says how often to post in plain words", () => {
+  it("says how often to post in plain words, from whole weeks only", () => {
+    // Every post here went out in the week still running: there is no whole week to go by.
     show("best-times");
+    expect(within(screen.getByText("How often to post").closest("section")!).getByText(/needs at least one whole week, Monday to Sunday/)).toBeInTheDocument();
+    cleanup();
+
+    // Three whole weeks: two with one post, one with three (one of them without numbers yet).
+    const at = (days: number) => new Date(NOW - days * DAY).toISOString();
+    const whole = buildDashboard({
+      now: NOW, days: 30, refreshesUsed: 0, history: [], followers,
+      accounts: [{ id: "a", platform: "instagram", display_name: "Aki", handle: "sirakinb", avatar_url: null }],
+      posts: [
+        row("w1", { connected_account_id: "a", likes: 30, published_at: at(22) }),
+        row("w2", { connected_account_id: "a", likes: 50, published_at: at(15) }),
+        row("w3a", { connected_account_id: "a", likes: 10, published_at: at(8) }),
+        row("w3b", { connected_account_id: "a", likes: 10, published_at: at(7) }),
+        row("w3c", { connected_account_id: "a", likes: undefined, comments: undefined, published_at: at(6) }),
+        row("now", { connected_account_id: "a", likes: 900, published_at: at(1) }), // this week is still running: left out
+      ],
+    });
+    const data: AnalyticsData = { ...whole, period: "last_30_days", platforms: [{ platform: "instagram", platform_name: "Instagram" }] };
+    render(<AnalyticsView data={{ ...data, posts: [] }} postCount={data.posts.length} tab="best-times" query={{ tab: "best-times" }} posts={data.posts} topPosts={data.posts} showSources={false} />);
     const card = screen.getByText("How often to post").closest("section")!;
     expect(within(card).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Posts in a week", "Weeks like that", "Engagement rate"]);
-    expect(within(card).getByText("3 to 5 posts")).toBeInTheDocument();
+    const line = (label: string) => within(card).getByText(label).closest("tr")!;
+    expect(within(line("1 to 2 posts")).getByText("2")).toBeInTheDocument(); // two weeks like that
+    expect(within(line("3 to 5 posts")).getByText("1")).toBeInTheDocument(); // the unrated post still makes it a 3-post week
+    // Only a group with at least two weeks behind it is called the best.
+    expect(within(line("1 to 2 posts")).getByText("Best so far")).toBeInTheDocument();
+    expect(within(line("3 to 5 posts")).queryByText("Best so far")).toBeNull();
+  });
+
+  it("says when a weekly bar holds only part of a week", () => {
+    show("overview", 7);
+    const card = screen.getByText("Posts per week").closest("section")!;
+    fireEvent.keyDown(within(card).getByRole("img"), { key: "Home" });
+    expect(within(card).getByRole("status").textContent).toContain("(only partly in this period)");
+    fireEvent.keyDown(within(card).getByRole("img"), { key: "End" });
+    expect(within(card).getByRole("status").textContent).toContain("(so far)");
   });
 });
 
@@ -378,6 +422,24 @@ describe("this period against the one before", () => {
     expect(screen.getByText(/cover 1 of 2 accounts\. Left out, because their numbers don't go back far enough yet: Post Social \(@postsocial\.ai\)\./)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "About Engagements" }));
     expect(screen.getByRole("tooltip").textContent).toMatch(/it was 50, against 56 now for the same account\./);
+  });
+
+  it("doesn't call a drop over a short period a loss: the newest posts are still collecting", () => {
+    const at = (days: number) => new Date(NOW - days * DAY).toISOString();
+    const built = buildDashboard({
+      now: NOW, days: 7, refreshesUsed: 0, history: [], accounts: [accounts[0]], followers,
+      posts: [row("n1", { connected_account_id: "a", likes: 40, views: 1500, published_at: at(1), source: "official" })],
+      previousPosts: [row("o1", { connected_account_id: "a", likes: 50, views: 1000, published_at: at(9), source: "official" }), row("o2", { connected_account_id: "a", likes: 0, views: 0, published_at: at(10), source: "official" })],
+      knownFrom: [{ connected_account_id: "a", from: NOW - 80 * DAY }],
+    });
+    const data: AnalyticsData = { ...built, period: "last_7_days", platforms: [{ platform: "instagram", platform_name: "Instagram" }] };
+    render(<AnalyticsView data={{ ...data, posts: [] }} postCount={data.posts.length} tab="overview" query={{}} posts={data.posts} topPosts={data.posts} showSources={false} />);
+    // Engagements went from 50 to 40: said without the red, and with the reason.
+    const drop = screen.getByText("−20% against the 7 days before. Newer posts are still collecting.");
+    expect(drop.className).toContain("text-ps-muted");
+    // A rise is a rise, and a change in how many posts went out is not about collecting.
+    expect(screen.getByText("+50% against the 7 days before").className).toContain("text-ps-live-text");
+    expect(screen.getByText("−50% against the 7 days before").className).toContain("text-ps-failed-text"); // posts: 1 against 2
   });
 
   it("says so when there is nothing to compare with yet", () => {
@@ -455,6 +517,95 @@ describe("accounts whose other posts aren't read", () => {
     expect(screen.getByText("Account activity").closest("section")!.textContent).not.toContain("Not listed");
     fireEvent.click(screen.getByRole("button", { name: "About Posts" }));
     expect(screen.getByRole("tooltip").textContent).not.toContain("only posts made in Post Social");
+  });
+});
+
+describe("best times in the viewer's own time", () => {
+  it("puts each post in the hour it went out locally, on either side of a clock change", () => {
+    const before = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      // 9:00 in New York on two Tuesdays: Oct 27 (13:00 UTC, daylight time) and Nov 3 (14:00 UTC, standard time).
+      const at = (iso: string) => Math.floor(Date.parse(iso) / 1000);
+      if (new Date("2026-11-03T14:00:00Z").getHours() !== 9) return; // this runtime can't change time zone: nothing to check
+      const grid = localTimeGrid([[at("2026-10-27T13:00:00Z"), 10, 1000], [at("2026-11-03T14:00:00Z"), 30, 1000]]);
+      // One slot, Tuesday 9 AM to 12 PM, with both posts: one UTC offset for both would split them.
+      expect([...grid.entries()]).toEqual([["1:3", { posts: 2, rate: 0.02 }]]);
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
+  });
+
+  it("keeps a slot with too few posts pale, however high its rate, and lets the keyboard reach it", () => {
+    const at = (days: number, hour: number) => { const d = new Date(NOW - days * DAY); d.setHours(hour, 0, 0, 0); return d.toISOString(); };
+    const built = buildDashboard({
+      now: NOW, days: 30, refreshesUsed: 0, history: [],
+      accounts: [{ id: "ig", platform: "instagram", display_name: "Maker IG", handle: "maker", avatar_url: null }],
+      followers: [{ connected_account_id: "ig", day: "2026-09-01", followers: 1000, source: "official" }],
+      posts: [
+        row("s1", { likes: 10, published_at: at(8, 10) }), row("s2", { likes: 10, published_at: at(15, 10) }), row("s3", { likes: 10, published_at: at(22, 10) }),
+        row("lucky", { likes: 400, published_at: at(9, 19) }),
+      ],
+    });
+    const d: AnalyticsData = { ...built, period: "last_30_days", platforms: [{ platform: "instagram", platform_name: "Instagram" }] };
+    render(<AnalyticsView data={{ ...d, posts: [] }} postCount={d.posts.length} tab="best-times" query={{ tab: "best-times" }} posts={d.posts} topPosts={d.posts} showSources={false} />);
+    const lucky = screen.getByRole("cell", { name: /: 40% from 1 post$/ });
+    const steady = screen.getByRole("cell", { name: /: 1\.0% from 3 posts$/ });
+    const alpha = (cell: HTMLElement) => Number(/\/ ([\d.]+)\)/.exec(cell.querySelector("span")!.getAttribute("style") ?? "")![1]);
+    expect(alpha(lucky)).toBeLessThan(alpha(steady));
+    expect(lucky.querySelector("span")!.className).toContain("text-ps-subtle");
+    expect(screen.getByText(/Your best slot so far is/).textContent).toMatch(/at 1\.0% engagement rate from 3 posts/);
+    // Tab reaches a box and reads it out, like pointing at it.
+    expect(lucky).toHaveAttribute("tabindex", "0");
+    fireEvent.focus(lucky);
+    expect(screen.getByText(/40% engagement rate from 1 post, too few to rely on yet/)).toBeInTheDocument();
+  });
+});
+
+describe("numbers that have stopped coming in", () => {
+  const accounts = [
+    { id: "ig", platform: "instagram" as const, display_name: "Maker IG", handle: "maker", avatar_url: null, health: "connected" },
+    { id: "tt", platform: "tiktok" as const, display_name: "Maker TT", handle: "makertt", avatar_url: null, health: "needs_attention" },
+    { id: "th", platform: "threads" as const, display_name: "Maker TH", handle: "makerth", avatar_url: null, health: "connected" },
+  ];
+  const built = buildDashboard({
+    now: NOW, days: 30, refreshesUsed: 0, history: [], accounts,
+    followers: [
+      { connected_account_id: "ig", day: "2026-10-16", followers: 1000, source: "official" },
+      { connected_account_id: "tt", day: "2026-10-06", followers: 400, source: "public" },
+      { connected_account_id: "th", day: "2026-10-15", followers: 90, source: "official" },
+    ],
+    posts: [row("ig1", { likes: 40 })],
+    previousPosts: [row("ig0", { likes: 30, published_at: new Date(NOW - 40 * DAY).toISOString() })],
+    knownFrom: [
+      { connected_account_id: "ig", from: NOW - 80 * DAY, read: true, last_read_at: new Date(NOW).toISOString(), stale: false },
+      { connected_account_id: "tt", from: null, read: true, last_read_at: new Date(NOW - 9 * DAY).toISOString(), stale: true },
+      { connected_account_id: "th", from: null, read: true, last_read_at: new Date(NOW - 5 * DAY).toISOString(), stale: true },
+    ],
+  });
+  const stale: AnalyticsData = { ...built, period: "last_30_days", platforms: [{ platform: "instagram", platform_name: "Instagram" }, { platform: "tiktok", platform_name: "TikTok" }, { platform: "threads", platform_name: "Threads" }] };
+  const show = () => render(<AnalyticsView data={{ ...stale, posts: [] }} postCount={stale.posts.length} tab="overview" query={{}} posts={stale.posts} topPosts={stale.posts} showSources={false} />);
+  const rowOf = (name: string) => within(within(screen.getByText("Accounts").closest("section")!).getByRole("table")).getByText(name).closest("tr")!;
+
+  it("says under the account's name that it needs reconnecting, or when it was last read", () => {
+    show();
+    expect(within(rowOf("Maker TT")).getByRole("link", { name: "Needs reconnecting: numbers have stopped" })).toHaveAttribute("href", "/beta/accounts");
+    expect(within(rowOf("Maker TH")).getByText("Numbers last read Oct 11")).toBeTruthy();
+    expect(within(rowOf("Maker IG")).queryByText(/Needs reconnecting|Numbers last read/)).toBeNull();
+  });
+
+  it("says which day an old follower count is from, and leaves a current one alone", () => {
+    show();
+    expect(within(rowOf("Maker TT")).getByText("as of Oct 6")).toBeTruthy();
+    expect(within(rowOf("Maker IG")).queryByText(/^as of/)).toBeNull();
+    expect(within(rowOf("Maker TH")).queryByText(/^as of/)).toBeNull(); // yesterday's count is current enough
+  });
+
+  it("gives the real reason an account is left out of the comparison", () => {
+    show();
+    expect(screen.getByText(/Left out, because their numbers have stopped coming in: Maker TT \(@makertt\), Maker TH \(@makerth\)\. Reconnecting the account on the Accounts page brings them back\./)).toBeTruthy();
+    expect(screen.queryByText(/don't go back far enough yet/)).toBeNull();
   });
 });
 

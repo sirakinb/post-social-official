@@ -37,13 +37,45 @@ describe("reading a whole Instagram account", () => {
     const read = await ACCOUNT_READERS.instagram!(ctx(http, "ig1", true));
     expect(read.posts.map((p) => [p.platformPostId, p.format, p.likes, p.views, p.reach, p.shares, p.saves])).toEqual([
       ["m1", "video", 40, 1200, 900, 7, 3],
-      // Older than 30 days: basic numbers only, no insights call.
+      // Older than 30 days: no insights of its own on most reads (see the next test).
       ["m2", "carousel", 9, undefined, undefined, undefined, undefined],
     ]);
-    expect(calls.some((c) => c.includes("/m2/insights"))).toBe(false);
+    expect(calls.filter((c) => c.includes("/insights?metric=views")).length).toBeGreaterThan(0);
     expect(read.followers).toBe(5100);
     expect(read.insights).toEqual({ day: "2026-11-20", reach: 800, views: 2500, profileViews: 41, interactions: 120, engaged: 60 });
     expect(read.audience).toEqual({ country: [{ label: "US", value: 300 }, { label: "NG", value: 120 }], gender: [{ label: "F", value: 200 }, { label: "M", value: 180 }] });
+  });
+
+  describe("posts older than 30 days", () => {
+    const media = { data: [{ id: "old1", caption: "Old", media_type: "IMAGE", timestamp: ago(60), like_count: 9, comments_count: 1 }] };
+    const routes: Array<[RegExp, unknown]> = [[/\/me\/media\?/, media], [/\/old1\/insights/, { data: [{ name: "views", values: [{ value: 700 }] }] }]];
+    const asked = async (over: Partial<ReadContext>) => {
+      const { http, calls } = fakeHttp(routes);
+      const read = await ACCOUNT_READERS.instagram!({ ...ctx(http, "ig1"), ...over });
+      return { views: read.posts[0].views, asked: calls.some((c) => c.includes("/old1/insights")) };
+    };
+
+    it("get their views the first time the account is read, and whenever they were stored without", async () => {
+      // Twelve hours on, so the weekly turn below isn't what asked.
+      const off = (await Promise.all([0, 1].map((k) => asked({ now: NOW + k * 12 * 3600_000 })))).findIndex((r) => !r.asked);
+      const now = NOW + off * 12 * 3600_000;
+      expect(await asked({ now })).toEqual({ views: undefined, asked: false });
+      expect(await asked({ now, firstRead: true })).toEqual({ views: 700, asked: true });
+      expect(await asked({ now, unmeasured: new Set(["old1"]) })).toEqual({ views: 700, asked: true });
+      expect(await asked({ now, unmeasured: new Set(["other"]) })).toEqual({ views: undefined, asked: false });
+    });
+
+    it("are read again once a week, so their numbers keep moving", async () => {
+      const reads = await Promise.all(Array.from({ length: 14 }, (_, k) => asked({ now: NOW + k * 12 * 3600_000 })));
+      expect(reads.filter((r) => r.asked)).toHaveLength(1);
+    });
+
+    it("stop being asked for on an account that refuses every insights call", async () => {
+      const many = { data: Array.from({ length: 12 }, (_, k) => ({ id: `n${k}`, media_type: "IMAGE", timestamp: ago(1), like_count: 1, comments_count: 0 })) };
+      const { http, calls } = fakeHttp([[/\/me\/media\?/, many]]);
+      await ACCOUNT_READERS.instagram!(ctx(http, "ig1"));
+      expect(calls.filter((c) => c.includes("/insights?metric=views"))).toHaveLength(5);
+    });
   });
 
   describe("watch time", () => {
@@ -292,9 +324,19 @@ describe("reading every TikTok video", () => {
     await expect(ACCOUNT_READERS.tiktok!(ctx(expired))).rejects.toMatchObject({ expired: true });
   });
 
-  it("brings nothing (no error) when the account can't read video.list yet", async () => {
+  it("says the account can't be read when it hasn't allowed video.list, instead of passing as read with no posts", async () => {
     const { http } = fakeHttp([]);
-    expect((await ACCOUNT_READERS.tiktok!(ctx(http))).posts).toEqual([]);
+    expect(await ACCOUNT_READERS.tiktok!(ctx(http))).toEqual({ posts: [], cannotRead: expect.stringMatching(/hasn't been allowed to read this account's videos/) });
+  });
+
+  it("fails the whole read when TikTok doesn't answer, so a partial list is never taken for all of it", async () => {
+    const down = fakeHttp([[/video\/list/, { error: { code: "internal_error", message: "try later" } }, 500]]);
+    await expect(ACCOUNT_READERS.tiktok!(ctx(down.http))).rejects.toThrow("try later");
+    let page = 0;
+    const half = (async () => (page++ === 0
+      ? new Response(JSON.stringify({ data: { videos: [{ id: "1", create_time: Math.floor((NOW - 86_400_000) / 1000) }], has_more: true, cursor: 5 }, error: { code: "ok" } }))
+      : new Response("{}", { status: 503 }))) as typeof fetch;
+    await expect(ACCOUNT_READERS.tiktok!(ctx(half))).rejects.toThrow("HTTP 503");
   });
 });
 
@@ -462,10 +504,13 @@ describe("reading a whole YouTube channel", () => {
     expect(notes).toEqual([]);
   });
 
-  it("brings nothing (no error) for a channel connected with the upload permission only", async () => {
+  it("says the channel can't be read when it was connected with the upload permission only", async () => {
     const { http, calls } = fakeHttp([]);
-    expect(await ACCOUNT_READERS.youtube!(ctx(http))).toEqual({ posts: [] });
+    expect(await ACCOUNT_READERS.youtube!(ctx(http))).toEqual({ posts: [], cannotRead: expect.stringMatching(/hasn't been allowed to read this channel/) });
     expect(calls).toHaveLength(1);
+    // YouTube not answering is a failed read, not a channel that can't be read.
+    const down = fakeHttp([[/channels\?/, {}, 503]]);
+    await expect(ACCOUNT_READERS.youtube!(ctx(down.http))).rejects.toThrow("HTTP 503");
   });
 
   it("stops the whole read when the login has expired", async () => {
@@ -519,7 +564,7 @@ describe("the whole-account sweep", () => {
     // Watch time is saved with the post, and a read that didn't get it keeps what was there.
     expect(posts.query).toContain("(p->>'watchMinutes')::numeric, (p->>'avgViewSeconds')::numeric, (p->>'avgViewPercent')::numeric");
     expect(posts.query).toContain("watch_minutes = coalesce(EXCLUDED.watch_minutes, account_posts.watch_minutes)");
-    expect(db.writes.find((w) => w.query.includes("account_insight_days"))!.params).toEqual(["a1", "w1", "2026-11-20", 10, 5, null, null, null]);
+    expect(db.writes.find((w) => w.query.includes("INSERT INTO public.account_insight_days") && w.query.includes("VALUES"))!.params).toEqual(["a1", "w1", "2026-11-20", 10, 5, null, null, null]);
     expect(db.writes.find((w) => w.query.includes("account_audiences"))!.params[2]).toBe(JSON.stringify(read.audience));
     const followers = db.writes.find((w) => w.query.includes("account_follower_days"))!;
     expect(followers.query).toContain("source = 'official'");
@@ -556,8 +601,9 @@ describe("the whole-account sweep", () => {
       profile: { handle: "akibuilds", displayName: "Aki Builds" },
     };
     expect(await runAccountSweep({ sql: db.sql, setting: () => "", platforms: ["youtube"], readers: { youtube: async () => read }, token: async () => "tok", now: () => NOW })).toBe(1);
-    const days = db.writes.find((w) => w.query.includes("account_insight_days"))!;
-    expect(days.query).toContain("watch_minutes = EXCLUDED.watch_minutes");
+    const days = db.writes.find((w) => w.query.includes("INSERT INTO public.account_insight_days") && w.query.includes("jsonb_array_elements"))!;
+    // A later answer corrects a day, but never blanks a number it didn't bring.
+    expect(days.query).toContain("watch_minutes = coalesce(EXCLUDED.watch_minutes, account_insight_days.watch_minutes)");
     expect(days.params.slice(0, 2)).toEqual(["a1", "w1"]);
     expect(JSON.parse(String(days.params[2]))).toEqual(read.insightDays);
     const profile = db.writes.find((w) => w.query.includes("UPDATE public.connected_accounts SET"))!;
@@ -618,6 +664,55 @@ describe("the whole-account sweep", () => {
       expect(wait.query).not.toContain("last_synced_at");
       expect(wait.params).toEqual(["a1", "This month's limit of X post reads is used up. Reads start again on 2026-12-01.", "2026-12-01T00:00:00.000Z"]);
     });
+  });
+
+  it("asks again for days of the last week that have no account numbers, and saves what comes back", async () => {
+    const db = fakeDb([{ ...ACCOUNT, last_synced_at: "2026-11-20T12:00:00Z" }]);
+    const sql = (async (query: string, params: unknown[] = []) => (query.includes("generate_series") ? [{ day: "2026-11-18" }, { day: "2026-11-16" }] : db.sql(query, params))) as unknown as Sql;
+    let seen: ReadContext | undefined;
+    const read: AccountRead = { posts: [], insights: { day: "2026-11-20", views: 10 }, insightDays: [{ day: "2026-11-18", views: 7, reach: 4, profileViews: 2, interactions: 1, engaged: 1 }] };
+    await runAccountSweep({ sql, setting: () => "", platforms: ["instagram"], readers: { instagram: async (c) => ((seen = c), read) }, token: async () => "tok", now: () => NOW });
+    expect(seen!.missingDays).toEqual(["2026-11-18", "2026-11-16"]);
+    const filled = db.writes.find((w) => w.query.includes("INSERT INTO public.account_insight_days") && w.query.includes("jsonb_array_elements"))!;
+    expect(filled.query).toContain("(d->>'reach')::bigint, (d->>'profileViews')::bigint");
+    expect(JSON.parse(String(filled.params[2]))).toEqual(read.insightDays);
+    // The day's own save keeps a number a second read couldn't get.
+    expect(db.writes.find((w) => w.query.includes("INSERT INTO public.account_insight_days") && w.query.includes("VALUES"))!.query).toContain("views = coalesce(EXCLUDED.views, account_insight_days.views)");
+  });
+
+  it("reads a missed day with the same calls as yesterday's, a few at a time", async () => {
+    const { http, calls } = fakeHttp([
+      [/\/me\/media\?/, { data: [] }],
+      [/metric=reach,views,profile_views/, { data: [{ name: "views", total_value: { value: 2500 } }] }],
+    ]);
+    const read = await ACCOUNT_READERS.instagram!({ ...ctx(http, "ig1"), missingDays: ["2026-11-18", "2026-11-17", "2026-11-16", "2026-11-15"] });
+    expect(read.insights).toMatchObject({ day: "2026-11-20", views: 2500 });
+    expect(read.insightDays!.map((d) => d.day)).toEqual(["2026-11-18", "2026-11-17", "2026-11-16"]); // three a read
+    const since = (day: string) => `since=${Date.parse(`${day}T00:00:00Z`) / 1000}&until=${Date.parse(`${day}T00:00:00Z`) / 1000 + 86_400}`;
+    expect(calls.filter((c) => c.includes("metric=reach,views,profile_views")).map((c) => /since=\d+&until=\d+/.exec(c)![0])).toEqual(["2026-11-20", "2026-11-18", "2026-11-17", "2026-11-16"].map(since));
+  });
+
+  it("records why an account can't be read, without marking it as read", async () => {
+    const db = fakeDb([{ ...ACCOUNT, platform: "tiktok" }]);
+    expect(await runAccountSweep({ sql: db.sql, setting: () => "", platforms: ["tiktok"], readers: { tiktok: async () => ({ posts: [], cannotRead: "Reconnect it." }) }, token: async () => "tok", now: () => NOW })).toBe(1);
+    const last = db.writes.at(-1)!;
+    expect(last.query).not.toContain("last_synced_at");
+    expect(last.params).toEqual(["a1", "Reconnect it.", new Date(NOW + 12 * 3600_000).toISOString()]);
+    expect(db.writes.some((w) => w.query.includes("INSERT INTO public.account_posts"))).toBe(false);
+  });
+
+  it("tells the reader which stored posts have no views yet, and removes posts the platform stopped listing", async () => {
+    const db = fakeDb([{ ...ACCOUNT, last_synced_at: "2026-11-20T12:00:00Z" }]);
+    const sql = (async (query: string, params: unknown[] = []) => (query.includes("views IS NULL") ? [{ id: "m9" }] : db.sql(query, params))) as unknown as Sql;
+    let seen: ReadContext | undefined;
+    const read: AccountRead = { posts: [{ platformPostId: "m1", publishedAt: ago(1), caption: null, permalink: null, format: "photo" }, { platformPostId: "m2", publishedAt: ago(20), caption: null, permalink: null, format: "photo" }] };
+    await runAccountSweep({ sql, setting: () => "", platforms: ["instagram"], readers: { instagram: async (c) => ((seen = c), read) }, token: async () => "tok", now: () => NOW });
+    expect(seen).toMatchObject({ firstRead: false });
+    expect([...seen!.unmeasured!]).toEqual(["m9"]);
+    // Only inside the stretch this read covered (back to its oldest post), and only after three days unlisted.
+    const removed = db.writes.find((w) => w.query.includes("fetched_at < now() - make_interval(days => $3)"))!;
+    expect(removed.query).toContain("published_at > $2::timestamptz");
+    expect(removed.params).toEqual(["a1", ago(20), 3]);
   });
 
   it("waits a day after an expired login, a few hours after any other failure", async () => {

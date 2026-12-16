@@ -77,6 +77,7 @@ export function TipRows({ title, rows, total }: { title: string; rows: Array<{ l
 
 export type WeekBar = {
   week_start: string;
+  cut?: "start" | "end" | "both" | null; // the period holds only part of this week
   aria: string; // the whole week in words, for screen readers
   parts: Array<{ label: string; value: number; color: string }>;
   rows?: Array<{ label: string; value: string; color?: string }>; // the card's lines, when they differ from the parts
@@ -89,7 +90,9 @@ export function WeekBars({ name, bars, max }: { name: string; bars: WeekBar[]; m
   const scrub = useScrub(bars.length);
   const active = scrub.active;
   const last = bars.length - 1;
-  const title = (i: number) => `Week of ${day(bars[i].week_start)}${i === last ? " (so far)" : ""}`;
+  // A week the period only holds part of says so: its bar is lower for that reason alone.
+  const part = (i: number) => (bars[i].cut === "start" ? " (only partly in this period)" : bars[i].cut || i === last ? " (so far)" : "");
+  const title = (i: number) => `Week of ${day(bars[i].week_start)}${part(i)}`;
   // With many weeks only some are dated, spaced so the dates never run into each other or
   // into "This week" at the end.
   const step = bars.length <= 6 ? 1 : bars.length <= 10 ? 2 : 3;

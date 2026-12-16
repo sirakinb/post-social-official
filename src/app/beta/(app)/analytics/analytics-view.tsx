@@ -39,7 +39,7 @@ function useEarlierRange(days: number, start: string | undefined, end: string | 
 }
 const localTime = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 // What an engagement rate is, said the same way wherever it's explained.
-const RATE = "A post's engagement rate is its likes, comments, shares and saves divided by the followers of the account it went out on. For several posts together it is their engagements added up, divided by the followers they went out to, so a post on a big account counts for more than one on a small account.";
+const RATE = "A post's engagement rate is its likes, comments, shares, reposts and saves divided by the followers its account had when it went out. For several posts together it is their engagements added up, divided by the followers they went out to, so a post on a big account counts for more than one on a small account.";
 // The platforms whose accounts count only the posts made in Post Social: their other posts
 // aren't read (LinkedIn shares no list of a profile's posts with apps; X is read only for
 // workspaces with a card).
@@ -178,7 +178,14 @@ function Overview({ data, topPosts, showSources, manageIn, handles }: { data: An
   const before = `the ${data.days} days before`;
   const earlierRange = useEarlierRange(data.days, c?.period_start, c?.period_end);
   type Total = keyof NonNullable<typeof c>["current"];
-  const moved = (key: Total) => (c ? versus(c.current[key], c.previous[key], data.days, key === "engagement_rate") : null);
+  // Over a short period the newest posts are still collecting engagement while the earlier
+  // period's have finished, so a drop in anything but the number of posts may be only that:
+  // it is said in plain colour, with the reason, instead of as a loss.
+  const moved = (key: Total) => {
+    const m = c ? versus(c.current[key], c.previous[key], data.days, key === "engagement_rate") : null;
+    if (!m || !c?.still_collecting || key === "posts" || m.tone !== "down") return m;
+    return { text: `${m.text}. Newer posts are still collecting.`, tone: "same" as const };
+  };
   // What the comparison is made of, for a number's info: the earlier figure, and this period's
   // for the same accounts when some accounts are left out of it.
   const basis = (key: Total) => {
@@ -198,10 +205,15 @@ function Overview({ data, topPosts, showSources, manageIn, handles }: { data: An
   if (s.reach !== null) tiles.push({ label: "Reach", value: count(s.reach), note: "People who saw each post, added up", info: `How many people saw each post, added up across posts. Someone who saw two posts is counted twice.${basis("reach")}`, moved: moved("reach") });
 
   // Which accounts a comparison leaves out, or why there is none.
-  const names = c ? c.left_out.map((a) => `${a.name}${a.handle ? ` (${handleOf(a.handle)})` : ""}`) : [];
+  // Two different reasons, and only one of them is fixed by waiting.
+  const named = (reason: "too_new" | "not_read") => {
+    const list = c ? c.left_out.filter((a) => a.reason === reason).map((a) => `${a.name}${a.handle ? ` (${handleOf(a.handle)})` : ""}`) : [];
+    return list.length ? `${list.slice(0, 3).join(", ")}${list.length > 3 ? ` and ${list.length - 3} more` : ""}` : "";
+  };
+  const names = c ? c.left_out : [];
   const comparisonNote = c
     ? names.length
-      ? `Comparisons with ${before} cover ${c.accounts} of ${c.accounts + names.length} accounts. Left out, because their numbers don't go back far enough yet: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}.`
+      ? `Comparisons with ${before} cover ${c.accounts} of ${c.accounts + names.length} accounts.${named("too_new") ? ` Left out, because their numbers don't go back far enough yet: ${named("too_new")}.` : ""}${named("not_read") ? ` Left out, because their numbers have stopped coming in: ${named("not_read")}. Reconnecting the account on the Accounts page brings them back.` : ""}`
       : null
     : data.accounts.length
       ? `No comparison with ${before} yet: no account's numbers go back that far.`
@@ -246,8 +258,8 @@ function Overview({ data, topPosts, showSources, manageIn, handles }: { data: An
       </div>
 
       <Card>
-        <CardHeader title="Accounts" info={`Followers is today's count. Follower change, posts, engagements and engagement rate cover ${span}. ${RATE}`} action={<Period days={data.days} />} />
-        {data.accounts.length ? <AccountTable accounts={data.accounts} showSources={showSources} days={data.days} /> : <Empty>No accounts connected for these platforms.</Empty>}
+        <CardHeader title="Accounts" info={`Followers is the latest count, today's unless it says otherwise. Follower change, posts, engagements and engagement rate cover ${span}. ${RATE}`} action={<Period days={data.days} />} />
+        {data.accounts.length ? <AccountTable accounts={data.accounts} showSources={showSources} days={data.days} today={data.period_end} /> : <Empty>No accounts connected for these platforms.</Empty>}
       </Card>
 
       {data.accounts.some((a) => a.insights) && (
@@ -304,6 +316,7 @@ export function EngagementChart({ weekly, hasViews }: { weekly: AnalyticsData["w
   const postsIn = (w: Week) => Object.values(w.posts_by_platform).reduce((a, b) => a + b, 0);
   const bars: WeekBar[] = weekly.map((w) => ({
     week_start: w.week_start,
+    cut: w.cut,
     aria: label(w),
     top: show(total(w)),
     ...(measure === "engagements"
@@ -354,6 +367,7 @@ function PostsPerWeek({ data }: { data: AnalyticsData }) {
   if (!data.posts_by_platform.length) return <Empty>No posts in this period yet.</Empty>;
   const bars: WeekBar[] = data.weekly.map((w) => ({
     week_start: w.week_start,
+    cut: w.cut,
     aria: `Week of ${day(w.week_start)}: ${sum(w)} post${sum(w) === 1 ? "" : "s"}`,
     top: count(sum(w)),
     parts: data.posts_by_platform.map((p) => ({ label: p.platform_name, value: w.posts_by_platform[p.platform] ?? 0, color: PLATFORM_COLORS[p.platform] })),
@@ -375,8 +389,18 @@ function PostsPerWeek({ data }: { data: AnalyticsData }) {
   );
 }
 
-export function AccountTable({ accounts, showSources, days = 30 }: { accounts: Account[]; showSources: boolean; days?: number }) {
+// Why an account's numbers may be out of date, said under its name: its login stopped working,
+// or the platform hasn't answered for it in days.
+function AccountState({ account: a }: { account: Account }) {
+  if (a.needs_reconnecting) return <Link href="/beta/accounts" className="block text-[11px] text-ps-failed-text hover:underline">Needs reconnecting: numbers have stopped</Link>;
+  if (a.read_stale && a.last_read_at) return <span className="block text-[11px] text-ps-failed-text">Numbers last read {day(a.last_read_at)}</span>;
+  return null;
+}
+
+export function AccountTable({ accounts, showSources, days = 30, today }: { accounts: Account[]; showSources: boolean; days?: number; today?: string }) {
   const partial = madeHereOnly(accounts);
+  // A follower count more than two days old is not "today's": it says which day it is from.
+  const old = (asOf: string | null) => Boolean(today && asOf && Date.parse(today) - Date.parse(asOf) > 2 * 86_400_000);
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[640px] text-[13px]">
@@ -396,10 +420,13 @@ export function AccountTable({ accounts, showSources, days = 30 }: { accounts: A
             const change = a.change_in_period ?? a.change_since_start;
             return (
               <tr key={a.id}>
-                <td className="px-4 py-2.5"><AccountLabel account={a} /></td>
+                <td className="px-4 py-2.5"><AccountLabel account={a} note={<AccountState account={a} />} /></td>
                 <td className="px-3 py-2.5 text-right tabular-nums text-ps-text">
                   {a.followers !== null ? (
-                    count(a.followers)
+                    <>
+                      {count(a.followers)}
+                      {old(a.followers_as_of) && <span className="block text-[11px] text-ps-subtle">as of {day(a.followers_as_of!)}</span>}
+                    </>
                   ) : a.followers_note === "needs_card" ? (
                     <Link href="/beta/billing" className="text-[11px] text-ps-plum-soft hover:text-ps-text">Add a card to see</Link>
                   ) : (
@@ -570,6 +597,8 @@ export function PostRow({ post, showSources, manageIn, handle }: { post: Post; s
               <span className="font-medium tabular-nums text-ps-text">{count(post.reach)}</span> reached
             </li>
           )}
+          {/* A post with nothing to show says so, instead of an empty line that reads like zero. */}
+          {post.reach === null && results.length === 0 && (post.watch_minutes === null || post.watch_minutes === undefined) && <li className="text-[11px] text-ps-subtle">No numbers read yet</li>}
           {results.map((r) => (
             <li key={r.label} className="rounded-full bg-ps-segment px-2 py-0.5 text-[11px] text-ps-muted">
               <span className="font-medium tabular-nums text-ps-text">{count(r.value)}</span> {r.label}
@@ -721,14 +750,33 @@ export function bestTimeGrid(times: AnalyticsData["best_times"], offsetMinutes: 
   return new Map([...cells].map(([key, c]) => [key, { posts: c.posts, rate: c.audience ? c.engagements / c.audience : 0 }]));
 }
 
+// The same slots from each post's own moment, in the viewer's time zone: the browser knows
+// which side of a clock change every post fell on, which one offset for them all can't.
+export function localTimeGrid(times: Array<[number, number, number]>) {
+  const cells = new Map<string, { posts: number; engagements: number; audience: number }>();
+  for (const [at, engagements, audience] of times) {
+    const d = new Date(at * 1000);
+    const key = `${(d.getDay() + 6) % 7}:${Math.floor(d.getHours() / 3)}`;
+    const cell = cells.get(key) ?? { posts: 0, engagements: 0, audience: 0 };
+    cell.posts += 1;
+    cell.engagements += engagements;
+    cell.audience += audience;
+    cells.set(key, cell);
+  }
+  return new Map([...cells].map(([key, c]) => [key, { posts: c.posts, rate: c.audience ? c.engagements / c.audience : 0 }]));
+}
+
 function BestTimes({ data, onePlatform }: { data: AnalyticsData; onePlatform: boolean }) {
   const offset = useOffset();
   const zone = useZone();
-  const grid = bestTimeGrid(data.best_times, offset);
+  const inBrowser = useInBrowser();
+  const grid = inBrowser && data.rated_times ? localTimeGrid(data.rated_times) : bestTimeGrid(data.best_times, offset);
   const [at, setAt] = useState<string | null>(null);
-  // Shade by rank, not by size: one very high slot would otherwise leave all the others looking alike.
-  const ranked = [...new Set([...grid.values()].map((c) => c.rate))].sort((a, b) => a - b);
-  const shade = (rate: number) => (ranked.length > 1 ? 0.16 + 0.74 * (ranked.indexOf(rate) / (ranked.length - 1)) : 0.9);
+  // Shade by rank, not by size: one very high slot would otherwise leave all the others looking
+  // alike. Only slots with enough posts are ranked; one lucky post must not be the brightest
+  // box on the page, so a slot with fewer is pale whatever its rate.
+  const ranked = [...new Set([...grid.values()].filter((c) => c.posts >= ENOUGH_POSTS).map((c) => c.rate))].sort((a, b) => a - b);
+  const shade = (cell: { posts: number; rate: number }) => (cell.posts < ENOUGH_POSTS ? 0.08 : ranked.length > 1 ? 0.28 + 0.62 * (ranked.indexOf(cell.rate) / (ranked.length - 1)) : 0.9);
   const slots = [...grid.entries()];
   const steady = slots.filter(([, c]) => c.posts >= ENOUGH_POSTS);
   const best = (steady.length ? steady : slots).sort((a, b) => b[1].rate - a[1].rate)[0];
@@ -738,7 +786,7 @@ function BestTimes({ data, onePlatform }: { data: AnalyticsData; onePlatform: bo
   return (
     <>
       <Card>
-        <CardHeader title="When your posts do best" info={`Each box is a three-hour slot on a day of the week. Its number is the engagement rate of the posts you published in that slot in ${span}. Brighter boxes did better, and empty boxes had no posts. ${RATE}`} action={<Period days={data.days} />} />
+        <CardHeader title="When your posts do best" info={`Each box is a three-hour slot on a day of the week. Its number is the engagement rate of the posts you published in that slot in ${span}. Brighter boxes did better. A pale box has fewer than ${ENOUGH_POSTS} posts, too few to rank, and an empty box has none. ${RATE}`} action={<Period days={data.days} />} />
         {grid.size ? (
           <div className="px-4 py-4">
             {best && (
@@ -768,10 +816,14 @@ function BestTimes({ data, onePlatform }: { data: AnalyticsData; onePlatform: bo
                             aria-label={cell ? `${name(key, DAY_NAMES)}: ${percent(cell.rate)} from ${posted(cell.posts)}` : `${name(key, DAY_NAMES)}: no posts`}
                             onPointerEnter={() => setAt(cell ? key : null)}
                             onPointerDown={() => setAt(cell ? key : null)}
-                            className={cn("h-8 rounded-md bg-ps-segment text-center tabular-nums", at === key && "outline outline-1 outline-ps-fg/40")}
+                            // Reachable with the Tab key too, so the post count isn't mouse-only.
+                            tabIndex={cell ? 0 : undefined}
+                            onFocus={() => cell && setAt(key)}
+                            onBlur={() => setAt((now) => (now === key ? null : now))}
+                            className={cn("h-8 rounded-md bg-ps-segment text-center tabular-nums focus-visible:outline focus-visible:outline-1 focus-visible:outline-ps-fg/60", at === key && "outline outline-1 outline-ps-fg/40")}
                           >
                             {cell && (
-                              <span className="flex h-full w-full items-center justify-center rounded-md text-ps-text" style={{ background: `rgb(var(--ps-plum) / ${shade(cell.rate).toFixed(2)})` }}>
+                              <span className={cn("flex h-full w-full items-center justify-center rounded-md", cell.posts < ENOUGH_POSTS ? "text-ps-subtle" : "text-ps-text")} style={{ background: `rgb(var(--ps-plum) / ${shade(cell).toFixed(2)})` }}>
                                 {percent(cell.rate)}
                               </span>
                             )}
@@ -812,10 +864,10 @@ function BestTimes({ data, onePlatform }: { data: AnalyticsData; onePlatform: bo
             <p className="px-4 pb-3 text-[11px] text-ps-subtle">Engagement rate of each kind of post.</p>
           </Card>
         )}
-        {data.cadence.length > 0 && (
+        {(data.cadence.length > 0 || data.posts_by_platform.length > 0) && (
           <Card>
-            <CardHeader title="How often to post" info={`Your weeks in ${span}, grouped by how many posts went out on a platform that week. The percentage is the engagement rate of the posts from those weeks. If busier weeks show a lower rate, each post got less attention. A group with only a week or two is a hint, not a rule.`} action={<Period days={data.days} />} />
-            <Cadence cadence={data.cadence} />
+            <CardHeader title="How often to post" info={`The whole weeks (Monday to Sunday) in ${span}, grouped by how many posts went out on a platform that week. Weeks the period cuts short are left out, because their count is only part of a week. The percentage is the engagement rate of the posts from those weeks. If busier weeks show a lower rate, each post got less attention. A group needs at least two weeks before it is called the best.`} action={<Period days={data.days} />} />
+            {data.cadence.length > 0 ? <Cadence cadence={data.cadence} /> : <Empty>This needs at least one whole week, Monday to Sunday, with posts in it. Pick a longer period.</Empty>}
           </Card>
         )}
       </div>
@@ -837,7 +889,9 @@ function Cadence({ cadence }: { cadence: AnalyticsData["cadence"] }) {
           </tr>
         </thead>
         {cadence.map((c) => {
-          const top = c.buckets.length > 1 ? Math.max(...c.buckets.map((b) => b.engagement_rate)) : null;
+          // "Best" needs something to be best of, and more than one week behind it.
+          const solid = c.buckets.filter((b) => b.weeks >= 2);
+          const top = c.buckets.length > 1 && solid.length ? Math.max(...solid.map((b) => b.engagement_rate)) : null;
           return (
             <tbody key={c.platform} className="border-t border-ps-fg/[0.06]">
               <tr>
@@ -850,7 +904,7 @@ function Cadence({ cadence }: { cadence: AnalyticsData["cadence"] }) {
                   <td className="py-1 pl-6 text-ps-muted">{CADENCE_LABELS[b.bucket] ?? b.bucket}</td>
                   <td className="px-3 py-1 text-right tabular-nums text-ps-muted">{b.weeks}</td>
                   <td className="py-1 text-right tabular-nums text-ps-text">
-                    {top !== null && top > 0 && b.engagement_rate === top && <span className="mr-2 text-[11px] text-ps-live-text">Best so far</span>}
+                    {top !== null && top > 0 && b.weeks >= 2 && b.engagement_rate === top && <span className="mr-2 text-[11px] text-ps-live-text">Best so far</span>}
                     {percent(b.engagement_rate)}
                   </td>
                 </tr>
