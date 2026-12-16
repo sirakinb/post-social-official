@@ -10,7 +10,7 @@ import { publicHandle } from "./connections/handles";
 import { DISPLAY_NAMES, type Platform } from "./connections/platforms";
 import { YOUTUBE_MANAGE_SCOPE } from "./connections/youtube-access";
 
-export const DASHBOARD_PERIODS = { last_7_days: 7, last_30_days: 30, last_90_days: 90 } as const;
+export const DASHBOARD_PERIODS = { last_7_days: 7, last_15_days: 15, last_30_days: 30, last_90_days: 90 } as const;
 export const REFRESHES_PER_DAY = 3;
 const COUNTERS = ["views", "likes", "comments", "shares", "saves", "reposts", "quotes"] as const;
 type Counter = (typeof COUNTERS)[number];
@@ -68,6 +68,39 @@ export type Breakdown = Array<{ label: string; value: number }>;
 export type AudienceRow = { connected_account_id: string; breakdowns: Partial<Record<"age" | "gender" | "country" | "city" | "traffic", Breakdown>>; fetched_at: string };
 
 const DAY = 86_400_000;
+// One read of an account takes its newest 100 posts from the last 90 days (MAX_POSTS and
+// LOOKBACK_DAYS in worker/src/analytics/account.ts). Change them together.
+const READ_POSTS = 100;
+const READ_DAYS = 90;
+
+// What is known about how far back an account's posts go.
+export type KnownRow = {
+  connected_account_id: string;
+  connected_at: string | Date;
+  read: boolean; // its posts are read through the platform's own API (it has a schedule row)
+  last_synced_at: string | Date | null;
+  oldest_outside: string | Date | null; // the oldest post kept that was made outside Post Social
+  known_90: number | string; // posts known from the last 90 days, made here or outside
+};
+
+// The moment from which every post on an account is known, or null when that can't be said.
+// A comparison with an earlier period only counts accounts known from before that period:
+// anything else would show a jump that is really just missing history.
+export function postsKnownFrom(row: KnownRow): number | null {
+  const at = (value: string | Date) => new Date(value).getTime();
+  // Not read through the platform (X, LinkedIn): only posts made here exist for it, in any
+  // period, and those are complete from the day it was connected.
+  if (!row.read) return at(row.connected_at);
+  if (!row.last_synced_at) return null; // not read yet
+  const oldest = row.oldest_outside ? at(row.oldest_outside) : null;
+  // Fewer posts than one read takes: the last read saw them all, so everything back to the
+  // start of its window is known (and further, when older posts were kept).
+  if (Number(row.known_90) < READ_POSTS) return Math.min(at(row.last_synced_at) - READ_DAYS * DAY, oldest ?? Infinity);
+  // A busy account: each read stops at the newest 100, so the oldest post kept marks how far
+  // back is known.
+  return oldest;
+}
+
 const round = (n: number, digits = 4) => Math.round(n * 10 ** digits) / 10 ** digits;
 
 export function statsOf(row: Partial<Record<Counter, number | string | null>>): Stats {
@@ -112,6 +145,10 @@ export function buildDashboard(input: {
   followersNeedCard?: Platform[];
   insights?: InsightRow[]; // each account's daily numbers in the period
   audiences?: AudienceRow[];
+  // For the comparison with the period just before: that period's posts, and from when each
+  // account's posts are known (postsKnownFrom). Without both there is no comparison.
+  previousPosts?: PostRow[];
+  knownFrom?: Array<{ connected_account_id: string; from: number | null }>;
 }) {
   const { now, days } = input;
   const since = now - days * DAY;
@@ -133,7 +170,7 @@ export function buildDashboard(input: {
   };
 
   // Posts with numbers; a post's rate is its engagements over its account's followers.
-  const posts = input.posts
+  const build = (rows: PostRow[]) => rows
     .filter((p) => p.fetched_at)
     .map((p) => {
       const stats = statsOf(p);
@@ -164,11 +201,25 @@ export function buildDashboard(input: {
       };
     })
     .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at));
+  const posts = build(input.posts);
 
-  const rates = posts.map((p) => p.engagement_rate).filter((r): r is number => r !== null);
   const sum = (key: Counter) => posts.reduce((total, p) => total + (p.stats[key] ?? 0), 0);
-  const anyViews = posts.some((p) => p.stats.views !== undefined);
-  const reached = posts.filter((p) => p.reach !== null);
+  // The headline numbers of a set of posts, worked out one way for this period, the period
+  // before, and the summary.
+  const totalsOf = (list: typeof posts) => {
+    const rates = list.map((p) => p.engagement_rate).filter((r): r is number => r !== null);
+    const reached = list.filter((p) => p.reach !== null);
+    return {
+      posts: list.length,
+      engagements: list.reduce((t, p) => t + p.engagements, 0),
+      engagement_rate: rates.length ? round(mean(rates)!) : null,
+      views: list.some((p) => p.stats.views !== undefined) ? list.reduce((t, p) => t + (p.stats.views ?? 0), 0) : null,
+      // Summed per post, so someone who saw two posts counts twice. Only when every post
+      // reports reach: a total missing some posts (Facebook Reels have none) would mislead.
+      reach: list.length && reached.length === list.length ? reached.reduce((t, p) => t + p.reach!, 0) : null,
+    };
+  };
+  const totals = totalsOf(posts);
 
   // Weeks in the period, oldest first.
   const weeks: number[] = [];
@@ -276,6 +327,23 @@ export function buildDashboard(input: {
     };
   }).filter((c) => c.buckets.length);
 
+  // This period against the one just before it, over the accounts whose posts are known for
+  // the whole of both. The rest are named in left_out: a newly connected account has no
+  // earlier numbers, and counting it would show growth that is only missing history.
+  const earlier = now - 2 * days * DAY;
+  const known = new Map((input.knownFrom ?? []).map((k) => [k.connected_account_id, k.from]));
+  const compared = new Set(input.accounts.filter((a) => { const from = known.get(a.id); return from !== null && from !== undefined && from <= earlier; }).map((a) => a.id));
+  const comparison = input.previousPosts && compared.size
+    ? {
+        period_start: isoDay(earlier),
+        period_end: isoDay(since),
+        accounts: compared.size,
+        left_out: accounts.filter((a) => !compared.has(a.id)).map((a) => ({ id: a.id, platform: a.platform, name: a.name, handle: a.handle })),
+        current: totalsOf(posts.filter((p) => compared.has(p.account_id))),
+        previous: totalsOf(build(input.previousPosts).filter((p) => compared.has(p.account_id))),
+      }
+    : null;
+
   const fetched = input.posts.map((p) => p.fetched_at).filter(Boolean) as string[];
   const upcoming = input.posts.map((p) => p.next_fetch_at).filter(Boolean) as string[];
   return {
@@ -287,23 +355,22 @@ export function buildDashboard(input: {
     next_update_at: upcoming.length ? upcoming.sort()[0] : null,
     refreshes_left: Math.max(0, REFRESHES_PER_DAY - input.refreshesUsed),
     summary: {
-      engagement_rate: rates.length ? round(mean(rates)!) : null,
-      engagements: posts.reduce((t, p) => t + p.engagements, 0),
+      engagement_rate: totals.engagement_rate,
+      engagements: totals.engagements,
       followers: accounts.some((a) => a.followers !== null) ? followersTotal : null,
       follower_change: accounts.some((a) => a.followers !== null) ? followerChange : null,
       // Followers gained or lost over the period. follower_change_since is the earliest day
       // it is measured from, when some account's counts start inside the period.
       follower_change_since: shortHistory[0] ?? null,
-      posts: posts.length,
-      views: anyViews ? sum("views") : null,
-      // Summed per post, so someone who saw two posts counts twice. Only when every post
-      // reports reach: a total missing some posts (Facebook Reels have none) would mislead.
-      reach: posts.length && reached.length === posts.length ? reached.reduce((t, p) => t + p.reach!, 0) : null,
+      posts: totals.posts,
+      views: totals.views,
+      reach: totals.reach,
       likes: sum("likes"),
       comments: sum("comments"),
       shares: sum("shares") + sum("reposts") + sum("quotes"),
       saves: sum("saves"),
     },
+    comparison,
     weekly,
     posts_by_platform: postsByPlatform,
     accounts,
@@ -380,7 +447,9 @@ export async function analyticsDashboard(sql: Sql, caller: Caller, platforms: Pl
   const days = DASHBOARD_PERIODS[period];
 
   // The reads don't depend on each other (followers only on the accounts), so they run at once.
-  const [ours, outside, insights, audiences, { accounts, followers }, history, [{ used }]] = await Promise.all([
+  // Posts published from `from` days ago up to `to` days ago: made through Post Social, and
+  // made outside it on the same accounts (read through the platform's own API).
+  const readPosts = async (from: number, to: number) => (await Promise.all([
     sql<PostRow>(
       `SELECT m.destination_id, m.post_id, m.platform, m.connected_account_id, m.published_at, m.views, m.likes, m.comments, m.shares,
          m.saves, m.reposts, m.quotes, m.source, m.fetched_at, m.next_fetch_at, left(p.caption, 200) AS caption, d.live_url,
@@ -400,11 +469,10 @@ export async function analyticsDashboard(sql: Sql, caller: Caller, platforms: Pl
        JOIN public.destinations d ON d.id = m.destination_id
        JOIN public.connected_accounts a ON a.id = m.connected_account_id
        WHERE m.workspace_id = $1 AND m.platform = ANY($2::text[]) AND ($3::text IS NULL OR m.platform = $3)
-         AND m.published_at >= now() - make_interval(days => $4)
+         AND m.published_at >= now() - make_interval(days => $4) AND m.published_at < now() - make_interval(days => $6)
        ORDER BY m.published_at DESC LIMIT 3000`,
-      [input.workspace_id, enabled, platform, days, YOUTUBE_MANAGE_SCOPE],
+      [input.workspace_id, enabled, platform, from, YOUTUBE_MANAGE_SCOPE, to],
     ),
-    // Posts on the same accounts made outside Post Social (read through the platform's own API).
     sql<PostRow>(
       `SELECT 'outside:' || o.id AS destination_id, '' AS post_id, o.platform, o.connected_account_id, o.published_at, o.views, o.likes, o.comments,
          o.shares, o.saves, o.reposts, o.quotes, o.source, o.fetched_at, NULL AS next_fetch_at, o.caption, o.permalink AS live_url, o.reach,
@@ -414,10 +482,15 @@ export async function analyticsDashboard(sql: Sql, caller: Caller, platforms: Pl
        FROM public.account_posts o
        JOIN public.connected_accounts a ON a.id = o.connected_account_id
        WHERE o.workspace_id = $1 AND o.platform = ANY($2::text[]) AND ($3::text IS NULL OR o.platform = $3) AND a.health <> 'disconnected'
-         AND o.published_at >= now() - make_interval(days => $4)
+         AND o.published_at >= now() - make_interval(days => $4) AND o.published_at < now() - make_interval(days => $6)
        ORDER BY o.published_at DESC LIMIT 3000`,
-      [input.workspace_id, enabled, platform, days, YOUTUBE_MANAGE_SCOPE],
+      [input.workspace_id, enabled, platform, from, YOUTUBE_MANAGE_SCOPE, to],
     ),
+  ])).flat();
+
+  const [posts, previousPosts, insights, audiences, { accounts, followers, known }, history, [{ used }]] = await Promise.all([
+    readPosts(days, 0),
+    readPosts(2 * days, days),
     sql<InsightRow>(
       `SELECT connected_account_id, to_char(day, 'YYYY-MM-DD') AS day, views, reach, profile_views, interactions, engaged,
          watch_minutes, subscribers_gained, subscribers_lost
@@ -438,7 +511,18 @@ export async function analyticsDashboard(sql: Sql, caller: Caller, platforms: Pl
          ORDER BY day`,
         [input.workspace_id, accounts.map((a) => a.id), Math.max(days, 30) + 1],
       );
-      return { accounts, followers };
+      // How far back each account's posts are known, for the comparison with the period before.
+      const known = await sql<KnownRow>(
+        `SELECT a.id AS connected_account_id, a.created_at AS connected_at, (s.connected_account_id IS NOT NULL) AS read, s.last_synced_at,
+           (SELECT min(o.published_at) FROM public.account_posts o WHERE o.connected_account_id = a.id) AS oldest_outside,
+           (SELECT count(*) FROM public.account_posts o WHERE o.connected_account_id = a.id AND o.published_at >= now() - make_interval(days => $3))
+             + (SELECT count(*) FROM public.post_metrics m WHERE m.connected_account_id = a.id AND m.published_at >= now() - make_interval(days => $3)) AS known_90
+         FROM public.connected_accounts a
+         LEFT JOIN public.account_stats_syncs s ON s.connected_account_id = a.id
+         WHERE a.workspace_id = $1 AND a.id = ANY($2::uuid[])`,
+        [input.workspace_id, accounts.map((a) => a.id), READ_DAYS],
+      );
+      return { accounts, followers, known };
     })(),
     // Day-by-day numbers for the build-up curve, from the newest 300 posts old enough to have 30 days.
     sql<DayRow>(
@@ -465,8 +549,8 @@ export async function analyticsDashboard(sql: Sql, caller: Caller, platforms: Pl
       )
     : [];
   const followersNeedCard: Platform[] = enabled.includes("x") && (await xNeedsCard(sql, input.workspace_id)) ? ["x"] : [];
-  const posts = [...ours, ...outside];
-  const dashboard = buildDashboard({ now: Date.now(), days, posts, accounts, followers, history: [], refreshesUsed: Number(used), followersNeedCard, insights, audiences });
+  const knownFrom = known.map((k) => ({ connected_account_id: k.connected_account_id, from: postsKnownFrom(k) }));
+  const dashboard = buildDashboard({ now: Date.now(), days, posts, accounts, followers, history: [], refreshesUsed: Number(used), followersNeedCard, insights, audiences, previousPosts, knownFrom });
   dashboard.build_up = buildUpCurve(older.map((o) => ({ ...o, published_at: new Date(o.published_at).toISOString() })), history);
   return { period, platforms: platforms.map((p) => ({ platform: p, platform_name: DISPLAY_NAMES[p] })), ...dashboard };
 }

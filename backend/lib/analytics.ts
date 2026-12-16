@@ -7,7 +7,7 @@ import { page } from "./api/reads";
 import { REFRESHES_PER_DAY } from "./analytics-dashboard";
 
 const COUNTERS = ["views", "likes", "comments", "shares", "saves", "reposts", "quotes"] as const;
-export const ANALYTICS_PERIODS = ["last_7_days", "last_30_days", "last_90_days", "all"] as const;
+export const ANALYTICS_PERIODS = ["last_7_days", "last_15_days", "last_30_days", "last_90_days", "all"] as const;
 const SORTS = ["published_at", ...COUNTERS] as const;
 const REFRESH_COOLDOWN_MINUTES = 30;
 
@@ -64,7 +64,7 @@ export async function listAnalytics(
   if (!SORTS.includes(sort)) throw new ApiError(400, `sort must be one of: ${SORTS.join(", ")}.`);
   const platform = input.platform ? String(input.platform) : null;
   if (platform && !platforms.includes(platform as Platform)) throw new ApiError(400, `Stats are available for: ${platforms.map((p) => DISPLAY_NAMES[p]).join(", ")}.`);
-  const days = { last_7_days: 7, last_30_days: 30, last_90_days: 90, all: 36500 }[period];
+  const days = { last_7_days: 7, last_15_days: 15, last_30_days: 30, last_90_days: 90, all: 36500 }[period];
 
   const outside = input.include_outside !== false && input.include_outside !== "false";
 

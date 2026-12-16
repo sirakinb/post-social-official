@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountInsights, buildDashboard, buildUpCurve, cadenceBucket, weekStart, type AccountRow, type FollowerRow, type InsightRow, type PostRow } from "./analytics-dashboard";
+import { accountInsights, buildDashboard, buildUpCurve, cadenceBucket, postsKnownFrom, weekStart, type AccountRow, type FollowerRow, type InsightRow, type KnownRow, type PostRow } from "./analytics-dashboard";
 
 const NOW = Date.parse("2026-10-16T12:00:00Z"); // a Friday
 const DAY = 86_400_000;
@@ -112,6 +112,70 @@ describe("buildDashboard", () => {
   it("knows when numbers were last read and next due", () => {
     expect(dash.updated_at).toBe(new Date(NOW - 3600_000).toISOString());
     expect(dash.next_update_at).toBe(new Date(NOW + 3600_000).toISOString());
+  });
+});
+
+describe("this period against the one before", () => {
+  const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
+  const two: AccountRow[] = [
+    { id: "ig", platform: "instagram", display_name: "Maker", handle: "maker", avatar_url: null },
+    { id: "new", platform: "instagram", display_name: "Side project", handle: "side", avatar_url: null },
+  ];
+  const now = [
+    post("n1", { likes: 30, views: 400, published_at: ago(3) }),
+    post("n2", { likes: 30, views: 600, published_at: ago(10) }),
+    post("x1", { connected_account_id: "new", likes: 500, views: 9000, published_at: ago(2) }),
+  ];
+  const before = [
+    post("b1", { likes: 50, views: 800, published_at: ago(40) }),
+    post("x0", { connected_account_id: "new", likes: 1, views: 10, published_at: ago(35) }), // all that is known of it
+  ];
+  const build = (knownFrom: Array<{ connected_account_id: string; from: number | null }> | undefined, previousPosts: PostRow[] | undefined = before) =>
+    buildDashboard({ now: NOW, days: 30, accounts: two, followers, history: [], refreshesUsed: 0, posts: now, previousPosts, knownFrom });
+
+  it("compares only the accounts whose posts are known for both periods, and names the rest", () => {
+    const dash = build([{ connected_account_id: "ig", from: NOW - 80 * DAY }, { connected_account_id: "new", from: NOW - 36 * DAY }]);
+    expect(dash.comparison).toMatchObject({
+      period_start: "2026-08-17",
+      period_end: "2026-09-16",
+      accounts: 1,
+      left_out: [{ id: "new", name: "Side project", handle: "side" }],
+      current: { posts: 2, engagements: 60, views: 1000, engagement_rate: 0.03 },
+      previous: { posts: 1, engagements: 50, views: 800, engagement_rate: 0.05 },
+    });
+    // The headline numbers still cover every account.
+    expect(dash.summary).toMatchObject({ posts: 3, engagements: 560, views: 10000 });
+  });
+
+  it("counts every account once all of them go back far enough", () => {
+    const dash = build([{ connected_account_id: "ig", from: NOW - 80 * DAY }, { connected_account_id: "new", from: NOW - 60 * DAY }]);
+    expect(dash.comparison).toMatchObject({ accounts: 2, left_out: [], current: { posts: 3, engagements: 560 }, previous: { posts: 2, engagements: 51 } });
+  });
+
+  it("makes no comparison when no account goes back far enough, or the earlier posts weren't read", () => {
+    expect(build([{ connected_account_id: "ig", from: NOW - 59 * DAY }, { connected_account_id: "new", from: null }]).comparison).toBeNull();
+    expect(build(undefined).comparison).toBeNull();
+    const unread = buildDashboard({ now: NOW, days: 30, accounts: two, followers, history: [], refreshesUsed: 0, posts: now, knownFrom: [{ connected_account_id: "ig", from: NOW - 80 * DAY }] });
+    expect(unread.comparison).toBeNull();
+  });
+
+  it("knows how far back an account's posts go", () => {
+    const row = (over: Partial<KnownRow>): KnownRow => ({ connected_account_id: "ig", connected_at: ago(200), read: true, last_synced_at: ago(0), oldest_outside: ago(70), known_90: 40, ...over });
+    // Fewer posts than one read takes: everything in the read's 90 days is known.
+    expect(postsKnownFrom(row({}))).toBe(NOW - 90 * DAY);
+    // Older posts that were kept push it further back.
+    expect(postsKnownFrom(row({ oldest_outside: ago(150) }))).toBe(NOW - 150 * DAY);
+    // A busy account: reads stop at the newest 100, so only back to the oldest post kept.
+    expect(postsKnownFrom(row({ known_90: 130, oldest_outside: ago(55) }))).toBe(NOW - 55 * DAY);
+    expect(postsKnownFrom(row({ known_90: 130, oldest_outside: null }))).toBeNull();
+    // Never read yet: nothing can be said.
+    expect(postsKnownFrom(row({ last_synced_at: null }))).toBeNull();
+    // Not read through the platform at all (X, LinkedIn): its posts made here, from when it was connected.
+    expect(postsKnownFrom(row({ read: false, last_synced_at: null, connected_at: new Date(NOW - 12 * DAY) }))).toBe(NOW - 12 * DAY);
+  });
+
+  it("has a 15-day period", () => {
+    expect(buildDashboard({ now: NOW, days: 15, accounts: two, followers, history: [], refreshesUsed: 0, posts: now }).period_start).toBe("2026-10-01");
   });
 });
 

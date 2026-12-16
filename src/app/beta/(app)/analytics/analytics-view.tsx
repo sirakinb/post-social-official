@@ -9,7 +9,7 @@ import { PlatformCardIcon } from "@/components/platform-logos";
 import { Card, CardHeader } from "@/components/beta/ui";
 import { cn } from "@/lib/utils";
 import { InfoTip } from "@/components/beta/info-tip";
-import { CADENCE_LABELS, FORMAT_LABELS, PLATFORM_COLORS, POST_SORTS, TABS, count, localSlot, percent, resultsOf, signed, viewLength, watchTime, type Tab } from "@/lib/beta/analytics-view";
+import { CADENCE_LABELS, FORMAT_LABELS, PLATFORM_COLORS, POST_SORTS, TABS, count, localSlot, percent, resultsOf, signed, versus, viewLength, watchTime, type Tab } from "@/lib/beta/analytics-view";
 import { ChartTip, FollowerLine, WeekBars, useScrub, type WeekBar } from "./charts";
 import type { Dashboard } from "../../../../../backend/lib/analytics-dashboard";
 import type { Platform } from "../../../../../backend/lib/connections/platforms";
@@ -32,6 +32,10 @@ const localDay = (ms: number) => new Date(ms).toLocaleDateString("en-US", { mont
 // only knows UTC, where late evening in the US is already tomorrow).
 function useRange(days: number, start: string, end: string) {
   return useSyncExternalStore(noSubscribe, () => `${localDay(Date.now() - days * 86_400_000)} – ${localDay(Date.now())}`, () => `${day(start)} – ${day(end)}`);
+}
+// The days of the period just before, the same way.
+function useEarlierRange(days: number, start: string | undefined, end: string | undefined) {
+  return useSyncExternalStore(noSubscribe, () => `${localDay(Date.now() - 2 * days * 86_400_000)} – ${localDay(Date.now() - days * 86_400_000)}`, () => (start && end ? `${day(start)} – ${day(end)}` : ""));
 }
 const localTime = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 // What an engagement rate is, said the same way wherever it's explained.
@@ -160,13 +164,39 @@ function Overview({ data, topPosts, showSources, manageIn, handles }: { data: An
     ? `Today, across ${counted.length === 1 ? "1 account" : `${counted.length} accounts`}`
     : `${signed(s.follower_change)} ${allNew && s.follower_change_since ? `since ${day(s.follower_change_since)}` : `in ${span}`}`;
 
-  const tiles: Array<{ label: string; value: string; note: string; info: string }> = [];
-  if (s.engagement_rate !== null) tiles.push({ label: "Engagement rate", value: percent(s.engagement_rate), note: `Average per post, last ${data.days} days`, info: `${RATE} This is the average across posts published in ${span}.` });
-  tiles.push({ label: "Engagements", value: count(s.engagements), note: `On posts from ${span}`, info: `Likes, comments, shares, reposts and saves on posts published in ${span}, counted up to now.` });
+  // Against the period just before, over the accounts with numbers for both (data.comparison).
+  const c = data.comparison;
+  const before = `the ${data.days} days before`;
+  const earlierRange = useEarlierRange(data.days, c?.period_start, c?.period_end);
+  type Total = keyof NonNullable<typeof c>["current"];
+  const moved = (key: Total) => (c ? versus(c.current[key], c.previous[key], data.days, key === "engagement_rate") : null);
+  // What the comparison is made of, for a number's info: the earlier figure, and this period's
+  // for the same accounts when some accounts are left out of it.
+  const basis = (key: Total) => {
+    if (!c || c.previous[key] === null || c.current[key] === null) return "";
+    const show = key === "engagement_rate" ? percent : count;
+    const partial = c.left_out.length > 0;
+    return ` In ${before} (${earlierRange}) it was ${show(c.previous[key]!)}${partial ? `, against ${show(c.current[key]!)} now for the same ${c.accounts === 1 ? "account" : `${c.accounts} accounts`}` : ""}.`;
+  };
+  const stillCounting = c ? " The newest posts are still collecting engagement, so a short period can read a little low." : "";
+
+  const tiles: Array<{ label: string; value: string; note: string; info: string; moved?: ReturnType<typeof moved> }> = [];
+  if (s.engagement_rate !== null) tiles.push({ label: "Engagement rate", value: percent(s.engagement_rate), note: `Average per post, last ${data.days} days`, info: `${RATE} This is the average across posts published in ${span}.${basis("engagement_rate")}${stillCounting}`, moved: moved("engagement_rate") });
+  tiles.push({ label: "Engagements", value: count(s.engagements), note: `On posts from ${span}`, info: `Likes, comments, shares, reposts and saves on posts published in ${span}, counted up to now.${basis("engagements")}${stillCounting}`, moved: moved("engagements") });
   if (s.followers !== null) tiles.push({ label: "Followers", value: count(s.followers), note: followerNote, info: `Followers on your connected accounts today, added up. The change is how many were gained or lost in ${span}. An account connected during that time counts from its first day.` });
-  tiles.push({ label: "Posts", value: count(s.posts), note: `Published in ${span}`, info: "Every post on your connected accounts in this time, including posts made outside Post Social." });
-  if (s.views !== null) tiles.push({ label: "Views", value: count(s.views), note: `On posts from ${span}`, info: `Views of posts published in ${span}, on the platforms that report views.` });
-  if (s.reach !== null) tiles.push({ label: "Reach", value: count(s.reach), note: "People who saw each post, added up", info: "How many people saw each post, added up across posts. Someone who saw two posts is counted twice." });
+  tiles.push({ label: "Posts", value: count(s.posts), note: `Published in ${span}`, info: `Every post on your connected accounts in this time, including posts made outside Post Social.${basis("posts")}`, moved: moved("posts") });
+  if (s.views !== null) tiles.push({ label: "Views", value: count(s.views), note: `On posts from ${span}`, info: `Views of posts published in ${span}, on the platforms that report views.${basis("views")}${stillCounting}`, moved: moved("views") });
+  if (s.reach !== null) tiles.push({ label: "Reach", value: count(s.reach), note: "People who saw each post, added up", info: `How many people saw each post, added up across posts. Someone who saw two posts is counted twice.${basis("reach")}`, moved: moved("reach") });
+
+  // Which accounts a comparison leaves out, or why there is none.
+  const names = c ? c.left_out.map((a) => `${a.name}${a.handle ? ` (${handleOf(a.handle)})` : ""}`) : [];
+  const comparisonNote = c
+    ? names.length
+      ? `Comparisons with ${before} cover ${c.accounts} of ${c.accounts + names.length} accounts. Left out, because their numbers don't go back far enough yet: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}.`
+      : null
+    : data.accounts.length
+      ? `No comparison with ${before} yet: no account's numbers go back that far.`
+      : null;
 
   if (s.posts === 0 && !data.accounts.length) {
     return (
@@ -188,10 +218,12 @@ function Overview({ data, topPosts, showSources, manageIn, handles }: { data: An
               <InfoTip label={t.label} align={i >= tiles.length / 2 ? "right" : "left"}>{t.info}</InfoTip>
             </div>
             <p className="mt-1 text-2xl font-semibold tabular-nums text-ps-text">{t.value}</p>
+            {t.moved && <p className={cn("mt-1 text-[11px]", t.moved.tone === "up" ? "text-ps-live-text" : t.moved.tone === "down" ? "text-ps-failed-text" : "text-ps-muted")}>{t.moved.text}</p>}
             <p className="mt-1 text-[11px] text-ps-subtle">{t.note}</p>
           </Card>
         ))}
       </div>
+      {comparisonNote && <p className="-mt-1 text-[11px] text-ps-subtle">{comparisonNote}</p>}
 
       <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
         <Card>

@@ -353,3 +353,36 @@ describe("a page that explains itself", () => {
     expect(within(card).getByText("3 to 5 posts")).toBeInTheDocument();
   });
 });
+
+// Progress: each headline number against the period just before.
+describe("this period against the one before", () => {
+  const accounts = [
+    { id: "a", platform: "instagram" as const, display_name: "Aki", handle: "sirakinb", avatar_url: null },
+    { id: "b", platform: "instagram" as const, display_name: "Post Social", handle: "postsocial.ai", avatar_url: null },
+  ];
+  const followers = [{ connected_account_id: "a", day: "2026-10-16", followers: 1000, source: "official" as const }];
+  const posts = [row("n1", { connected_account_id: "a", likes: 56, views: 500, source: "official" }), row("b1", { connected_account_id: "b", likes: 9, views: 90, source: "official" })];
+  const previousPosts = [row("o1", { connected_account_id: "a", likes: 50, views: 1000, published_at: new Date(NOW - 40 * DAY).toISOString(), source: "official" })];
+  const show = (knownFrom: Array<{ connected_account_id: string; from: number | null }>) => {
+    const built = buildDashboard({ now: NOW, days: 30, refreshesUsed: 0, history: [], accounts, followers, posts, previousPosts, knownFrom });
+    const data: AnalyticsData = { ...built, period: "last_30_days", platforms: [{ platform: "instagram", platform_name: "Instagram" }] };
+    return render(<AnalyticsView data={{ ...data, posts: [] }} postCount={data.posts.length} tab="overview" query={{}} posts={data.posts} topPosts={data.posts} showSources={false} />);
+  };
+
+  it("says how each headline number moved, and which accounts that leaves out", () => {
+    show([{ connected_account_id: "a", from: NOW - 80 * DAY }, { connected_account_id: "b", from: NOW - 9 * DAY }]);
+    expect(screen.getByText("+12% against the 30 days before")).toBeInTheDocument(); // engagements: 56 against 50
+    expect(screen.getByText("−50% against the 30 days before")).toBeInTheDocument(); // views: 500 against 1,000
+    expect(screen.getByText("Up from 5.0% in the 30 days before")).toBeInTheDocument(); // engagement rate: 5.6% against 5%
+    expect(screen.getByText("Same as the 30 days before")).toBeInTheDocument(); // posts: 1 and 1
+    expect(screen.getByText(/cover 1 of 2 accounts\. Left out, because their numbers don't go back far enough yet: Post Social \(@postsocial\.ai\)\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "About Engagements" }));
+    expect(screen.getByRole("tooltip").textContent).toMatch(/it was 50, against 56 now for the same account\./);
+  });
+
+  it("says so when there is nothing to compare with yet", () => {
+    show([{ connected_account_id: "a", from: NOW - 20 * DAY }, { connected_account_id: "b", from: null }]);
+    expect(screen.queryByText(/against the 30 days before/)).toBeNull();
+    expect(screen.getByText("No comparison with the 30 days before yet: no account's numbers go back that far.")).toBeInTheDocument();
+  });
+});
