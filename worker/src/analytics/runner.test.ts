@@ -5,17 +5,18 @@ import type { PublicPostResult } from "./public";
 import { fillGaps, runMetricsSweep, type MetricsDeps } from "./runner";
 
 const NOW = Date.parse("2026-10-16T12:00:00Z");
-const row = (platform: string) => ({ destination_id: "d1", workspace_id: "w1", connected_account_id: "a1", platform, published_at: new Date(NOW - 2 * 3600_000).toISOString() });
+const row = (platform: string, over: Record<string, unknown> = {}) => ({ destination_id: "d1", workspace_id: "w1", connected_account_id: "a1", platform, published_at: new Date(NOW - 2 * 3600_000).toISOString(), ...over });
 
 // A stand-in database: answers the sweep's reads and records its writes.
-function fakeSql(platform: string, target: { platform_request_id: string | null; live_url: string | null }) {
+function fakeSql(platform: string, target: { platform_request_id: string | null; live_url: string | null }, claim: Record<string, unknown> = {}, othersReadable = true) {
   const writes: Array<{ query: string; params: unknown[] }> = [];
   let claimed: unknown[] = [];
   const sql = (async (query: string, params: unknown[]) => {
     if (query.includes("claim_metrics_to_fetch")) {
       claimed = params[0] as unknown[];
-      return [row(platform)];
+      return [row(platform, claim)];
     }
+    if (query.includes("AS confirmed")) return [{ confirmed: othersReadable }];
     if (query.includes("FROM public.destinations d JOIN")) return [{ ...target, media_type: null, display_name: "Maker" }];
     if (query.includes("reserve_platform_call")) return [{ reserve_platform_call: null }];
     writes.push({ query, params });
@@ -24,7 +25,7 @@ function fakeSql(platform: string, target: { platform_request_id: string | null;
   return { sql, writes, claimed: () => claimed };
 }
 
-const saved = (writes: Array<{ query: string; params: unknown[] }>) => writes.find((w) => w.query.includes("UPDATE public.post_metrics SET views"));
+const saved = (writes: Array<{ query: string; params: unknown[] }>) => writes.find((w) => w.query.includes("UPDATE public.post_metrics SET views = coalesce($2, views)"));
 const officialResult = (r: Partial<MetricsResult>): MetricsResult => ({ extra: {}, unavailable: [], ...r });
 const publicResult = (r: Partial<PublicPostResult>): PublicPostResult => ({ extra: {}, unavailable: [], ...r });
 
@@ -45,7 +46,7 @@ describe("stats sweep sources", () => {
     expect(readUrl).toBe("https://instagram.com/p/1");
     const w = saved(db.writes)!;
     expect(w.params[2]).toBe(10);
-    expect(w.params.at(-1)).toBe("public");
+    expect(w.params.at(-3)).toBe("public");
     // Public cadence: 3 hours on the first day.
     expect(w.params[10]).toBe(new Date(NOW + 3 * 3600_000).toISOString());
     const followers = db.writes.find((x) => x.query.includes("account_follower_days"))!;
@@ -74,7 +75,7 @@ describe("stats sweep sources", () => {
     }));
     const w = saved(db.writes)!;
     expect(w.params[1]).toBe(500);
-    expect(w.params.at(-1)).toBe("official");
+    expect(w.params.at(-3)).toBe("official");
     expect(w.params[10]).toBe(new Date(NOW + 7 * 24 * 3600_000).toISOString());
   });
 
@@ -96,23 +97,84 @@ describe("stats sweep sources", () => {
     }));
     const w = saved(db.writes)!;
     expect(w.params[1]).toBe(500);
-    expect(w.params.at(-1)).toBe("public");
+    expect(w.params.at(-3)).toBe("public");
   });
 
-  it("doesn't fall back for a deleted post: it stops checking and says so", async () => {
-    const db = fakeSql("tiktok", { platform_request_id: "v1", live_url: "u" });
-    let publicReads = 0;
-    await runMetricsSweep(deps(db, {
-      platforms: ["tiktok"],
-      publicPlatforms: ["tiktok"],
-      publicApiKey: "k",
-      fetchers: { tiktok: async () => { throw new Error("video_not_found"); } },
-      publicReaders: { tiktok: async () => ((publicReads++), publicResult({})) },
-    }));
-    expect(publicReads).toBe(0);
-    const later = db.writes.find((w) => w.query.includes("next_fetch_at = $2"))!;
-    expect(later.params[1]).toBeNull();
-    expect(String(later.params[2])).toMatch(/no longer on TikTok/);
+  describe("a post the platform can't find", () => {
+    const gone = (claim: Record<string, unknown> = {}, othersReadable = true) => {
+      const db = fakeSql("tiktok", { platform_request_id: "v1", live_url: "u" }, claim, othersReadable);
+      let publicReads = 0;
+      const run = () => runMetricsSweep(deps(db, {
+        platforms: ["tiktok"],
+        publicPlatforms: ["tiktok"],
+        publicApiKey: "k",
+        fetchers: { tiktok: async () => { throw new Error("video_not_found"); } },
+        publicReaders: { tiktok: async () => ((publicReads++), publicResult({})) },
+      }));
+      return { db, run, publicReads: () => publicReads };
+    };
+
+    it("is asked for again a day later, without spending a public read or touching its numbers", async () => {
+      const { db, run, publicReads } = gone();
+      await run();
+      expect(publicReads()).toBe(0);
+      expect(db.writes).toHaveLength(1);
+      expect(db.writes[0].query).toContain("missing_since = now()");
+      expect(db.writes[0].query).not.toContain("gone_at");
+      expect(db.writes[0].params).toEqual(["d1", new Date(NOW + 24 * 3600_000).toISOString(), "TikTok couldn't find this post. Checking again tomorrow."]);
+    });
+
+    it("counts as gone on the second answer: it stops checking and says so", async () => {
+      const { db, run } = gone({ missing_since: new Date(NOW - 25 * 3600_000).toISOString() });
+      await run();
+      const write = db.writes.at(-1)!;
+      expect(write.query).toContain("gone_at = now(), next_fetch_at = NULL");
+      expect(String(write.params[1])).toMatch(/no longer on TikTok/);
+    });
+
+    it("isn't called gone when every post on the account went missing at once", async () => {
+      const { db, run } = gone({ missing_since: new Date(NOW - 25 * 3600_000).toISOString() }, false);
+      await run();
+      expect(db.writes).toHaveLength(1);
+      expect(db.writes[0].query).not.toContain("gone_at");
+      expect(db.writes[0].params.slice(0, 2)).toEqual(["d1", new Date(NOW + 24 * 3600_000).toISOString()]);
+    });
+  });
+
+  describe("a read that brings less than was stored", () => {
+    it("never blanks a number already read, and a read that brought nothing isn't recorded as one", async () => {
+      const db = fakeSql("youtube", { platform_request_id: "v1", live_url: "u" });
+      // The call was refused: every number is missing.
+      await runMetricsSweep(deps(db, { platforms: ["youtube"], fetchers: { youtube: async () => officialResult({ unavailable: ["views", "likes", "comments"] }) } }));
+      const w = saved(db.writes)!;
+      for (const column of ["views", "likes", "comments", "shares", "saves", "reposts", "quotes"]) expect(w.query).toContain(`${column} = coalesce(`);
+      expect(w.query).toContain("extra = extra || $9::jsonb");
+      expect(w.query).toContain("fetched_at = CASE WHEN $15::boolean OR fetched_at IS NULL THEN now() ELSE fetched_at END");
+      // No day is written for a read that brought nothing.
+      expect(w.query).toContain("WHERE $15::boolean");
+      expect(w.params.at(-2)).toBe(false);
+      const some = fakeSql("youtube", { platform_request_id: "v1", live_url: "u" });
+      await runMetricsSweep(deps(some, { platforms: ["youtube"], fetchers: { youtube: async () => officialResult({ views: 3 }) } }));
+      expect(saved(some.writes)!.params.at(-2)).toBe(true);
+      // A successful read clears an earlier "couldn't find it".
+      expect(saved(some.writes)!.query).toContain("missing_since = NULL, gone_at = NULL");
+    });
+
+    it("keeps the official schedule when a public read stands in for an official one that failed", async () => {
+      const old = { published_at: new Date(NOW - 40 * 86_400_000).toISOString() };
+      const db = fakeSql("tiktok", { platform_request_id: "v1", live_url: "https://tiktok.com/v/1" }, old);
+      await runMetricsSweep(deps(db, {
+        platforms: ["tiktok"], publicPlatforms: ["tiktok"], publicApiKey: "k",
+        fetchers: { tiktok: async () => { throw new Error("HTTP 500"); } },
+        publicReaders: { tiktok: async () => publicResult({ views: 500 }) },
+      }));
+      // 40 days old: a public-only post would stop being read; this one is read again in a week.
+      expect(saved(db.writes)!.params[10]).toBe(new Date(NOW + 7 * 86_400_000).toISOString());
+      // A platform read only from public pages still stops at 30 days.
+      const publicOnly = fakeSql("tiktok", { platform_request_id: "v1", live_url: "https://tiktok.com/v/1" }, old);
+      await runMetricsSweep(deps(publicOnly, { publicPlatforms: ["tiktok"], publicApiKey: "k", publicReaders: { tiktok: async () => publicResult({ views: 500 }) } }));
+      expect(saved(publicOnly.writes)!.params[10]).toBeNull();
+    });
   });
 
   it("fills numbers the official read lacks from the public page, marked mixed", async () => {
@@ -127,7 +189,7 @@ describe("stats sweep sources", () => {
     const w = saved(db.writes)!;
     expect(w.params[1]).toBe(70); // views from the public page
     expect(w.params[2]).toBe(5); // likes stay official
-    expect(w.params.at(-1)).toBe("mixed");
+    expect(w.params.at(-3)).toBe("mixed");
     // Official cadence: hourly on the first day.
     expect(w.params[10]).toBe(new Date(NOW + 3600_000).toISOString());
   });
@@ -143,7 +205,7 @@ describe("stats sweep sources", () => {
       publicReaders: { instagram: async () => ((publicReads++), publicResult({})) },
     }));
     expect(publicReads).toBe(0);
-    expect(saved(db.writes)!.params.at(-1)).toBe("official");
+    expect(saved(db.writes)!.params.at(-3)).toBe("official");
   });
 });
 
@@ -163,7 +225,7 @@ describe("official stats for listed workspaces (preview)", () => {
     expect(publicReads).toBe(0);
     const w = saved(db.writes)!;
     expect(w.params[1]).toBe(40);
-    expect(w.params.at(-1)).toBe("official");
+    expect(w.params.at(-3)).toBe("official");
   });
 
   it("keeps everyone else on the public page", async () => {
@@ -177,7 +239,7 @@ describe("official stats for listed workspaces (preview)", () => {
       publicReaders: { threads: async () => publicResult({ likes: 8 }) },
     }));
     expect(officialReads).toBe(0);
-    expect(saved(db.writes)!.params.at(-1)).toBe("public");
+    expect(saved(db.writes)!.params.at(-3)).toBe("public");
   });
 
   it("claims preview platforms, and leaves other workspaces' posts for later when there's no public read", async () => {
