@@ -24,7 +24,7 @@ import { recordWorkerBeat, secondsSinceWorkerBeat } from "../lib/worker-heartbea
 import { createService } from "../service";
 import { answerComment, runInboxSweep, subscribeAccounts } from "../../worker/src/inbox/runner";
 import { catchUpYouTubeComments, purgeYouTubeComments, resetYouTubeInbox, sendYouTube } from "../../worker/src/inbox/youtube";
-import { purgeYouTubeStats, runAccountSweep, type AccountRead } from "../../worker/src/analytics/account";
+import { purgeYouTubeStats, runAccountSweep, type AccountRead, type ReadContext } from "../../worker/src/analytics/account";
 import { analyticsDashboard } from "../lib/analytics-dashboard";
 import { readFollowerCredits } from "../../worker/src/analytics/health";
 import { NO_YOUTUBE_AUTOMATIONS, createAutomation, getAutomation, updateAutomation } from "../lib/inbox/automations";
@@ -1129,6 +1129,76 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       // An account with posts can't be deleted on its own: its posts go first.
       await sql(`DELETE FROM public.posts WHERE workspace_id = $1 AND id IN (SELECT post_id FROM public.destinations WHERE connected_account_id = $2)`, [ws, page.id]);
       await sql(`DELETE FROM public.connected_accounts WHERE id = $1`, [page.id]);
+    }
+  }, 60_000);
+
+  // An X account's own posts (PEN-36): only for workspaces that pay, counting every post X
+  // charged for against the account's monthly limit, and never saving one of ours twice.
+  it("an X account's posts made elsewhere are imported for a paying workspace, within its monthly reads", async () => {
+    const ws = people.ada.workspaceId;
+    const caller: Caller = { userId: people.ada.id, displayName: `ada ${suffix}`, entryPoint: "ui" };
+    const digits = suffix.replace(/\D/g, "").slice(0, 6);
+    const [ours, theirs, older, deleted] = [`1900${digits}5`, `1900${digits}9`, `1900${digits}3`, `1900${digits}1`];
+    const [{ plan_id: planBefore }] = await sql<{ plan_id: string }>(`SELECT plan_id FROM public.workspace_plans WHERE workspace_id = $1`, [ws]);
+    const [account] = await sql<{ id: string }>(
+      `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, capabilities) VALUES ($1, 'x', $2, 'makerx', 'Maker', '{}') RETURNING id`,
+      [ws, `x-import-${suffix}`],
+    );
+    try {
+      const seen: ReadContext[] = [];
+      const at = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+      const post = (id: string, daysAgo: number, likes: number) => ({ platformPostId: id, publishedAt: at(daysAgo), caption: `Post ${id}`, permalink: `https://x.com/i/web/status/${id}`, format: "text" as const, views: 100, likes });
+      let read: AccountRead = { posts: [post(ours, 1, 5), post(theirs, 2, 7), post(older, 3, 2), post(deleted, 4, 1)], reads: 4, gone: [] };
+      const sweep = () => runAccountSweep({ sql, setting: () => "", platforms: ["x"], readers: { x: async (c) => (seen.push(c), read) }, token: async () => "tok", onlyWorkspace: ws });
+      const row = () => sql<{ reads_used: number; month: string; synced: boolean; error: string | null }>(
+        `SELECT reads_used, to_char(reads_month, 'YYYY-MM-DD') AS month, last_synced_at IS NOT NULL AS synced, last_error AS error FROM public.account_stats_syncs WHERE connected_account_id = $1`, [account.id]);
+      const saved = () => sql<{ platform_post_id: string; likes: number }>(`SELECT platform_post_id, likes::int AS likes FROM public.account_posts WHERE connected_account_id = $1 ORDER BY platform_post_id`, [account.id]);
+
+      // A free workspace: X is not read, and the page says only posts made here are counted.
+      await sql(`UPDATE public.workspace_plans SET plan_id = 'free' WHERE workspace_id = $1`, [ws]);
+      expect(await sweep()).toBe(0);
+      expect(await row()).toEqual([]);
+      const free = await analyticsDashboard(sql, caller, ["x"], { workspace_id: ws, period: "last_30_days" });
+      expect(free.accounts.find((a) => a.id === account.id)).toMatchObject({ only_made_here: true });
+
+      // A workspace that isn't billed (or pays): one of the posts went out through Post Social.
+      await sql(`UPDATE public.workspace_plans SET plan_id = 'tester' WHERE workspace_id = $1`, [ws]);
+      const [made] = await sql<{ id: string }>(`INSERT INTO public.posts (workspace_id, entry_point, caption, effective_approval_policy, status) VALUES ($1, 'ui', 'Ours', 'autonomous', 'draft') RETURNING id`, [ws]);
+      await sql(`INSERT INTO public.destinations (workspace_id, post_id, connected_account_id, platform, effective_approval_policy, platform_request_id) VALUES ($1, $2, $3, 'x', 'autonomous', $4)`, [ws, made.id, account.id, ours]);
+      expect(await sweep()).toBe(1);
+      expect(seen[0]).toMatchObject({ firstRead: true, newestId: ours, known: [], budget: 400 });
+      expect((await saved()).map((p) => p.platform_post_id)).toEqual([deleted, older, theirs]);
+      const month = `${new Date().toISOString().slice(0, 7)}-01`;
+      expect(await row()).toEqual([{ reads_used: 4, month, synced: true, error: null }]);
+      const paid = await analyticsDashboard(sql, caller, ["x"], { workspace_id: ws, period: "last_30_days" });
+      expect(paid.accounts.find((a) => a.id === account.id)).toMatchObject({ only_made_here: false, posts: 3, outside_posts: 3 });
+
+      // The next day: only newer posts are asked for, a stored post is refreshed, and one X no longer has is removed.
+      await sql(`UPDATE public.account_stats_syncs SET next_sync_at = now() WHERE connected_account_id = $1`, [account.id]);
+      read = { posts: [post(theirs, 2, 9)], reads: 1, gone: [deleted] };
+      expect(await sweep()).toBe(1);
+      expect(seen[1]).toMatchObject({ firstRead: false, newestId: theirs, budget: 396 });
+      expect(seen[1].known!.map((k) => k.id).sort()).toEqual([deleted, older, theirs]);
+      expect(await saved()).toEqual([{ platform_post_id: older, likes: 2 }, { platform_post_id: theirs, likes: 9 }]);
+      expect((await row())[0]).toMatchObject({ reads_used: 5, month });
+
+      // The limit is used up: nothing is read until next month, and the account stops counting as freshly read.
+      await sql(`UPDATE public.account_stats_syncs SET next_sync_at = now(), reads_used = 400, last_synced_at = now() - interval '5 days' WHERE connected_account_id = $1`, [account.id]);
+      expect(await sweep()).toBe(1);
+      expect(seen).toHaveLength(2);
+      const [waiting] = await sql<{ error: string; next_month: boolean }>(
+        `SELECT last_error AS error, next_sync_at = date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month' AS next_month FROM public.account_stats_syncs WHERE connected_account_id = $1`, [account.id]);
+      expect(waiting.error).toMatch(/limit of X post reads is used up/);
+      expect(waiting.next_month).toBe(true);
+      // A new month starts from zero.
+      await sql(`UPDATE public.account_stats_syncs SET next_sync_at = now(), reads_month = reads_month - interval '1 month' WHERE connected_account_id = $1`, [account.id]);
+      read = { posts: [], reads: 0 };
+      expect(await sweep()).toBe(1);
+      expect(seen[2]).toMatchObject({ budget: 400 });
+    } finally {
+      await sql(`UPDATE public.workspace_plans SET plan_id = $2 WHERE workspace_id = $1`, [ws, planBefore]);
+      await sql(`DELETE FROM public.posts WHERE workspace_id = $1 AND id IN (SELECT post_id FROM public.destinations WHERE connected_account_id = $2)`, [ws, account.id]);
+      await sql(`DELETE FROM public.connected_accounts WHERE id = $1`, [account.id]);
     }
   }, 60_000);
 
