@@ -21,6 +21,13 @@ describe("number formatting", () => {
     expect(percent(0.064)).toBe("6.4%");
     expect(percent(0.25)).toBe("25%");
   });
+
+  it("keeps a small rate readable instead of rounding it to nothing", () => {
+    expect(percent(0.0004)).toBe("0.04%");
+    expect(percent(0.00004)).toBe("<0.01%");
+    expect(percent(0.001)).toBe("0.1%");
+    expect(percent(0)).toBe("0%");
+  });
 });
 
 describe("a post's results", () => {

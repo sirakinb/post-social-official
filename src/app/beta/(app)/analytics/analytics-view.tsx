@@ -8,7 +8,9 @@ import { useState, useSyncExternalStore } from "react";
 import { PlatformCardIcon } from "@/components/platform-logos";
 import { Card, CardHeader } from "@/components/beta/ui";
 import { cn } from "@/lib/utils";
-import { FORMAT_LABELS, PLATFORM_COLORS, POST_SORTS, TABS, count, localSlot, percent, resultsOf, signed, viewLength, watchTime, type Tab } from "@/lib/beta/analytics-view";
+import { InfoTip } from "@/components/beta/info-tip";
+import { CADENCE_LABELS, FORMAT_LABELS, PLATFORM_COLORS, POST_SORTS, TABS, count, localSlot, percent, resultsOf, signed, viewLength, watchTime, type Tab } from "@/lib/beta/analytics-view";
+import { ChartTip, FollowerLine, WeekBars, useScrub, type WeekBar } from "./charts";
 import type { Dashboard } from "../../../../../backend/lib/analytics-dashboard";
 import type { Platform } from "../../../../../backend/lib/connections/platforms";
 
@@ -21,6 +23,41 @@ const SOURCE_LABELS = { official: "Official", public: "Public", mixed: "Official
 // Who reported a post's numbers, when it's the platform's own API.
 const PLATFORM_SOURCES: Record<Platform, string> = { instagram: "Instagram", facebook: "Facebook", threads: "Threads", youtube: "YouTube", tiktok: "TikTok", linkedin: "LinkedIn", bluesky: "Bluesky", x: "X" };
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const noSubscribe = () => () => {};
+// False while the page renders on the server, true in the browser: times can then be shown in
+// the viewer's own time zone without the two renders disagreeing.
+const useInBrowser = () => useSyncExternalStore(noSubscribe, () => true, () => false);
+const localDay = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+// The days a period covers, in the viewer's own time zone once in the browser (the server
+// only knows UTC, where late evening in the US is already tomorrow).
+function useRange(days: number, start: string, end: string) {
+  return useSyncExternalStore(noSubscribe, () => `${localDay(Date.now() - days * 86_400_000)} – ${localDay(Date.now())}`, () => `${day(start)} – ${day(end)}`);
+}
+const localTime = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+// What an engagement rate is, said the same way wherever it's explained.
+const RATE = "A post's engagement rate is its likes, comments, shares and saves divided by the followers of the account it went out on.";
+const handleOf = (handle: string | null) => (handle ? `@${handle.replace(/^@/, "")}` : null);
+
+// The period a card's numbers cover, on the right of its header: still in view after scrolling
+// away from the switch at the top of the page.
+function Period({ days }: { days: number }) {
+  return <span className="flex-none text-[11px] text-ps-subtle">Last {days} days</span>;
+}
+
+// An account as it's named everywhere on the page: logo, name and handle, so two accounts
+// with the same name can be told apart.
+function AccountLabel({ account: a, note }: { account: Account; note?: React.ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <PlatformCardIcon platform={a.platform} size="sm" />
+      <span className="min-w-0">
+        <span className="block truncate text-ps-text">{a.name}</span>
+        {a.handle && <span className="block truncate text-[11px] text-ps-subtle">{handleOf(a.handle)}</span>}
+        {note}
+      </span>
+    </div>
+  );
+}
 
 export function AnalyticsView(props: {
   data: AnalyticsData; // without its posts list; those come trimmed below
@@ -33,7 +70,12 @@ export function AnalyticsView(props: {
   // The workspace, when the person may change things: a YouTube post then offers "Edit on YouTube".
   manageIn?: string | null;
 }) {
-  const { data, tab, query, showSources } = props;
+  const { tab, query, showSources } = props;
+  // Biggest accounts first, in every list of accounts.
+  const data = { ...props.data, accounts: [...props.data.accounts].sort((a, b) => (b.followers ?? -1) - (a.followers ?? -1)) };
+  const handles = new Map(data.accounts.map((a) => [a.id, handleOf(a.handle)]));
+  const inBrowser = useInBrowser();
+  const range = useRange(data.days, data.period_start, data.period_end);
   const manageIn = props.manageIn ?? null;
   const href = (next: Record<string, string | null>) => {
     const q = new URLSearchParams(query);
@@ -69,12 +111,23 @@ export function AnalyticsView(props: {
         ))}
       </div>
 
-      <div className="mt-5 flex flex-col gap-4">
-        {tab === "overview" && <Overview data={data} topPosts={props.topPosts} showSources={showSources} manageIn={manageIn} />}
-        {tab === "posts" && <PostsTab total={props.postCount} posts={props.posts} sort={query.sort ?? "newest"} href={href} showSources={showSources} manageIn={manageIn} />}
+      <p className="mt-3 text-[11px] text-ps-subtle">
+        <span className="font-medium text-ps-muted">Last {data.days} days</span> · {range} ·{" "}
+        {tab === "growth" ? "Follower counts, saved once a day." : "Posts published in these days, with the numbers they have now."}
+      </p>
+
+      <div className="mt-4 flex flex-col gap-4">
+        {tab === "overview" && <Overview data={data} topPosts={props.topPosts} showSources={showSources} manageIn={manageIn} handles={handles} />}
+        {tab === "posts" && <PostsTab total={props.postCount} posts={props.posts} sort={query.sort ?? "newest"} href={href} showSources={showSources} manageIn={manageIn} handles={handles} days={data.days} />}
         {tab === "growth" && <Growth data={data} />}
-        {tab === "best-times" && <BestTimes data={data} />}
+        {tab === "best-times" && <BestTimes data={data} onePlatform={Boolean(query.platform) || data.platforms.length < 2} />}
       </div>
+
+      {data.updated_at && (
+        <p className="mt-4 text-[11px] text-ps-subtle">
+          Numbers last read {inBrowser ? `${localTime(data.updated_at)}, your time` : `${new Date(data.updated_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" })} UTC`}.
+        </p>
+      )}
     </>
   );
 }
@@ -93,15 +146,27 @@ function Empty({ children }: { children: React.ReactNode }) {
 
 // ---------- Overview ----------
 
-function Overview({ data, topPosts, showSources, manageIn }: { data: AnalyticsData; topPosts: Post[]; showSources: boolean; manageIn: string | null }) {
+type Handles = Map<string, string | null>;
+
+function Overview({ data, topPosts, showSources, manageIn, handles }: { data: AnalyticsData; topPosts: Post[]; showSources: boolean; manageIn: string | null; handles: Handles }) {
   const s = data.summary;
-  const tiles: Array<{ label: string; value: string; note?: string }> = [];
-  if (s.engagement_rate !== null) tiles.push({ label: "Engagement rate", value: percent(s.engagement_rate), note: "Engagements per follower, on average" });
-  tiles.push({ label: "Engagements", value: count(s.engagements), note: "Likes, comments, shares and saves" });
-  if (s.followers !== null) tiles.push({ label: "Followers", value: count(s.followers), note: s.follower_change ? `${signed(s.follower_change)} ${s.follower_change_since ? `since ${day(s.follower_change_since)}` : "in the last 30 days"}` : "Across your accounts" });
-  tiles.push({ label: "Posts", value: count(s.posts), note: `Published in the last ${data.days} days` });
-  if (s.views !== null) tiles.push({ label: "Views", value: count(s.views), note: "Where the platform reports them" });
-  if (s.reach !== null) tiles.push({ label: "Reach", value: count(s.reach), note: "People who saw each post, added up" });
+  const span = `the last ${data.days} days`;
+  // Followers: the change runs over the period, or from the first count when every account
+  // started being counted inside it.
+  const counted = data.accounts.filter((a) => a.followers !== null);
+  const tracked = counted.some((a) => a.change_in_period !== null || a.change_since_start !== null);
+  const allNew = counted.length > 0 && counted.every((a) => a.change_in_period === null);
+  const followerNote = !tracked || s.follower_change === null
+    ? `Today, across ${counted.length === 1 ? "1 account" : `${counted.length} accounts`}`
+    : `${signed(s.follower_change)} ${allNew && s.follower_change_since ? `since ${day(s.follower_change_since)}` : `in ${span}`}`;
+
+  const tiles: Array<{ label: string; value: string; note: string; info: string }> = [];
+  if (s.engagement_rate !== null) tiles.push({ label: "Engagement rate", value: percent(s.engagement_rate), note: `Average per post, last ${data.days} days`, info: `${RATE} This is the average across posts published in ${span}.` });
+  tiles.push({ label: "Engagements", value: count(s.engagements), note: `On posts from ${span}`, info: `Likes, comments, shares, reposts and saves on posts published in ${span}, counted up to now.` });
+  if (s.followers !== null) tiles.push({ label: "Followers", value: count(s.followers), note: followerNote, info: `Followers on your connected accounts today, added up. The change is how many were gained or lost in ${span}. An account connected during that time counts from its first day.` });
+  tiles.push({ label: "Posts", value: count(s.posts), note: `Published in ${span}`, info: "Every post on your connected accounts in this time, including posts made outside Post Social." });
+  if (s.views !== null) tiles.push({ label: "Views", value: count(s.views), note: `On posts from ${span}`, info: `Views of posts published in ${span}, on the platforms that report views.` });
+  if (s.reach !== null) tiles.push({ label: "Reach", value: count(s.reach), note: "People who saw each post, added up", info: "How many people saw each post, added up across posts. Someone who saw two posts is counted twice." });
 
   if (s.posts === 0 && !data.accounts.length) {
     return (
@@ -116,43 +181,46 @@ function Overview({ data, topPosts, showSources, manageIn }: { data: AnalyticsDa
   return (
     <>
       <div className={cn("grid gap-3 sm:grid-cols-2", tiles.length > 5 ? "lg:grid-cols-6" : "lg:grid-cols-5")}>
-        {tiles.map((t) => (
+        {tiles.map((t, i) => (
           <Card key={t.label} className="p-4">
-            <p className="text-xs text-ps-muted">{t.label}</p>
+            <div className="flex items-center gap-1.5">
+              <p className="text-xs text-ps-muted">{t.label}</p>
+              <InfoTip label={t.label} align={i >= tiles.length / 2 ? "right" : "left"}>{t.info}</InfoTip>
+            </div>
             <p className="mt-1 text-2xl font-semibold tabular-nums text-ps-text">{t.value}</p>
-            {t.note && <p className="mt-1 text-[11px] text-ps-subtle">{t.note}</p>}
+            <p className="mt-1 text-[11px] text-ps-subtle">{t.note}</p>
           </Card>
         ))}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
         <Card>
-          <CardHeader title="Engagement by week" />
+          <CardHeader title="Engagement by week" info="Each bar is a week. It adds up the engagement on posts published that week, however long that engagement took to arrive. Point at a bar for its numbers. The newest bar is the week still running, so it is usually shorter." action={<Period days={data.days} />} />
           <EngagementChart weekly={data.weekly} hasViews={s.views !== null} />
         </Card>
         <Card>
-          <CardHeader title="Posts per week" />
+          <CardHeader title="Posts per week" info="How many posts went out each week, coloured by platform. Posts made outside Post Social are counted too. Point at a bar for the split." action={<Period days={data.days} />} />
           <PostsPerWeek data={data} />
         </Card>
       </div>
 
       <Card>
-        <CardHeader title="Accounts" />
-        {data.accounts.length ? <AccountTable accounts={data.accounts} showSources={showSources} /> : <Empty>No accounts connected for these platforms.</Empty>}
+        <CardHeader title="Accounts" info={`Followers is today's count. Follower change, posts, engagements and engagement rate cover ${span}. ${RATE} An account's rate is the average of its posts.`} action={<Period days={data.days} />} />
+        {data.accounts.length ? <AccountTable accounts={data.accounts} showSources={showSources} days={data.days} /> : <Empty>No accounts connected for these platforms.</Empty>}
       </Card>
 
       {data.accounts.some((a) => a.insights) && (
         <Card>
-          <CardHeader title="Account activity" />
+          <CardHeader title="Account activity" info={`What each platform counted for the whole account in ${span}: everything it posted, including posts made outside Post Social. Reach is people per day on average, because the same person can be reached on several days.`} action={<Period days={data.days} />} />
           <AccountActivity accounts={data.accounts.filter((a) => a.insights)} days={data.days} />
         </Card>
       )}
 
       {topPosts.length > 0 && (
         <Card>
-          <CardHeader title="Top posts" />
+          <CardHeader title="Top posts" info={`The posts published in ${span} with the most engagements. The Posts tab lists them all.`} action={<Period days={data.days} />} />
           <ul className="divide-y divide-ps-fg/[0.06]">
-            {topPosts.map((p) => <PostRow key={p.destination_id} post={p} showSources={showSources} manageIn={manageIn} />)}
+            {topPosts.map((p) => <PostRow key={p.destination_id} post={p} showSources={showSources} manageIn={manageIn} handle={handles.get(p.account_id)} />)}
           </ul>
         </Card>
       )}
@@ -192,6 +260,20 @@ export function EngagementChart({ weekly, hasViews }: { weekly: AnalyticsData["w
       : measure === "views"
         ? `${count(w.views)} views`
         : w.engagement_rate === null ? "no rated posts" : `${percent(w.engagement_rate)} engagement rate`);
+  const postsIn = (w: Week) => Object.values(w.posts_by_platform).reduce((a, b) => a + b, 0);
+  const bars: WeekBar[] = weekly.map((w) => ({
+    week_start: w.week_start,
+    aria: label(w),
+    top: show(total(w)),
+    ...(measure === "engagements"
+      ? { parts: parts.map((p) => ({ label: p.label, value: w[p.key], color: p.color })), total: { label: "Engagements", value: count(total(w)) } }
+      : measure === "views"
+        ? { parts: [{ label: "Views", value: w.views, color: "#C9A227" }] }
+        : {
+            parts: [{ label: "Engagement rate", value: w.engagement_rate ?? 0, color: "#2FC6B8" }],
+            rows: [{ label: "Average engagement rate", value: w.engagement_rate === null ? "No rated posts" : percent(w.engagement_rate), color: "#2FC6B8" }, { label: "Posts", value: count(postsIn(w)) }],
+          }),
+  }));
   return (
     <div className="px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -205,24 +287,13 @@ export function EngagementChart({ weekly, hasViews }: { weekly: AnalyticsData["w
         {max > 0 && <span className="text-[11px] tabular-nums text-ps-subtle">Highest week {show(max)}</span>}
       </div>
       {max > 0 ? (
-        <div className="mt-3 flex h-36 items-end gap-1.5" role="img" aria-label={`${measures.find((m) => m.id === measure)!.label} by week`}>
-          {weekly.map((w) => (
-            <div key={w.week_start} className="flex h-full max-w-14 flex-1 flex-col justify-end mx-auto" title={label(w)} aria-label={label(w)}>
-              {measure === "engagements" ? (
-                parts.map((p) => (w[p.key] ? <div key={p.key} style={{ height: `${(w[p.key] / max) * 100}%`, background: p.color }} className="w-full first:rounded-t-sm" /> : null))
-              ) : (
-                <div style={{ height: `${(total(w) / max) * 100}%`, background: measure === "views" ? "#C9A227" : "#2FC6B8" }} className="w-full rounded-t-sm" />
-              )}
-            </div>
-          ))}
+        <div className="mt-3">
+          <WeekBars name={`${measures.find((m) => m.id === measure)!.label} by week`} bars={bars} max={max} />
         </div>
       ) : (
         <Empty>No engagement in this period yet.</Empty>
       )}
-      <div className="mt-1 flex gap-1.5 text-[10px] text-ps-subtle">
-        {weekly.map((w, i) => <span key={w.week_start} className="flex-1 text-center">{weekly.length <= 8 || i % 2 === 0 ? day(w.week_start) : ""}</span>)}
-      </div>
-      {measure === "engagements" && (
+      {measure === "engagements" && max > 0 && (
         <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ps-muted">
           {parts.map((p) => (
             <li key={p.key} className="inline-flex items-center gap-1.5">
@@ -237,23 +308,25 @@ export function EngagementChart({ weekly, hasViews }: { weekly: AnalyticsData["w
 }
 
 function PostsPerWeek({ data }: { data: AnalyticsData }) {
-  const max = Math.max(1, ...data.weekly.map((w) => Object.values(w.posts_by_platform).reduce((a, b) => a + b, 0)));
-  const platforms = data.posts_by_platform.map((p) => p.platform);
-  if (!platforms.length) return <Empty>No posts in this period yet.</Empty>;
+  const sum = (w: Week) => Object.values(w.posts_by_platform).reduce((a, b) => a + b, 0);
+  const max = Math.max(1, ...data.weekly.map(sum));
+  if (!data.posts_by_platform.length) return <Empty>No posts in this period yet.</Empty>;
+  const bars: WeekBar[] = data.weekly.map((w) => ({
+    week_start: w.week_start,
+    aria: `Week of ${day(w.week_start)}: ${sum(w)} post${sum(w) === 1 ? "" : "s"}`,
+    top: count(sum(w)),
+    parts: data.posts_by_platform.map((p) => ({ label: p.platform_name, value: w.posts_by_platform[p.platform] ?? 0, color: PLATFORM_COLORS[p.platform] })),
+    rows: data.posts_by_platform.filter((p) => w.posts_by_platform[p.platform]).map((p) => ({ label: p.platform_name, value: count(w.posts_by_platform[p.platform]), color: PLATFORM_COLORS[p.platform] })),
+    total: { label: "Posts", value: count(sum(w)) },
+  }));
   return (
     <div className="px-4 py-3">
-      <div className="flex h-36 items-end gap-1.5" role="img" aria-label="Posts per week by platform">
-        {data.weekly.map((w) => (
-          <div key={w.week_start} className="flex h-full flex-1 flex-col justify-end" title={`Week of ${day(w.week_start)}`}>
-            {platforms.map((p) => w.posts_by_platform[p] ? <div key={p} style={{ height: `${(w.posts_by_platform[p] / max) * 100}%`, background: PLATFORM_COLORS[p] }} className="w-full first:rounded-t-sm" /> : null)}
-          </div>
-        ))}
-      </div>
+      <WeekBars name="Posts per week by platform" bars={bars} max={max} />
       <ul className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ps-muted">
         {data.posts_by_platform.map((p) => (
           <li key={p.platform} className="inline-flex items-center gap-1.5">
-            <PlatformCardIcon platform={p.platform} size="sm" className="h-4 w-4" />
-            {p.platform_name} · {p.posts}
+            <span className="h-2 w-2 rounded-full" style={{ background: PLATFORM_COLORS[p.platform] }} />
+            {p.platform_name} · {count(p.posts)} post{p.posts === 1 ? "" : "s"}
           </li>
         ))}
       </ul>
@@ -261,35 +334,27 @@ function PostsPerWeek({ data }: { data: AnalyticsData }) {
   );
 }
 
-export function AccountTable({ accounts, showSources }: { accounts: Account[]; showSources: boolean }) {
+export function AccountTable({ accounts, showSources, days = 30 }: { accounts: Account[]; showSources: boolean; days?: number }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[640px] text-[13px]">
         <thead>
           <tr className="text-left text-xs text-ps-subtle">
             <th className="px-4 py-2 font-medium">Account</th>
-            <th className="px-3 py-2 text-right font-medium">Followers</th>
-            <th className="px-3 py-2 text-right font-medium" title="Followers gained or lost in the last 30 days, or since counting started">Follower change</th>
-            <th className="px-3 py-2 text-right font-medium">Posts</th>
-            <th className="px-3 py-2 text-right font-medium">Engagements</th>
-            <th className="px-3 py-2 text-right font-medium">Eng. rate</th>
+            <th className="px-3 py-2 text-right font-medium" title="How many follow the account today">Followers</th>
+            <th className="px-3 py-2 text-right font-medium" title={`Followers gained or lost in the last ${days} days, or since counting started when that is more recent`}>Follower change</th>
+            <th className="px-3 py-2 text-right font-medium" title={`Posts published in the last ${days} days`}>Posts</th>
+            <th className="px-3 py-2 text-right font-medium" title="Likes, comments, shares and saves on those posts">Engagements</th>
+            <th className="px-3 py-2 text-right font-medium" title="Engagements divided by followers, averaged over those posts">Engagement rate</th>
             {showSources && <th className="px-3 py-2 text-right font-medium">Data</th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-ps-fg/[0.06]">
           {accounts.map((a) => {
-            const change = a.change_30_days ?? a.change_since_start;
+            const change = a.change_in_period ?? a.change_since_start;
             return (
               <tr key={a.id}>
-                <td className="px-4 py-2.5">
-                  <div className="flex items-center gap-2">
-                    <PlatformCardIcon platform={a.platform} size="sm" />
-                    <span className="min-w-0">
-                      <span className="block truncate text-ps-text">{a.name}</span>
-                      {a.handle && <span className="block truncate text-[11px] text-ps-subtle">@{a.handle.replace(/^@/, "")}</span>}
-                    </span>
-                  </div>
-                </td>
+                <td className="px-4 py-2.5"><AccountLabel account={a} /></td>
                 <td className="px-3 py-2.5 text-right tabular-nums text-ps-text">
                   {a.followers !== null ? (
                     count(a.followers)
@@ -300,8 +365,8 @@ export function AccountTable({ accounts, showSources }: { accounts: Account[]; s
                   )}
                 </td>
                 <td className="px-3 py-2.5 text-right tabular-nums">
-                  {change !== null ? <span className={change > 0 ? "text-ps-live-text" : change < 0 ? "text-ps-failed-text" : "text-ps-muted"}>{signed(change)}</span> : <span className="text-[11px] text-ps-subtle">{a.tracking_since ? `Since ${day(a.tracking_since)}` : "Starting"}</span>}
-                  {change !== null && a.change_30_days === null && a.tracking_since && <span className="block text-[11px] text-ps-subtle">since {day(a.tracking_since)}</span>}
+                  {change !== null ? <span className={change > 0 ? "text-ps-live-text" : change < 0 ? "text-ps-failed-text" : "text-ps-muted"}>{signed(change)}</span> : a.tracking_since ? <span className="text-[11px] text-ps-subtle">Counting since {day(a.tracking_since)}</span> : null}
+                  {change !== null && a.change_in_period === null && a.tracking_since && <span className="block text-[11px] text-ps-subtle">since {day(a.tracking_since)}</span>}
                 </td>
                 <td className="px-3 py-2.5 text-right tabular-nums text-ps-text">{a.posts}</td>
                 <td className="px-3 py-2.5 text-right tabular-nums text-ps-text">{count(a.engagements)}</td>
@@ -342,13 +407,7 @@ function AccountActivity({ accounts, days }: { accounts: Account[]; days: number
           {accounts.map((a) => (
             <tr key={a.id}>
               <td className="px-4 py-2.5">
-                <div className="flex items-center gap-2">
-                  <PlatformCardIcon platform={a.platform} size="sm" />
-                  <span className="min-w-0">
-                    <span className="block truncate text-ps-text">{a.name}</span>
-                    {a.insights && a.insights.days < days && <span className="block text-[11px] text-ps-subtle">Since {day(a.insights.since)}</span>}
-                  </span>
-                </div>
+                <AccountLabel account={a} note={a.insights && a.insights.days < days ? <span className="block text-[11px] text-ps-subtle">Counted since {day(a.insights.since)}</span> : null} />
               </td>
               {columns.map((c) => {
                 const value = a.insights?.[c.key];
@@ -378,10 +437,7 @@ function AudienceCard({ account: a }: { account: Account }) {
   const parts = AUDIENCE_PARTS.filter((p) => a.audience?.[p.key]?.length);
   return (
     <li className={cn("bg-ps-surface p-4", ALONE_IN_ROW.lg)}>
-      <div className="flex items-center gap-2">
-        <PlatformCardIcon platform={a.platform} size="sm" />
-        <span className="min-w-0 flex-1 truncate text-ps-text">{a.name}</span>
-      </div>
+      <AccountLabel account={a} />
       <div className="mt-3 grid gap-4 sm:grid-cols-2">
         {parts.map((p) => {
           const list = a.audience![p.key]!.slice(0, 5);
@@ -412,13 +468,15 @@ function AudienceCard({ account: a }: { account: Account }) {
 
 // ---------- Posts ----------
 
-function PostsTab({ total, posts, sort, href, showSources, manageIn }: { total: number; posts: Post[]; sort: string; href: (next: Record<string, string | null>) => string; showSources: boolean; manageIn: string | null }) {
+function PostsTab({ total, posts, sort, href, showSources, manageIn, handles, days }: { total: number; posts: Post[]; sort: string; href: (next: Record<string, string | null>) => string; showSources: boolean; manageIn: string | null; handles: Handles; days: number }) {
   return (
     <Card>
       <CardHeader
-        title={`Posts · ${total}`}
+        title={`Posts · ${count(total)}`}
+        info={`Every post published on your connected accounts in the last ${days} days, including posts made outside Post Social. Each one lists the numbers its platform reports, counted up to now. ${RATE}`}
         action={
-          <nav aria-label="Sort" className="flex gap-3 text-xs">
+          <nav aria-label="Sort" className="flex items-center gap-3 text-xs">
+            <span className="text-ps-subtle">Sort by</span>
             {POST_SORTS.map((s) => (
               <Link key={s.id} href={href({ sort: s.id === "newest" ? null : s.id })} aria-current={s.id === sort ? "page" : undefined} className={s.id === sort ? "font-medium text-ps-plum-soft" : "text-ps-muted hover:text-ps-text"}>{s.label}</Link>
             ))}
@@ -427,25 +485,27 @@ function PostsTab({ total, posts, sort, href, showSources, manageIn }: { total: 
       />
       {posts.length ? (
         <ul className="divide-y divide-ps-fg/[0.06]">
-          {posts.map((p) => <PostRow key={p.destination_id} post={p} showSources={showSources} manageIn={manageIn} />)}
+          {posts.map((p) => <PostRow key={p.destination_id} post={p} showSources={showSources} manageIn={manageIn} handle={handles.get(p.account_id)} />)}
         </ul>
       ) : (
         <Empty>No published posts in this period yet. Numbers appear a few minutes after a post goes live.</Empty>
       )}
-      {total > posts.length && <p className="border-t border-ps-fg/[0.06] px-4 py-2.5 text-[11px] text-ps-subtle">Showing the first {posts.length}.</p>}
+      {total > posts.length && <p className="border-t border-ps-fg/[0.06] px-4 py-2.5 text-[11px] text-ps-subtle">Showing the first {count(posts.length)} of {count(total)}, in this order. Pick a platform or a shorter period to narrow the list.</p>}
     </Card>
   );
 }
 
-export function PostRow({ post, showSources, manageIn }: { post: Post; showSources: boolean; manageIn?: string | null }) {
+// `handle` tells apart accounts that share a name. The time is the viewer's own.
+export function PostRow({ post, showSources, manageIn, handle }: { post: Post; showSources: boolean; manageIn?: string | null; handle?: string | null }) {
   const results = resultsOf(post.platform, post.stats);
+  const inBrowser = useInBrowser();
   return (
     <li className="flex items-start gap-3 px-4 py-3">
       <PlatformCardIcon platform={post.platform} size="sm" className="mt-0.5 flex-none" />
       <div className="min-w-0 flex-1">
         <p className="truncate text-ps-text">{post.caption || `${FORMAT_LABELS[post.format]} post`}</p>
         <p className="mt-0.5 text-[11px] text-ps-subtle">
-          {post.account} · {day(post.published_at)} · {FORMAT_LABELS[post.format]}
+          {post.account}{handle && handle !== post.account ? ` (${handle})` : ""} · {inBrowser ? localTime(post.published_at) : day(post.published_at)} · {FORMAT_LABELS[post.format]}
           {post.outside && <> · Posted outside Post Social</>}
           {post.live_url && <> · <a className="text-ps-plum-soft hover:underline" href={post.live_url} target="_blank" rel="noreferrer">View post</a></>}
           {manageIn && post.youtube_video_id && <> · <Link className="text-ps-plum-soft hover:underline" href={`/beta/accounts/${post.account_id}/videos/${post.youtube_video_id}`}>Edit on YouTube</Link></>}
@@ -478,7 +538,7 @@ export function PostRow({ post, showSources, manageIn }: { post: Post; showSourc
       {post.engagement_rate !== null && (
         <div className="flex-none text-right">
           <p className="text-sm font-semibold tabular-nums text-ps-text">{percent(post.engagement_rate)}</p>
-          <p className="text-[11px] text-ps-subtle">eng. rate</p>
+          <p className="text-[11px] text-ps-subtle">engagement rate</p>
         </div>
       )}
     </li>
@@ -497,10 +557,10 @@ function Growth({ data }: { data: AnalyticsData }) {
   return (
     <>
       <Card>
-        <CardHeader title="Followers" />
+        <CardHeader title="Followers" info={`The big number is today's count. The line is the count on each day of the last ${data.days} days: point anywhere along it for that day's number. Counts are saved once a day from when an account is connected, so a newer account has a shorter line.`} action={<Period days={data.days} />} />
         {counted.length ? (
           <ul className="grid gap-px bg-ps-fg/[0.06] sm:grid-cols-2">
-            {counted.map((a) => <GrowthCard key={a.id} account={a} />)}
+            {counted.map((a) => <GrowthCard key={a.id} account={a} days={data.days} today={data.period_end} />)}
           </ul>
         ) : (
           <Empty>
@@ -512,7 +572,7 @@ function Growth({ data }: { data: AnalyticsData }) {
       </Card>
       {data.accounts.some((a) => a.audience) && (
         <Card>
-          <CardHeader title="Audience" />
+          <CardHeader title="Audience" info="Who follows each account, as the platform reports it now. It does not change with the period. Instagram and Threads share this for accounts with at least 100 followers. For a YouTube channel it is who watches, and where its views come from." action={<span className="flex-none text-[11px] text-ps-subtle">As of now</span>} />
           <ul className="grid gap-px bg-ps-fg/[0.06] lg:grid-cols-2">
             {data.accounts.filter((a) => a.audience).map((a) => <AudienceCard key={a.id} account={a} />)}
           </ul>
@@ -520,7 +580,7 @@ function Growth({ data }: { data: AnalyticsData }) {
       )}
       {data.build_up && (
         <Card>
-          <CardHeader title="How engagement builds up after posting" />
+          <CardHeader title="How engagement builds up after posting" info="How quickly your posts collect their engagement. 55% at day 1 means a typical post has, one day after going out, 55% of all the engagement it gets in its first 30 days. It is worked out from posts that are at least 30 days old, so it does not change with the period." action={<span className="flex-none text-[11px] text-ps-subtle">Posts 30 days or older</span>} />
           <BuildUp curve={data.build_up} />
         </Card>
       )}
@@ -528,41 +588,32 @@ function Growth({ data }: { data: AnalyticsData }) {
   );
 }
 
-function GrowthCard({ account: a }: { account: Account }) {
-  const change = a.change_30_days ?? a.change_since_start;
-  const points = a.history.map((h) => h.followers);
-  const W = 260;
-  const H = 56;
-  const min = Math.min(...points);
-  const max = Math.max(...points);
-  const path = points.map((v, i) => `${points.length === 1 ? W / 2 : (i * W) / (points.length - 1)},${max === min ? H / 2 : H - 4 - ((v - min) / (max - min)) * (H - 8)}`).join(" ");
+function GrowthCard({ account: a, days, today }: { account: Account; days: number; today: string }) {
+  const change = a.change_in_period ?? a.change_since_start;
   return (
     <li className={cn("bg-ps-surface p-4", ALONE_IN_ROW.sm)}>
       <div className="flex items-center gap-2">
-        <PlatformCardIcon platform={a.platform} size="sm" />
-        <span className="min-w-0 flex-1 truncate text-ps-text">{a.name}</span>
+        <div className="min-w-0 flex-1"><AccountLabel account={a} /></div>
         <span className="text-lg font-semibold tabular-nums text-ps-text">{count(a.followers!)}</span>
       </div>
-      {points.length > 1 && (
-        <svg viewBox={`0 0 ${W} ${H}`} className="mt-3 h-14 w-full" preserveAspectRatio="none" role="img" aria-label={`${a.name} followers over time`}>
-          <polyline fill="none" stroke={PLATFORM_COLORS[a.platform]} strokeWidth={2} points={path} vectorEffect="non-scaling-stroke" />
-        </svg>
-      )}
+      {a.history.length > 1 && <FollowerLine name={a.handle ? `${a.name} (${handleOf(a.handle)})` : a.name} color={PLATFORM_COLORS[a.platform]} points={a.history} today={today} />}
       <p className="mt-2 text-[11px] text-ps-subtle">
         {change !== null ? <span className={change > 0 ? "text-ps-live-text" : change < 0 ? "text-ps-failed-text" : ""}>{signed(change)} </span> : null}
-        {a.change_30_days !== null ? "in the last 30 days" : a.tracking_since ? `since ${day(a.tracking_since)}, when counting started` : "Counting started today"}
-        {a.change_7_days !== null && a.change_30_days !== null ? ` · ${signed(a.change_7_days)} this week` : ""}
+        {a.change_in_period !== null ? `in the last ${days} days` : change !== null && a.tracking_since ? `since ${day(a.tracking_since)}, when counting started` : "Counting started today"}
+        {a.change_7_days !== null && a.change_in_period !== null && days > 7 ? ` · ${signed(a.change_7_days)} in the last 7 days` : ""}
       </p>
     </li>
   );
 }
 
 function BuildUp({ curve }: { curve: NonNullable<AnalyticsData["build_up"]> }) {
+  const scrub = useScrub(curve.length);
+  const active = scrub.active;
   return (
     <div className="px-4 py-4">
-      <div className="flex items-end gap-3">
-        {curve.map((c) => (
-          <div key={c.day} className="flex flex-1 flex-col items-center gap-1.5">
+      <div className="relative flex items-end gap-3 rounded-md outline-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-4 focus-visible:outline-ps-plum" role="group" aria-label="How engagement builds up after posting. Use the left and right arrow keys to read each day." {...scrub.props}>
+        {curve.map((c, i) => (
+          <div key={c.day} className={cn("flex flex-1 flex-col items-center gap-1.5 transition-opacity", active !== null && active !== i && "opacity-50")} onPointerEnter={() => scrub.set(i)} onPointerDown={() => scrub.set(i)}>
             <span className="text-xs tabular-nums text-ps-text">{percent(c.share)}</span>
             <div className="flex h-28 w-full items-end rounded-md bg-ps-segment">
               <div className="w-full rounded-md bg-ps-plum" style={{ height: `${c.share * 100}%` }} />
@@ -570,6 +621,12 @@ function BuildUp({ curve }: { curve: NonNullable<AnalyticsData["build_up"]> }) {
             <span className="text-[11px] text-ps-subtle">Day {c.day}</span>
           </div>
         ))}
+        {active !== null && (
+          <ChartTip x={(active + 0.5) / curve.length} bottom="calc(100% - 1rem)" wide>
+            <p className="font-medium text-ps-text">{curve[active].day === 1 ? "1 day" : `${curve[active].day} days`} after posting</p>
+            <p className="mt-0.5">A typical post has {percent(curve[active].share)} of the engagement it gets in its first 30 days.</p>
+          </ChartTip>
+        )}
       </div>
       <p className="mt-3 text-[11px] text-ps-subtle">Share of a post&apos;s 30-day engagements it has reached by each day, from your posts with a full 30 days of numbers.</p>
     </div>
@@ -579,8 +636,15 @@ function BuildUp({ curve }: { curve: NonNullable<AnalyticsData["build_up"]> }) {
 // ---------- Best times ----------
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const SLOTS = ["12–3a", "3–6a", "6–9a", "9a–12", "12–3p", "3–6p", "6–9p", "9p–12"];
-const noSubscribe = () => () => {};
+const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const SLOTS = ["12–3 AM", "3–6 AM", "6–9 AM", "9 AM–12 PM", "12–3 PM", "3–6 PM", "6–9 PM", "9 PM–12 AM"];
+// A slot needs this many posts before it can be called the best: one lucky post isn't a pattern.
+const ENOUGH_POSTS = 3;
+const posted = (n: number) => `${count(n)} post${n === 1 ? "" : "s"}`;
+// The viewer's time zone as people say it ("EST"); empty while the page renders on the server.
+function useZone() {
+  return useSyncExternalStore(noSubscribe, () => new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value ?? "", () => "");
+}
 
 // The viewer's offset from UTC, in minutes (0 while the page renders on the server).
 function useOffset() {
@@ -600,46 +664,76 @@ export function bestTimeGrid(times: AnalyticsData["best_times"], offsetMinutes: 
   return new Map([...cells].map(([key, c]) => [key, { posts: c.posts, rate: c.total / c.posts }]));
 }
 
-function BestTimes({ data }: { data: AnalyticsData }) {
+function BestTimes({ data, onePlatform }: { data: AnalyticsData; onePlatform: boolean }) {
   const offset = useOffset();
+  const zone = useZone();
   const grid = bestTimeGrid(data.best_times, offset);
-  const max = Math.max(0, ...[...grid.values()].map((c) => c.rate));
-  const best = [...grid.entries()].sort((a, b) => b[1].rate - a[1].rate)[0];
+  const [at, setAt] = useState<string | null>(null);
+  // Shade by rank, not by size: one very high slot would otherwise leave all the others looking alike.
+  const ranked = [...new Set([...grid.values()].map((c) => c.rate))].sort((a, b) => a - b);
+  const shade = (rate: number) => (ranked.length > 1 ? 0.16 + 0.74 * (ranked.indexOf(rate) / (ranked.length - 1)) : 0.9);
+  const slots = [...grid.entries()];
+  const steady = slots.filter(([, c]) => c.posts >= ENOUGH_POSTS);
+  const best = (steady.length ? steady : slots).sort((a, b) => b[1].rate - a[1].rate)[0];
+  const name = (key: string, names = WEEKDAYS) => `${names[Number(key.split(":")[0])]} ${SLOTS[Number(key.split(":")[1])]}`;
+  const read = at ? grid.get(at) : undefined;
+  const span = `the last ${data.days} days`;
   return (
     <>
       <Card>
-        <CardHeader title="When your posts do best" />
+        <CardHeader title="When your posts do best" info={`Each box is a three-hour slot on a day of the week. Its number is the average engagement rate of the posts you published in that slot in ${span}. Brighter boxes did better, and empty boxes had no posts. ${RATE}`} action={<Period days={data.days} />} />
         {grid.size ? (
-          <div className="overflow-x-auto px-4 py-4">
-            {best && <p className="mb-3 text-ps-muted">Your best slot so far is <span className="font-medium text-ps-text">{WEEKDAYS[Number(best[0].split(":")[0])]} {SLOTS[Number(best[0].split(":")[1])]}</span>, at {percent(best[1].rate)} engagement.</p>}
-            <table className="w-full min-w-[520px] border-separate border-spacing-1 text-[11px]">
-              <thead>
-                <tr>
-                  <th />
-                  {SLOTS.map((s) => <th key={s} className="font-normal text-ps-subtle">{s}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {WEEKDAYS.map((w, d) => (
-                  <tr key={w}>
-                    <th className="pr-2 text-left font-normal text-ps-subtle">{w}</th>
-                    {SLOTS.map((s, slot) => {
-                      const cell = grid.get(`${d}:${slot}`);
-                      return (
-                        <td key={s} title={cell ? `${cell.posts} post${cell.posts === 1 ? "" : "s"} · ${percent(cell.rate)}` : undefined} className="h-8 rounded-md bg-ps-segment text-center tabular-nums">
-                          {cell && (
-                            <span className="flex h-full w-full items-center justify-center rounded-md text-ps-text" style={{ background: `rgb(var(--ps-plum) / ${(0.2 + 0.7 * (max ? cell.rate / max : 0)).toFixed(2)})` }}>
-                              {percent(cell.rate)}
-                            </span>
-                          )}
-                        </td>
-                      );
-                    })}
+          <div className="px-4 py-4">
+            {best && (
+              <p className="mb-3 text-ps-muted">
+                Your best slot so far is <span className="font-medium text-ps-text">{name(best[0])}</span>, at {percent(best[1].rate)} engagement rate from {posted(best[1].posts)}.
+                {!steady.length && " That is too few posts to rely on yet."}
+              </p>
+            )}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] table-fixed border-separate border-spacing-1 text-[11px]" onPointerLeave={(e) => e.pointerType === "mouse" && setAt(null)}>
+                <thead>
+                  <tr>
+                    <th className="w-10" />
+                    {SLOTS.map((s) => <th key={s} scope="col" className="whitespace-nowrap font-normal text-ps-subtle">{s}</th>)}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="mt-2 text-[11px] text-ps-subtle">Average engagement rate by when posts went out, in your time zone.</p>
+                </thead>
+                <tbody>
+                  {WEEKDAYS.map((w, d) => (
+                    <tr key={w}>
+                      <th scope="row" className="pr-2 text-left font-normal text-ps-subtle">{w}</th>
+                      {SLOTS.map((s, slot) => {
+                        const key = `${d}:${slot}`;
+                        const cell = grid.get(key);
+                        return (
+                          <td
+                            key={s}
+                            aria-label={cell ? `${name(key, DAY_NAMES)}: ${percent(cell.rate)} from ${posted(cell.posts)}` : `${name(key, DAY_NAMES)}: no posts`}
+                            onPointerEnter={() => setAt(cell ? key : null)}
+                            onPointerDown={() => setAt(cell ? key : null)}
+                            className={cn("h-8 rounded-md bg-ps-segment text-center tabular-nums", at === key && "outline outline-1 outline-ps-fg/40")}
+                          >
+                            {cell && (
+                              <span className="flex h-full w-full items-center justify-center rounded-md text-ps-text" style={{ background: `rgb(var(--ps-plum) / ${shade(cell.rate).toFixed(2)})` }}>
+                                {percent(cell.rate)}
+                              </span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-2 min-h-4 text-[11px] text-ps-subtle" role="status">
+              {read && at ? (
+                <><span className="font-medium text-ps-text">{name(at, DAY_NAMES)}</span>: {percent(read.rate)} average engagement rate from {posted(read.posts)}{read.posts < ENOUGH_POSTS ? ", too few to rely on yet" : ""}.</>
+              ) : (
+                <>Point at a box to see how many posts it is based on. Times are in your time zone{zone ? ` (${zone})` : ""}.</>
+              )}
+            </p>
+            {!onePlatform && <p className="mt-1 text-[11px] text-ps-subtle">This mixes all your accounts, and small accounts often show higher rates. Pick a platform at the top to see its own best times.</p>}
           </div>
         ) : (
           <Empty>This fills in as your posts collect engagement and follower counts.</Empty>
@@ -649,37 +743,65 @@ function BestTimes({ data }: { data: AnalyticsData }) {
       <div className="grid gap-4 lg:grid-cols-2">
         {data.formats.length > 0 && (
           <Card>
-            <CardHeader title="Formats" />
+            <CardHeader title="Formats" info={`The average engagement rate of each kind of post you published in ${span}, best first, with how many posts it is based on. ${RATE}`} action={<Period days={data.days} />} />
             <ul className="flex flex-col gap-2.5 px-4 py-4">
               {data.formats.map((f) => (
                 <li key={f.format}>
-                  <div className="flex justify-between text-xs"><span className="text-ps-text">{FORMAT_LABELS[f.format]}</span><span className="tabular-nums text-ps-muted">{percent(f.engagement_rate)} · {f.posts} post{f.posts === 1 ? "" : "s"}</span></div>
-                  <div className="mt-1 h-2 rounded-full bg-ps-segment"><div className="h-2 rounded-full bg-ps-plum" style={{ width: `${(f.engagement_rate / data.formats[0].engagement_rate) * 100}%` }} /></div>
+                  <div className="flex justify-between text-xs"><span className="text-ps-text">{FORMAT_LABELS[f.format]}</span><span className="tabular-nums text-ps-muted"><span className="text-ps-text">{percent(f.engagement_rate)}</span> · {posted(f.posts)}</span></div>
+                  <div className="mt-1 h-2 rounded-full bg-ps-segment"><div className="h-2 rounded-full bg-ps-plum" style={{ width: `${data.formats[0].engagement_rate ? (f.engagement_rate / data.formats[0].engagement_rate) * 100 : 0}%` }} /></div>
                 </li>
               ))}
             </ul>
+            <p className="px-4 pb-3 text-[11px] text-ps-subtle">Average engagement rate of each kind of post.</p>
           </Card>
         )}
         {data.cadence.length > 0 && (
           <Card>
-            <CardHeader title="How often to post" />
-            <ul className="flex flex-col gap-3 px-4 py-4">
-              {data.cadence.map((c) => (
-                <li key={c.platform}>
-                  <div className="flex items-center gap-2 text-xs text-ps-text"><PlatformCardIcon platform={c.platform} size="sm" className="h-4 w-4" />{c.platform_name}</div>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {c.buckets.map((b) => (
-                      <span key={b.bucket} className="rounded-full bg-ps-segment px-2 py-0.5 text-[11px] text-ps-muted">
-                        {b.bucket} a week: <span className="font-medium tabular-nums text-ps-text">{percent(b.engagement_rate)}</span>
-                      </span>
-                    ))}
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <CardHeader title="How often to post" info={`Your weeks in ${span}, grouped by how many posts went out on a platform that week. The percentage is the average engagement rate of the posts from those weeks. If busier weeks show a lower rate, each post got less attention. A group with only a week or two is a hint, not a rule.`} action={<Period days={data.days} />} />
+            <Cadence cadence={data.cadence} />
           </Card>
         )}
       </div>
     </>
+  );
+}
+
+// "How often to post", one small table per platform: the kind of week (how many posts went
+// out), how many weeks were like that, and how those weeks' posts did on average.
+function Cadence({ cadence }: { cadence: AnalyticsData["cadence"] }) {
+  return (
+    <div className="overflow-x-auto px-4 py-3">
+      <table className="w-full min-w-[340px] text-[12px]">
+        <thead>
+          <tr className="text-left text-[11px] text-ps-subtle">
+            <th scope="col" className="py-1.5 font-medium">Posts in a week</th>
+            <th scope="col" className="px-3 py-1.5 text-right font-medium">Weeks like that</th>
+            <th scope="col" className="py-1.5 text-right font-medium">Average engagement rate</th>
+          </tr>
+        </thead>
+        {cadence.map((c) => {
+          const top = c.buckets.length > 1 ? Math.max(...c.buckets.map((b) => b.engagement_rate)) : null;
+          return (
+            <tbody key={c.platform} className="border-t border-ps-fg/[0.06]">
+              <tr>
+                <th scope="rowgroup" colSpan={3} className="pb-1 pt-3 text-left font-normal">
+                  <span className="inline-flex items-center gap-2 text-ps-text"><PlatformCardIcon platform={c.platform} size="sm" className="h-4 w-4" />{c.platform_name}</span>
+                </th>
+              </tr>
+              {c.buckets.map((b) => (
+                <tr key={b.bucket}>
+                  <td className="py-1 pl-6 text-ps-muted">{CADENCE_LABELS[b.bucket] ?? b.bucket}</td>
+                  <td className="px-3 py-1 text-right tabular-nums text-ps-muted">{b.weeks}</td>
+                  <td className="py-1 text-right tabular-nums text-ps-text">
+                    {top !== null && top > 0 && b.engagement_rate === top && <span className="mr-2 text-[11px] text-ps-live-text">Best so far</span>}
+                    {percent(b.engagement_rate)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          );
+        })}
+      </table>
+    </div>
   );
 }

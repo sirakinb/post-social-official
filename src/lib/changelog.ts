@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-15T23:30:00-05:00",
+    kind: "Improved",
+    title: "Analytics that explain themselves",
+    body: "Every section of the Analytics page now says which days its numbers cover, and has a small info symbol beside its title that tells you what you're looking at. Follower change follows the period you pick, like the numbers beside it. Point at any bar, or anywhere along a follower line, to see the exact numbers for that week or day. Accounts show their handle, so two with the same name are easy to tell apart. \"How often to post\" is now a plain table, and the best time to post is only called once enough posts went out in that slot.",
+  },
+  {
     at: "2026-12-14T02:56:00-05:00",
     kind: "Fixed",
     title: "Affiliates are credited when a card is added later",

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildDashboard, type PostRow } from "../../../../../backend/lib/analytics-dashboard";
 import { AccountTable, AnalyticsView, type AnalyticsData, type Tab } from "./analytics-view";
 
@@ -111,7 +111,7 @@ describe("Analytics page", () => {
     expect(container.textContent).not.toMatch(/—/);
   });
 
-  it("labels follower change as such, and says when it counts from under 30 days of history", () => {
+  it("labels follower change as such, and says when counting started inside the period", () => {
     view("overview");
     expect(dashboard.summary.follower_change_since).toBe("2026-10-01");
     expect(screen.getByText("+100 since Oct 1")).toBeInTheDocument();
@@ -196,7 +196,7 @@ describe("whole-account analytics on the Analytics page", () => {
 
   it("shows each account's own activity, only for accounts that have it", () => {
     show("overview");
-    const card = screen.getByText("Account activity").closest("section, div")!.parentElement!;
+    const card = screen.getByText("Account activity").closest("section")!;
     const table = within(card).getByRole("table");
     expect(within(table).getByText("Maker IG")).toBeTruthy();
     expect(within(table).queryByText("Maker X")).toBeNull();
@@ -220,5 +220,136 @@ describe("whole-account analytics on the Analytics page", () => {
     expect(audience.className).toContain("lg:last:odd:col-span-2");
     const followers = audience.closest("section, div")!.ownerDocument.querySelector("ul.sm\\:grid-cols-2 > li")!;
     expect(followers.className).toContain("sm:last:odd:col-span-2");
+  });
+});
+
+// The page has to say what it is showing: which days, what each section means, which account.
+describe("a page that explains itself", () => {
+  // Two Instagram accounts with the same name, one counted for 40 days and one for 3.
+  const followers = [
+    { connected_account_id: "a", day: "2026-09-06", followers: 880, source: "official" as const },
+    { connected_account_id: "a", day: "2026-09-16", followers: 900, source: "official" as const },
+    { connected_account_id: "a", day: "2026-10-09", followers: 960, source: "official" as const },
+    { connected_account_id: "a", day: "2026-10-15", followers: 990, source: "official" as const },
+    { connected_account_id: "a", day: "2026-10-16", followers: 1000, source: "official" as const },
+    { connected_account_id: "b", day: "2026-10-14", followers: 50, source: "official" as const },
+    { connected_account_id: "b", day: "2026-10-16", followers: 53, source: "official" as const },
+  ];
+  const build = (days: number) => {
+    const built = buildDashboard({
+      now: NOW, days, refreshesUsed: 0, history: [],
+      accounts: [
+        { id: "b", platform: "instagram", display_name: "Aki", handle: "buildwithaki", avatar_url: null },
+        { id: "a", platform: "instagram", display_name: "Aki", handle: "sirakinb", avatar_url: null },
+      ],
+      followers,
+      posts: [
+        row("a1", { connected_account_id: "a", account: "Aki", likes: 4, source: "official" }),
+        row("a2", { connected_account_id: "a", account: "Aki", likes: 2, published_at: new Date(NOW - 2 * DAY + 60_000).toISOString(), source: "official" }),
+        row("a3", { connected_account_id: "a", account: "Aki", likes: 3, published_at: new Date(NOW - 2 * DAY + 120_000).toISOString(), source: "official" }),
+        row("b1", { connected_account_id: "b", account: "Aki", likes: 20, published_at: new Date(NOW - 4 * DAY).toISOString(), source: "official" }),
+      ],
+    });
+    return { ...built, period: `last_${days}_days`, platforms: [{ platform: "instagram" as const, platform_name: "Instagram" }, { platform: "x" as const, platform_name: "X" }] } satisfies AnalyticsData;
+  };
+  const show = (tab: Tab, days = 30) => {
+    const built = build(days);
+    return render(<AnalyticsView data={{ ...built, posts: [] }} postCount={built.posts.length} tab={tab} query={{ tab }} posts={built.posts} topPosts={built.posts} showSources={false} />);
+  };
+
+  afterEach(() => vi.useRealTimers());
+
+  it("says which days the numbers cover, at the top and on every card", () => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    show("overview");
+    expect(screen.getByText(/Sep 16 – Oct 16/)).toBeInTheDocument();
+    expect(screen.getByText("Published in the last 30 days")).toBeInTheDocument();
+    for (const title of ["Engagement by week", "Posts per week", "Accounts", "Top posts"]) {
+      expect(within(screen.getByText(title).closest("section")!).getByText("Last 30 days"), title).toBeInTheDocument();
+    }
+  });
+
+  it("follower change follows the period, like the columns beside it", () => {
+    show("overview", 7);
+    // 1,000 now against 960 a week ago; the second account has only been counted for 3 days.
+    const rows = screen.getAllByRole("row");
+    const big = rows.find((r) => r.textContent?.includes("@sirakinb"))!;
+    expect(within(big).getByText("+40")).toBeInTheDocument();
+    const small = rows.find((r) => r.textContent?.includes("@buildwithaki"))!;
+    expect(within(small).getByText("+3")).toBeInTheDocument();
+    expect(within(small).getByText("since Oct 14")).toBeInTheDocument();
+    expect(screen.getByText("+43 in the last 7 days")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Follower change" })).toHaveAttribute("title", expect.stringContaining("last 7 days"));
+  });
+
+  it("lists the biggest account first", () => {
+    show("overview");
+    const names = screen.getAllByRole("row").map((r) => r.textContent ?? "").filter((t) => t.includes("@"));
+    expect(names[0]).toContain("@sirakinb");
+  });
+
+  it("every section title has an info button that explains it", () => {
+    show("overview");
+    for (const title of ["Engagement by week", "Posts per week", "Accounts", "Top posts", "Followers", "Posts"]) {
+      expect(screen.getByRole("button", { name: `About ${title}` }), title).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "About Accounts" }));
+    expect(screen.getByRole("tooltip").textContent).toMatch(/Followers is today's count.*cover the last 30 days/);
+    fireEvent.keyDown(screen.getByRole("button", { name: "About Accounts" }), { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("tells same-named accounts apart by their handle, on every tab", () => {
+    show("growth");
+    expect(screen.getByText("@sirakinb")).toBeInTheDocument();
+    expect(screen.getByText("@buildwithaki")).toBeInTheDocument();
+    expect(screen.getByText(/in the last 30 days · \+40 in the last 7 days/)).toBeInTheDocument();
+    expect(screen.getByText(/since Oct 14, when counting started/)).toBeInTheDocument();
+  });
+
+  it("names the account's handle on each post", () => {
+    show("posts");
+    expect(screen.getAllByText(/Aki \(@sirakinb\)/)).toHaveLength(3);
+    expect(screen.getAllByText(/Aki \(@buildwithaki\)/)).toHaveLength(1);
+  });
+
+  it("reads a follower line day by day: the count and how it moved", () => {
+    show("growth");
+    const line = screen.getByRole("group", { name: /^Aki \(@sirakinb\): followers day by day/ });
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.focus(line);
+    expect(screen.getByRole("status").textContent).toMatch(/Today.*1,000 followers.*\+10 from the day before/);
+    fireEvent.keyDown(line, { key: "ArrowLeft" });
+    fireEvent.keyDown(line, { key: "ArrowLeft" });
+    expect(screen.getByRole("status").textContent).toMatch(/Fri, Oct 9.*960 followers.*\+60 since Sep 16/);
+    fireEvent.blur(line);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("shows a week's numbers when a bar is pointed at", () => {
+    show("overview");
+    const chart = screen.getByRole("img", { name: "Posts per week by platform" });
+    fireEvent.pointerEnter(within(chart).getByLabelText("Week of Oct 12: 4 posts"));
+    const card = screen.getByRole("status");
+    expect(card.textContent).toMatch(/Week of Oct 12 \(so far\)/);
+    expect(card.textContent).toMatch(/Instagram4/);
+  });
+
+  it("only calls a slot the best when enough posts went out in it", () => {
+    show("best-times");
+    // One post at 40% (the small account) loses to three posts averaging 0.3% (the big one).
+    expect(screen.getByText(/Your best slot so far is/).textContent).toMatch(/at 0\.3% engagement rate from 3 posts/);
+    expect(screen.getByText(/small accounts often show higher rates/)).toBeInTheDocument();
+    const lucky = screen.getByRole("cell", { name: /: 38% from 1 post$/ });
+    fireEvent.pointerEnter(lucky);
+    expect(screen.getByText(/38% average engagement rate from 1 post, too few to rely on yet/)).toBeInTheDocument();
+  });
+
+  it("says how often to post in plain words", () => {
+    show("best-times");
+    const card = screen.getByText("How often to post").closest("section")!;
+    expect(within(card).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Posts in a week", "Weeks like that", "Average engagement rate"]);
+    expect(within(card).getByText("3 to 5 posts")).toBeInTheDocument();
   });
 });

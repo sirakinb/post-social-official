@@ -200,6 +200,7 @@ export function buildDashboard(input: {
     const list = series.get(a.id) ?? [];
     const now7 = isoDay(now - 7 * DAY);
     const now30 = isoDay(now - 30 * DAY);
+    const periodStart = isoDay(since);
     const current = list.at(-1)?.followers;
     const change = (fromIso: string) => {
       if (current === undefined || !list.length || list[0].day > fromIso) return null;
@@ -220,7 +221,10 @@ export function buildDashboard(input: {
       followers_note: current === undefined && input.followersNeedCard?.includes(a.platform) ? ("needs_card" as const) : null,
       change_7_days: change(now7),
       change_30_days: change(now30),
-      // Since the first saved count, when there's less than 30 days of history.
+      // Over the period asked for, like the posts and engagements beside it. null when the
+      // counts start inside the period: change_since_start then says what is known.
+      change_in_period: change(periodStart),
+      // Since the first saved count, when the counts start inside the period.
       change_since_start: current !== undefined && list.length > 1 ? current - list[0].followers : null,
       tracking_since: list[0]?.day ?? null,
       posts: mine.length,
@@ -234,9 +238,9 @@ export function buildDashboard(input: {
     };
   });
   const followersTotal = accounts.reduce((t, a) => t + (a.followers ?? 0), 0);
-  const followerChange = accounts.reduce((t, a) => t + (a.change_30_days ?? a.change_since_start ?? 0), 0);
-  // When an account has under 30 days of counts, its change runs from its first count.
-  const shortHistory = accounts.filter((a) => a.change_30_days === null && a.tracking_since).map((a) => a.tracking_since!).sort();
+  const followerChange = accounts.reduce((t, a) => t + (a.change_in_period ?? a.change_since_start ?? 0), 0);
+  // When an account's counts start inside the period, its change runs from its first count.
+  const shortHistory = accounts.filter((a) => a.change_in_period === null && a.tracking_since).map((a) => a.tracking_since!).sort();
 
   // Best times: average rate by hour of the week (UTC; the page shifts it to local time).
   const hours = new Map<number, number[]>();
@@ -276,6 +280,9 @@ export function buildDashboard(input: {
   const upcoming = input.posts.map((p) => p.next_fetch_at).filter(Boolean) as string[];
   return {
     days,
+    // The first and last day the numbers cover (UTC).
+    period_start: isoDay(since),
+    period_end: isoDay(now),
     updated_at: fetched.length ? fetched.sort().at(-1)! : null,
     next_update_at: upcoming.length ? upcoming.sort()[0] : null,
     refreshes_left: Math.max(0, REFRESHES_PER_DAY - input.refreshesUsed),
@@ -284,7 +291,8 @@ export function buildDashboard(input: {
       engagements: posts.reduce((t, p) => t + p.engagements, 0),
       followers: accounts.some((a) => a.followers !== null) ? followersTotal : null,
       follower_change: accounts.some((a) => a.followers !== null) ? followerChange : null,
-      // The earliest day the follower change is measured from, when that's under 30 days ago.
+      // Followers gained or lost over the period. follower_change_since is the earliest day
+      // it is measured from, when some account's counts start inside the period.
       follower_change_since: shortHistory[0] ?? null,
       posts: posts.length,
       views: anyViews ? sum("views") : null,

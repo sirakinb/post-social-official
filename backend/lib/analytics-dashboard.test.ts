@@ -90,6 +90,17 @@ describe("buildDashboard", () => {
     expect(li).toMatchObject({ followers: null, change_30_days: null, posts: 1, engagements: 6 });
   });
 
+  it("measures follower change over the period asked for, and says which days that is", () => {
+    const over = (days: number) => buildDashboard({ now: NOW, days, accounts, followers, history: [], refreshesUsed: 0, posts: [] });
+    expect(over(7)).toMatchObject({ period_start: "2026-10-09", period_end: "2026-10-16", summary: { follower_change: 50, follower_change_since: null } });
+    expect(over(7).accounts[0]).toMatchObject({ change_in_period: 50, change_30_days: 100 });
+    expect(over(30).accounts[0].change_in_period).toBe(100);
+    expect(over(30).summary).toMatchObject({ follower_change: 100, follower_change_since: null });
+    // Counting started 36 days ago, inside a 90-day period: the change runs from the first count.
+    expect(over(90).accounts[0]).toMatchObject({ change_in_period: null, change_since_start: 100, tracking_since: "2026-09-10" });
+    expect(over(90).summary).toMatchObject({ follower_change: 100, follower_change_since: "2026-09-10" });
+  });
+
   it("groups by week, platform, format, hour and posting cadence", () => {
     expect(dash.weekly.at(-1)!.posts_by_platform).toEqual({ instagram: 1, linkedin: 1 });
     expect(dash.posts_by_platform[0]).toMatchObject({ platform: "instagram", posts: 2 });
