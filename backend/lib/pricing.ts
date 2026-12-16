@@ -23,6 +23,13 @@ export const X_PRICES = { post: 0.05, postWithLink: 0.25, defaultMonthlyCap: 10,
 // console's); nothing is billed from it.
 export const X_COSTS = { post: 0.015, postWithLink: 0.2, statsRead: 0.005, statsReads: 6 } as const;
 
+// Importing an X account's own posts, made outside Post Social, for Analytics (PEN-36). X
+// charges statsRead for every post a read returns, and nothing is billed on for these, so
+// each account may use monthlyReads post reads a calendar month (UTC): $2.00 at most. A
+// post is read when it is first seen, then 1, 7 and 30 days after it went out (4 reads,
+// $0.02), so the limit covers about 100 posts a month. Past it, reads wait for the next month.
+export const X_IMPORT = { monthlyReads: 400, refreshDays: [1, 7, 30] } as const;
+
 // What `posts` X posts, `linkPosts` of them with a link, cost us, in dollars.
 export function xCost(posts: number, linkPosts: number) {
   const plain = Math.max(0, posts - linkPosts);

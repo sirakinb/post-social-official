@@ -6,10 +6,12 @@
 // out, never reported as zero; posts still come in with what the account can read.
 import type { Sql } from "../../../backend/lib/access";
 import type { Platform, Settings } from "../../../backend/lib/connections/platforms";
+import { X_IMPORT } from "../../../backend/lib/pricing";
 import { purgeYouTubeStats } from "../../../backend/lib/youtube/stored";
 import { accountToken } from "../credentials";
 import { parseJson } from "../json";
-import { BLUESKY_APPVIEW, FB_REACH_METRICS, FB_WATCH_METRICS, REEL_WATCH_METRICS, fbMediaId, fbPostWatchUrl, fbReach, fbReachUrl, fbWatchStats, reelWatchStats } from "./platforms";
+import { PAYING_WORKSPACE } from "./followers";
+import { BLUESKY_APPVIEW, X_API, FB_REACH_METRICS, FB_WATCH_METRICS, REEL_WATCH_METRICS, fbMediaId, fbPostWatchUrl, fbReach, fbReachUrl, fbWatchStats, reelWatchStats } from "./platforms";
 import { TRAFFIC_SOURCES, pacificDay, reportRows, reportUrl } from "./youtube-analytics";
 
 export { purgeYouTubeStats };
@@ -54,6 +56,10 @@ export type AccountRead = {
   audience?: Audience | null;
   followers?: number | null;
   profile?: { handle?: string | null; displayName?: string | null };
+  // X only. reads: how many posts the platform returned, each of which it charges for.
+  // gone: stored posts the platform no longer has, to be removed.
+  reads?: number;
+  gone?: string[];
 };
 
 export type ReadContext = {
@@ -63,10 +69,19 @@ export type ReadContext = {
   now: number;
   withAudience: boolean; // audience changes slowly: read it about once a week
   note?: (message: string, details?: Record<string, unknown>) => void; // goes to the worker's log
+  // X only, where every post read costs money. firstRead: nothing was read before, so the
+  // last 90 days are brought in; afterwards only posts newer than newestId. known: the posts
+  // made outside Post Social already stored, so each is read again only when it is due.
+  // budget: post reads the account has left this month.
+  firstRead?: boolean;
+  newestId?: string | null;
+  known?: Array<{ id: string; publishedAt: string; fetchedAt: string }>;
+  budget?: number;
 };
 
-// The platforms read here, when their stats are switched on (ANALYTICS_PLATFORMS).
-export const WHOLE_ACCOUNT_PLATFORMS: Platform[] = ["instagram", "facebook", "threads", "tiktok", "bluesky", "youtube"];
+// The platforms read here, when their stats are switched on (ANALYTICS_PLATFORMS). X only
+// for workspaces that pay (PAYING_WORKSPACE), within a monthly limit of reads (X_IMPORT).
+export const WHOLE_ACCOUNT_PLATFORMS: Platform[] = ["instagram", "facebook", "threads", "tiktok", "bluesky", "youtube", "x"];
 
 const DAY = 24 * 3600_000;
 const HOUR = 3600_000;
@@ -77,7 +92,13 @@ const INSIGHT_POSTS = 30;
 const INSIGHT_DAYS = 30;
 
 const num = (value: unknown) => (value === undefined || value === null || value === "" || Number.isNaN(Number(value)) ? undefined : Number(value));
-const clip = (text: unknown) => (typeof text === "string" && text.trim() ? text.trim().slice(0, 200) : null);
+// The first 200 characters, counted as characters: cutting by code unit can leave half an
+// emoji at the end, and a NUL can't be stored, and Postgres refuses either inside JSON.
+const clip = (text: unknown) => {
+  if (typeof text !== "string") return null;
+  const clean = text.replaceAll("\u0000", "").trim();
+  return clean ? Array.from(clean).slice(0, 200).join("").trim() : null;
+};
 const withToken = (url: string, token: string) => `${url}${url.includes("?") ? "&" : "?"}access_token=${encodeURIComponent(token)}`;
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -582,7 +603,70 @@ async function youtube(ctx: ReadContext): Promise<AccountRead> {
   };
 }
 
-export const ACCOUNT_READERS: Partial<Record<Platform, (ctx: ReadContext) => Promise<AccountRead>>> = { instagram, facebook, threads, tiktok, bluesky, youtube };
+// ---------- X (tweet.read, users.read) ----------
+// X charges for every post a read returns, once per UTC day. So a read asks only for what
+// it doesn't have: posts newer than the newest one known (the last 90 days the first time),
+// then the stored posts that have passed a refresh day since they were last read. Replies and
+// reposts are left out. A post Post Social published comes back too (it has to be seen to be
+// told apart) and is dropped by the sweep; its numbers keep their own schedule (runner.ts).
+function xPosts(body: Json): AccountPost[] {
+  const media = new Map<string, string>(((body.includes?.media ?? []) as Json[]).map((m) => [String(m.media_key), String(m.type)]));
+  return ((body.data ?? []) as Json[]).map((t) => {
+    const types = ((t.attachments?.media_keys ?? []) as string[]).map((key) => media.get(key));
+    const m = t.public_metrics ?? {};
+    return {
+      platformPostId: String(t.id),
+      publishedAt: new Date(String(t.created_at)).toISOString(),
+      caption: clip(t.text),
+      permalink: `https://x.com/i/web/status/${t.id}`,
+      format: types.some((type) => type === "video" || type === "animated_gif") ? "video" : types.length > 1 ? "carousel" : types.length === 1 ? "photo" : "text",
+      views: num(m.impression_count),
+      likes: num(m.like_count),
+      comments: num(m.reply_count),
+      reposts: num(m.retweet_count ?? m.repost_count),
+      quotes: num(m.quote_count),
+      saves: num(m.bookmark_count),
+    };
+  });
+}
+const X_FIELDS = "tweet.fields=created_at,public_metrics,attachments&expansions=attachments.media_keys&media.fields=type";
+
+async function x(ctx: ReadContext): Promise<AccountRead> {
+  const budget = ctx.budget ?? MAX_POSTS;
+  const headers = { Authorization: `Bearer ${await ctx.token()}` };
+  const posts: AccountPost[] = [];
+  const gone: string[] = [];
+  let reads = 0;
+  if (budget > 0) {
+    // X's smallest page is 5 posts, so the last few reads of a month can run slightly over.
+    const size = Math.min(MAX_POSTS, Math.max(5, budget));
+    const from = !ctx.firstRead && ctx.newestId ? `since_id=${encodeURIComponent(ctx.newestId)}` : `start_time=${encodeURIComponent(new Date(ctx.now - LOOKBACK_DAYS * DAY).toISOString())}`;
+    const body = await getJson(ctx.http, `${X_API}/users/${encodeURIComponent(ctx.externalId)}/tweets?max_results=${size}&exclude=retweets,replies&${from}&${X_FIELDS}`, { headers });
+    posts.push(...xPosts(body));
+    reads += posts.length;
+  }
+  // Stored posts that have passed a refresh day since their last read, newest first.
+  const fresh = new Set(posts.map((p) => p.platformPostId));
+  const due = (ctx.known ?? [])
+    .filter((k) => !fresh.has(k.id) && X_IMPORT.refreshDays.some((days) => {
+      const at = Date.parse(k.publishedAt) + days * DAY;
+      return at <= ctx.now && Date.parse(k.fetchedAt) < at;
+    }))
+    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+    .slice(0, Math.max(0, Math.min(100, budget - reads)));
+  if (due.length) {
+    const body = await getJson(ctx.http, `${X_API}/tweets?ids=${due.map((k) => k.id).join(",")}&${X_FIELDS}`, { headers });
+    const again = xPosts(body);
+    posts.push(...again);
+    reads += again.length;
+    // A post X no longer has is named in errors[], not returned (and not charged for).
+    for (const e of (body.errors ?? []) as Json[]) if (e.resource_type === "tweet" && /not found/i.test(String(e.title)) && e.resource_id) gone.push(String(e.resource_id));
+  }
+  // The follower count is read by the follower sweep.
+  return { posts, insights: null, audience: null, followers: null, reads, gone };
+}
+
+export const ACCOUNT_READERS: Partial<Record<Platform, (ctx: ReadContext) => Promise<AccountRead>>> = { instagram, facebook, threads, tiktok, bluesky, youtube, x };
 
 // ---------- The sweep ----------
 export type AccountDeps = {
@@ -597,9 +681,16 @@ export type AccountDeps = {
   log?: (message: string, details?: Record<string, unknown>) => void;
 };
 
-type Claimed = { connected_account_id: string; workspace_id: string; platform: Platform; external_account_id: string; display_name: string; audience_synced_at: string | null };
+type Claimed = {
+  connected_account_id: string; workspace_id: string; platform: Platform; external_account_id: string; display_name: string; audience_synced_at: string | null;
+  last_synced_at?: string | Date | null; reads_month?: string | null; reads_used?: number | string | null;
+};
 
 const SYNC_EVERY = 12 * HOUR;
+// X once a day: every read of a post costs money, and its numbers are refreshed on set days.
+const X_SYNC_EVERY = DAY;
+// The workspace of account `alias` pays (or is comped): X accounts are only read for those.
+const paying = (alias: string) => PAYING_WORKSPACE.replaceAll("a.workspace_id", `${alias}.workspace_id`);
 const AUDIENCE_EVERY = 7 * DAY;
 
 // Whether a post just read (p, one element of the read's posts) is one Post Social published
@@ -614,7 +705,7 @@ export async function runAccountSweep(deps: AccountDeps): Promise<number> {
   await deps.sql(
     `INSERT INTO public.account_stats_syncs (connected_account_id)
      SELECT a.id FROM public.connected_accounts a
-     WHERE a.platform = ANY($1::text[]) AND a.health <> 'disconnected'
+     WHERE a.platform = ANY($1::text[]) AND a.health <> 'disconnected' AND (a.platform <> 'x' OR ${paying("a")})
      ON CONFLICT (connected_account_id) DO NOTHING`,
     [platforms],
   );
@@ -625,12 +716,13 @@ export async function runAccountSweep(deps: AccountDeps): Promise<number> {
        SELECT s2.connected_account_id FROM public.account_stats_syncs s2
        JOIN public.connected_accounts a2 ON a2.id = s2.connected_account_id
        JOIN public.workspaces w ON w.id = a2.workspace_id
-       WHERE a2.platform = ANY($1::text[]) AND a2.health <> 'disconnected'
+       WHERE a2.platform = ANY($1::text[]) AND a2.health <> 'disconnected' AND (a2.platform <> 'x' OR ${paying("a2")})
          AND (CASE WHEN $2::uuid IS NULL THEN NOT w.publishing_paused ELSE a2.workspace_id = $2 END)
          AND s2.next_sync_at <= now() AND (s2.lease_until IS NULL OR s2.lease_until < now())
        ORDER BY s2.next_sync_at LIMIT 10
        FOR UPDATE OF s2 SKIP LOCKED)
-     RETURNING s.connected_account_id, a.workspace_id, a.platform, a.external_account_id, a.display_name, s.audience_synced_at`,
+     RETURNING s.connected_account_id, a.workspace_id, a.platform, a.external_account_id, a.display_name, s.audience_synced_at,
+       s.last_synced_at, to_char(s.reads_month, 'YYYY-MM-DD') AS reads_month, s.reads_used`,
     [platforms, deps.onlyWorkspace ?? null],
   );
   let done = 0;
@@ -658,7 +750,44 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
   const reader = (deps.readers ?? ACCOUNT_READERS)[account.platform];
   if (!reader) return;
   const withAudience = !account.audience_synced_at || now() - Date.parse(account.audience_synced_at) > AUDIENCE_EVERY;
+  // X: what is already known, and how many post reads are left this month (UTC).
+  const month = `${new Date(now()).toISOString().slice(0, 7)}-01`;
+  let paid: Pick<ReadContext, "firstRead" | "newestId" | "known" | "budget"> = {};
+  if (account.platform === "x") {
+    const budget = X_IMPORT.monthlyReads - (account.reads_month === month ? Number(account.reads_used ?? 0) : 0);
+    if (budget <= 0) {
+      // The month's reads are used up: wait for the next one. last_synced_at stays as it is,
+      // so the page stops treating the account's posts as up to date.
+      const next = new Date(Date.UTC(new Date(now()).getUTCFullYear(), new Date(now()).getUTCMonth() + 1, 1));
+      await deps.sql(`UPDATE public.account_stats_syncs SET lease_until = NULL, last_error = $2, next_sync_at = $3 WHERE connected_account_id = $1`, [
+        account.connected_account_id,
+        `This month's limit of X post reads is used up. Reads start again on ${next.toISOString().slice(0, 10)}.`,
+        next.toISOString(),
+      ]);
+      return;
+    }
+    const known = await deps.sql<{ id: string; published_at: string | Date; fetched_at: string | Date }>(
+      `SELECT platform_post_id AS id, published_at, fetched_at FROM public.account_posts
+       WHERE connected_account_id = $1 AND published_at >= now() - make_interval(days => $2)`,
+      [account.connected_account_id, Math.max(...X_IMPORT.refreshDays) + 1],
+    );
+    // The newest post known on the account, made here or outside (X's ids grow with time).
+    const [newest] = await deps.sql<{ id: string | null }>(
+      `SELECT max(t.id::numeric)::text AS id FROM (
+         SELECT platform_post_id AS id FROM public.account_posts WHERE connected_account_id = $1
+         UNION ALL SELECT platform_request_id FROM public.destinations WHERE connected_account_id = $1) t
+       WHERE t.id ~ '^[0-9]{1,19}$'`,
+      [account.connected_account_id],
+    );
+    paid = {
+      firstRead: !account.last_synced_at,
+      newestId: newest?.id ?? null,
+      known: known.map((k) => ({ id: k.id, publishedAt: new Date(k.published_at).toISOString(), fetchedAt: new Date(k.fetched_at).toISOString() })),
+      budget,
+    };
+  }
   const read = await reader({
+    ...paid,
     externalId: account.external_account_id,
     http: deps.http ?? fetch,
     now: now(),
@@ -671,6 +800,17 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
   // are known by the platform's id kept at publishing, which is the post's own id or, for a
   // Facebook video or Reel, the video's (mediaId). A copy saved before that id was known
   // (or before the video's was compared) is removed, so no post is listed or counted twice.
+  // What the platform charged for is counted first, whatever happens to the rest of the save.
+  if (read.reads) {
+    await deps.sql(
+      `UPDATE public.account_stats_syncs SET reads_used = (CASE WHEN reads_month = $2::date THEN reads_used ELSE 0 END) + $3, reads_month = $2::date
+       WHERE connected_account_id = $1`,
+      [account.connected_account_id, month, read.reads],
+    );
+  }
+  if (read.gone?.length) {
+    await deps.sql(`DELETE FROM public.account_posts WHERE connected_account_id = $1 AND platform_post_id = ANY($2::text[])`, [account.connected_account_id, read.gone]);
+  }
   if (read.posts.length) {
     await deps.sql(
       `DELETE FROM public.account_posts o USING jsonb_array_elements($2::jsonb) p
@@ -756,6 +896,6 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
      WHERE connected_account_id = $1`,
     // A read that got nothing at all (a channel connected before it allowed its stats to be
     // read) leaves the audience due, so the first read after a reconnect brings it.
-    [account.connected_account_id, new Date(now() + SYNC_EVERY).toISOString(), withAudience && reached],
+    [account.connected_account_id, new Date(now() + (account.platform === "x" ? X_SYNC_EVERY : SYNC_EVERY)).toISOString(), withAudience && reached],
   );
 }

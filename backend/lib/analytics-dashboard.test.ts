@@ -277,6 +277,17 @@ describe("whole-account analytics", () => {
     expect(dash.accounts.find((a) => a.id === "ig")).toMatchObject({ posts: 2, outside_posts: 1 });
   });
 
+  it("says which accounts count only the posts made in Post Social", () => {
+    const build = (knownFrom?: Array<{ connected_account_id: string; from: number | null; read?: boolean }>) =>
+      buildDashboard({ now: NOW, days: 30, accounts, followers, history: [], refreshesUsed: 0, posts: [post("ours", { likes: 10 })], knownFrom });
+    // LinkedIn isn't read through the platform: only what was posted here is known for it.
+    const dash = build([{ connected_account_id: "ig", from: NOW - 80 * DAY, read: true }, { connected_account_id: "li", from: NOW - 80 * DAY, read: false }]);
+    expect(dash.accounts.map((a) => [a.id, a.only_made_here])).toEqual([["ig", false], ["li", true]]);
+    // Nothing is claimed where it isn't known.
+    expect(build().accounts.every((a) => !a.only_made_here)).toBe(true);
+    expect(build([{ connected_account_id: "li", from: null }]).accounts.every((a) => !a.only_made_here)).toBe(true);
+  });
+
   it("carries a YouTube video's watch time and its id when the channel can be managed", () => {
     const dash = buildDashboard({
       now: NOW,
