@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-16T05:00:00-05:00",
+    kind: "Improved",
+    title: "Analytics say which accounts count only posts made here",
+    body: "LinkedIn and X accounts are not read as whole accounts, so Analytics only knows the posts you made on them through Post Social. The page used to show that count as if it were everything on the account. It now says so beside the count, under the Accounts table, and in the info text of every section that counts posts. Account activity also names the platforms it has no numbers for.",
+  },
+  {
     at: "2026-12-16T00:30:00-05:00",
     kind: "Fixed",
     title: "Engagement rate no longer swings on small accounts",

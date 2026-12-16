@@ -388,6 +388,76 @@ describe("this period against the one before", () => {
 });
 
 // A rate that covers several posts weighs each by the size of its account (PEN-101).
+describe("accounts whose other posts aren't read", () => {
+  const built = buildDashboard({
+    now: NOW, days: 30, refreshesUsed: 0, history: [],
+    accounts: [
+      { id: "ig", platform: "instagram", display_name: "Maker IG", handle: "maker", avatar_url: null },
+      { id: "li", platform: "linkedin", display_name: "Maker Profile", handle: null, avatar_url: null },
+      { id: "x", platform: "x", display_name: "Maker X", handle: "makerx", avatar_url: null },
+    ],
+    followers: [
+      { connected_account_id: "ig", day: "2026-10-16", followers: 1000, source: "official" },
+      { connected_account_id: "li", day: "2026-10-16", followers: 500, source: "public" },
+    ],
+    posts: [
+      row("ig1", { likes: 40 }),
+      row("outside:1", { post_id: "", likes: 12, source: "official", outside: true }),
+      row("li1", { platform: "linkedin", connected_account_id: "li", account: "Maker Profile", format: "text", likes: 3 }),
+    ],
+    insights: [{ connected_account_id: "ig", day: "2026-10-15", views: 2500, reach: 800, profile_views: 41, interactions: 120, engaged: null }],
+    knownFrom: [
+      { connected_account_id: "ig", from: NOW - 80 * DAY, read: true },
+      { connected_account_id: "li", from: NOW - 80 * DAY, read: false },
+      { connected_account_id: "x", from: NOW - 80 * DAY, read: false },
+    ],
+  });
+  const partial: AnalyticsData = { ...built, period: "last_30_days", platforms: [{ platform: "instagram", platform_name: "Instagram" }, { platform: "linkedin", platform_name: "LinkedIn" }, { platform: "x", platform_name: "X" }] };
+  const show = (tab: Tab, d = partial) => render(<AnalyticsView data={{ ...d, posts: [] }} postCount={d.posts.length} tab={tab} query={tab === "overview" ? {} : { tab }} posts={d.posts} topPosts={d.posts} showSources={false} />);
+
+  it("says beside the count that it is only the posts made in Post Social", () => {
+    show("overview");
+    const table = within(screen.getByText("Accounts").closest("section")!).getByRole("table");
+    const line = (name: string) => within(within(table).getByText(name).closest("tr")!).queryByText("made in Post Social");
+    expect(line("Maker Profile")).toBeTruthy();
+    expect(line("Maker X")).toBeTruthy();
+    expect(line("Maker IG")).toBeNull();
+    expect(screen.getByText(/LinkedIn and X count only the posts made in Post Social\. Other posts on those accounts aren't read\./)).toBeTruthy();
+  });
+
+  it("says so wherever the page claims to count every post", () => {
+    show("overview");
+    for (const title of ["Posts", "Posts per week"]) {
+      fireEvent.click(screen.getByRole("button", { name: `About ${title}` }));
+      expect(screen.getByRole("tooltip").textContent, title).toContain("On LinkedIn and X, only posts made in Post Social are counted.");
+      fireEvent.keyDown(screen.getByRole("button", { name: `About ${title}` }), { key: "Escape" });
+    }
+  });
+
+  it("says so on the list of posts too", () => {
+    show("posts");
+    fireEvent.click(screen.getByRole("button", { name: /^About Posts/ }));
+    expect(screen.getByRole("tooltip").textContent).toContain("On LinkedIn and X, only posts made in Post Social are counted.");
+  });
+
+  it("names the platforms that have no account activity", () => {
+    show("overview");
+    const card = screen.getByText("Account activity").closest("section")!;
+    expect(within(card).queryByText("Maker Profile")).toBeNull();
+    expect(card.textContent).toContain("Not listed: LinkedIn and X. Post Social gets no whole-account numbers from them.");
+  });
+
+  it("says nothing of the kind when every account is read as a whole", () => {
+    const whole: AnalyticsData = { ...partial, accounts: partial.accounts.filter((a) => a.id === "ig") };
+    show("overview", whole);
+    expect(screen.queryByText("made in Post Social")).toBeNull();
+    expect(screen.queryByText(/count only the posts made in Post Social/)).toBeNull();
+    expect(screen.getByText("Account activity").closest("section")!.textContent).not.toContain("Not listed");
+    fireEvent.click(screen.getByRole("button", { name: "About Posts" }));
+    expect(screen.getByRole("tooltip").textContent).not.toContain("only posts made in Post Social");
+  });
+});
+
 describe("a small account can't swing the engagement rate", () => {
   it("weighs every post by its account's followers, in the headline and in each time slot", () => {
     const at = new Date(NOW - 2 * DAY).toISOString();
