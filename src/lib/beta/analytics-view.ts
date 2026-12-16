@@ -12,9 +12,10 @@ export const TABS: Array<{ id: Tab; label: string }> = [
   { id: "best-times", label: "Best times" },
 ];
 export const PERIODS = [
-  { id: "last_7_days", label: "7 days" },
-  { id: "last_30_days", label: "30 days" },
-  { id: "last_90_days", label: "90 days" },
+  { id: "last_7_days", label: "Last 7 days" },
+  { id: "last_15_days", label: "Last 15 days" },
+  { id: "last_30_days", label: "Last 30 days" },
+  { id: "last_90_days", label: "Last 90 days" },
 ];
 export const POST_SORTS = [
   { id: "newest", label: "Newest" },
@@ -37,7 +38,32 @@ export function count(n: number) {
 }
 
 export const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${count(Math.abs(n))}`;
-export const percent = (rate: number) => `${(rate * 100).toFixed(rate < 0.1 ? 1 : 0)}%`;
+// 25%, 6.4%, and two decimals under a tenth of a percent (0.04%), so a small rate on a big
+// account doesn't read as nothing. Only a real zero shows as 0%.
+export function percent(rate: number) {
+  const p = rate * 100;
+  if (p === 0) return "0%";
+  if (Math.abs(p) < 0.1) return Math.abs(p) < 0.01 ? "<0.01%" : `${p.toFixed(2)}%`;
+  return `${p.toFixed(Math.abs(p) < 10 ? 1 : 0)}%`;
+}
+
+// How a headline number moved against the period just before, in words: "+12% against the 30
+// days before". A rate, or a count that started from nothing, says where it came from
+// instead ("Up from 0.3% in the 30 days before"): a percentage of those would mislead.
+export function versus(now: number | null, before: number | null, days: number, rate = false): { text: string; tone: "up" | "down" | "same" } | null {
+  if (now === null || before === null) return null;
+  const span = `the ${days} days before`;
+  const show = rate ? percent : count;
+  const tone = now > before ? "up" : "down";
+  const change = before === 0 ? Infinity : Math.abs((now - before) / before) * 100;
+  if (now === before || change < 0.05 || (rate && show(now) === show(before))) return { text: `Same as ${span}`, tone: "same" };
+  if (rate || before === 0) return { text: `${tone === "up" ? "Up" : "Down"} from ${show(before)} in ${span}`, tone };
+  const shown = change < 10 ? change.toFixed(1).replace(/\.0$/, "") : Math.round(change).toLocaleString("en-US");
+  return { text: `${tone === "up" ? "+" : "−"}${shown}% against ${span}`, tone };
+}
+
+// "How often to post" groups weeks by how many posts went out; this is how each group reads.
+export const CADENCE_LABELS: Record<string, string> = { "1-2": "1 to 2 posts", "3-5": "3 to 5 posts", "6-10": "6 to 10 posts", "11+": "11 or more posts" };
 
 // Colors for each platform in charts (legends also show the platform's logo).
 export const PLATFORM_COLORS: Record<Platform, string> = {

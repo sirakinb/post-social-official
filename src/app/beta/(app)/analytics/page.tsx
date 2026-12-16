@@ -50,7 +50,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="m-0 text-lg font-medium">Analytics</h1>
-          <p className="mt-1 text-ps-muted">How your posts and accounts are doing. Numbers update on their own, newer posts more often{data?.platforms.some((p) => p.platform === "x") ? "; X posts at posting, a day later, then weekly for 30 days" : ""}.</p>
+          <p className="mt-1 text-ps-muted">How your posts and accounts are doing over the period you pick. Numbers update on their own, newer posts more often{data?.platforms.some((p) => p.platform === "x") ? "; X posts at posting, a day later, then weekly for 30 days" : ""}.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <nav aria-label="Period" className="flex gap-1 rounded-lg border border-ps-line bg-ps-surface p-1 text-xs">
@@ -76,11 +76,6 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             topPosts={tab === "overview" ? posts(sortPosts(data.posts, "engagements").filter((p) => p.engagements > 0).slice(0, 5)) : []}
             showSources={showSources}
           />
-          {data.updated_at && (
-            <p className="mt-4 text-[11px] text-ps-subtle">
-              Last updated {new Date(data.updated_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" })} UTC.
-            </p>
-          )}
         </>
       )}
     </div>

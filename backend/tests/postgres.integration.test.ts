@@ -1053,6 +1053,21 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       // The video can be changed from Analytics: the channel allowed managing it.
       expect(dashboard.posts[0]).toMatchObject({ outside: true, youtube_video_id: "vid-1_a", stats: { views: 900, likes: 40, comments: 5, shares: 12 } });
 
+      // Against the 30 days before: one read saw all the channel's posts, so they are known
+      // that far back and the channel is compared.
+      await sql(
+        `INSERT INTO public.account_posts (connected_account_id, workspace_id, platform, platform_post_id, published_at, format, views, likes)
+         VALUES ($1, $2, 'youtube', 'vid-0_old', now() - interval '40 days', 'video', 500, 10)`,
+        [account.id, ws],
+      );
+      const compared = await analyticsDashboard(sql, caller, ["youtube"], { workspace_id: ws, period: "last_30_days" });
+      expect(compared.summary.posts).toBe(1);
+      expect(compared.comparison).toMatchObject({ accounts: 1, left_out: [], current: { posts: 1, views: 900 }, previous: { posts: 1, views: 500, engagements: 10 } });
+      // Over 90 days that would take 180 days of history, which no read reaches yet.
+      expect((await analyticsDashboard(sql, caller, ["youtube"], { workspace_id: ws, period: "last_90_days" })).comparison).toBeNull();
+      expect((await analyticsDashboard(sql, caller, ["youtube"], { workspace_id: ws, period: "last_15_days" })).days).toBe(15);
+      await sql(`DELETE FROM public.account_posts WHERE connected_account_id = $1 AND platform_post_id = 'vid-0_old'`, [account.id]);
+
       // Nothing is removed while it is fresh; a disconnected channel's comments and numbers go at once.
       expect(await purgeYouTubeStats(sql)).toBe(0);
       expect(await purgeYouTubeComments(sql)).toBe(0);
