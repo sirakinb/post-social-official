@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-16T06:30:00-05:00",
+    kind: "Fixed",
+    title: "Analytics: older posts, deleted posts and accounts that stopped updating",
+    body: "Four fixes from a full check of Analytics. Posts older than 30 days when an account was first read had no views, reach or, on Threads, any numbers at all: they are now filled in, and every older post is read again each week. A post you deleted on its platform no longer counts in your totals. A read the platform refused no longer blanks numbers that were already there, and a post is only treated as deleted once its platform has said so twice, a day apart. And the Accounts table now says when an account needs reconnecting, when its numbers were last read if that was days ago, and which day an old follower count is from.",
+  },
+  {
     at: "2026-12-16T05:30:00-05:00",
     kind: "New",
     title: "Analytics count every post on your X account",

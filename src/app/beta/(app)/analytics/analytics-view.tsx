@@ -198,10 +198,15 @@ function Overview({ data, topPosts, showSources, manageIn, handles }: { data: An
   if (s.reach !== null) tiles.push({ label: "Reach", value: count(s.reach), note: "People who saw each post, added up", info: `How many people saw each post, added up across posts. Someone who saw two posts is counted twice.${basis("reach")}`, moved: moved("reach") });
 
   // Which accounts a comparison leaves out, or why there is none.
-  const names = c ? c.left_out.map((a) => `${a.name}${a.handle ? ` (${handleOf(a.handle)})` : ""}`) : [];
+  // Two different reasons, and only one of them is fixed by waiting.
+  const named = (reason: "too_new" | "not_read") => {
+    const list = c ? c.left_out.filter((a) => a.reason === reason).map((a) => `${a.name}${a.handle ? ` (${handleOf(a.handle)})` : ""}`) : [];
+    return list.length ? `${list.slice(0, 3).join(", ")}${list.length > 3 ? ` and ${list.length - 3} more` : ""}` : "";
+  };
+  const names = c ? c.left_out : [];
   const comparisonNote = c
     ? names.length
-      ? `Comparisons with ${before} cover ${c.accounts} of ${c.accounts + names.length} accounts. Left out, because their numbers don't go back far enough yet: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}.`
+      ? `Comparisons with ${before} cover ${c.accounts} of ${c.accounts + names.length} accounts.${named("too_new") ? ` Left out, because their numbers don't go back far enough yet: ${named("too_new")}.` : ""}${named("not_read") ? ` Left out, because their numbers have stopped coming in: ${named("not_read")}. Reconnecting the account on the Accounts page brings them back.` : ""}`
       : null
     : data.accounts.length
       ? `No comparison with ${before} yet: no account's numbers go back that far.`
@@ -246,8 +251,8 @@ function Overview({ data, topPosts, showSources, manageIn, handles }: { data: An
       </div>
 
       <Card>
-        <CardHeader title="Accounts" info={`Followers is today's count. Follower change, posts, engagements and engagement rate cover ${span}. ${RATE}`} action={<Period days={data.days} />} />
-        {data.accounts.length ? <AccountTable accounts={data.accounts} showSources={showSources} days={data.days} /> : <Empty>No accounts connected for these platforms.</Empty>}
+        <CardHeader title="Accounts" info={`Followers is the latest count, today's unless it says otherwise. Follower change, posts, engagements and engagement rate cover ${span}. ${RATE}`} action={<Period days={data.days} />} />
+        {data.accounts.length ? <AccountTable accounts={data.accounts} showSources={showSources} days={data.days} today={data.period_end} /> : <Empty>No accounts connected for these platforms.</Empty>}
       </Card>
 
       {data.accounts.some((a) => a.insights) && (
@@ -375,8 +380,18 @@ function PostsPerWeek({ data }: { data: AnalyticsData }) {
   );
 }
 
-export function AccountTable({ accounts, showSources, days = 30 }: { accounts: Account[]; showSources: boolean; days?: number }) {
+// Why an account's numbers may be out of date, said under its name: its login stopped working,
+// or the platform hasn't answered for it in days.
+function AccountState({ account: a }: { account: Account }) {
+  if (a.needs_reconnecting) return <Link href="/beta/accounts" className="block text-[11px] text-ps-failed-text hover:underline">Needs reconnecting: numbers have stopped</Link>;
+  if (a.read_stale && a.last_read_at) return <span className="block text-[11px] text-ps-failed-text">Numbers last read {day(a.last_read_at)}</span>;
+  return null;
+}
+
+export function AccountTable({ accounts, showSources, days = 30, today }: { accounts: Account[]; showSources: boolean; days?: number; today?: string }) {
   const partial = madeHereOnly(accounts);
+  // A follower count more than two days old is not "today's": it says which day it is from.
+  const old = (asOf: string | null) => Boolean(today && asOf && Date.parse(today) - Date.parse(asOf) > 2 * 86_400_000);
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[640px] text-[13px]">
@@ -396,10 +411,13 @@ export function AccountTable({ accounts, showSources, days = 30 }: { accounts: A
             const change = a.change_in_period ?? a.change_since_start;
             return (
               <tr key={a.id}>
-                <td className="px-4 py-2.5"><AccountLabel account={a} /></td>
+                <td className="px-4 py-2.5"><AccountLabel account={a} note={<AccountState account={a} />} /></td>
                 <td className="px-3 py-2.5 text-right tabular-nums text-ps-text">
                   {a.followers !== null ? (
-                    count(a.followers)
+                    <>
+                      {count(a.followers)}
+                      {old(a.followers_as_of) && <span className="block text-[11px] text-ps-subtle">as of {day(a.followers_as_of!)}</span>}
+                    </>
                   ) : a.followers_note === "needs_card" ? (
                     <Link href="/beta/billing" className="text-[11px] text-ps-plum-soft hover:text-ps-text">Add a card to see</Link>
                   ) : (

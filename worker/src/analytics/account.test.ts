@@ -37,13 +37,45 @@ describe("reading a whole Instagram account", () => {
     const read = await ACCOUNT_READERS.instagram!(ctx(http, "ig1", true));
     expect(read.posts.map((p) => [p.platformPostId, p.format, p.likes, p.views, p.reach, p.shares, p.saves])).toEqual([
       ["m1", "video", 40, 1200, 900, 7, 3],
-      // Older than 30 days: basic numbers only, no insights call.
+      // Older than 30 days: no insights of its own on most reads (see the next test).
       ["m2", "carousel", 9, undefined, undefined, undefined, undefined],
     ]);
-    expect(calls.some((c) => c.includes("/m2/insights"))).toBe(false);
+    expect(calls.filter((c) => c.includes("/insights?metric=views")).length).toBeGreaterThan(0);
     expect(read.followers).toBe(5100);
     expect(read.insights).toEqual({ day: "2026-11-20", reach: 800, views: 2500, profileViews: 41, interactions: 120, engaged: 60 });
     expect(read.audience).toEqual({ country: [{ label: "US", value: 300 }, { label: "NG", value: 120 }], gender: [{ label: "F", value: 200 }, { label: "M", value: 180 }] });
+  });
+
+  describe("posts older than 30 days", () => {
+    const media = { data: [{ id: "old1", caption: "Old", media_type: "IMAGE", timestamp: ago(60), like_count: 9, comments_count: 1 }] };
+    const routes: Array<[RegExp, unknown]> = [[/\/me\/media\?/, media], [/\/old1\/insights/, { data: [{ name: "views", values: [{ value: 700 }] }] }]];
+    const asked = async (over: Partial<ReadContext>) => {
+      const { http, calls } = fakeHttp(routes);
+      const read = await ACCOUNT_READERS.instagram!({ ...ctx(http, "ig1"), ...over });
+      return { views: read.posts[0].views, asked: calls.some((c) => c.includes("/old1/insights")) };
+    };
+
+    it("get their views the first time the account is read, and whenever they were stored without", async () => {
+      // Twelve hours on, so the weekly turn below isn't what asked.
+      const off = (await Promise.all([0, 1].map((k) => asked({ now: NOW + k * 12 * 3600_000 })))).findIndex((r) => !r.asked);
+      const now = NOW + off * 12 * 3600_000;
+      expect(await asked({ now })).toEqual({ views: undefined, asked: false });
+      expect(await asked({ now, firstRead: true })).toEqual({ views: 700, asked: true });
+      expect(await asked({ now, unmeasured: new Set(["old1"]) })).toEqual({ views: 700, asked: true });
+      expect(await asked({ now, unmeasured: new Set(["other"]) })).toEqual({ views: undefined, asked: false });
+    });
+
+    it("are read again once a week, so their numbers keep moving", async () => {
+      const reads = await Promise.all(Array.from({ length: 14 }, (_, k) => asked({ now: NOW + k * 12 * 3600_000 })));
+      expect(reads.filter((r) => r.asked)).toHaveLength(1);
+    });
+
+    it("stop being asked for on an account that refuses every insights call", async () => {
+      const many = { data: Array.from({ length: 12 }, (_, k) => ({ id: `n${k}`, media_type: "IMAGE", timestamp: ago(1), like_count: 1, comments_count: 0 })) };
+      const { http, calls } = fakeHttp([[/\/me\/media\?/, many]]);
+      await ACCOUNT_READERS.instagram!(ctx(http, "ig1"));
+      expect(calls.filter((c) => c.includes("/insights?metric=views"))).toHaveLength(5);
+    });
   });
 
   describe("watch time", () => {
@@ -292,9 +324,19 @@ describe("reading every TikTok video", () => {
     await expect(ACCOUNT_READERS.tiktok!(ctx(expired))).rejects.toMatchObject({ expired: true });
   });
 
-  it("brings nothing (no error) when the account can't read video.list yet", async () => {
+  it("says the account can't be read when it hasn't allowed video.list, instead of passing as read with no posts", async () => {
     const { http } = fakeHttp([]);
-    expect((await ACCOUNT_READERS.tiktok!(ctx(http))).posts).toEqual([]);
+    expect(await ACCOUNT_READERS.tiktok!(ctx(http))).toEqual({ posts: [], cannotRead: expect.stringMatching(/hasn't been allowed to read this account's videos/) });
+  });
+
+  it("fails the whole read when TikTok doesn't answer, so a partial list is never taken for all of it", async () => {
+    const down = fakeHttp([[/video\/list/, { error: { code: "internal_error", message: "try later" } }, 500]]);
+    await expect(ACCOUNT_READERS.tiktok!(ctx(down.http))).rejects.toThrow("try later");
+    let page = 0;
+    const half = (async () => (page++ === 0
+      ? new Response(JSON.stringify({ data: { videos: [{ id: "1", create_time: Math.floor((NOW - 86_400_000) / 1000) }], has_more: true, cursor: 5 }, error: { code: "ok" } }))
+      : new Response("{}", { status: 503 }))) as typeof fetch;
+    await expect(ACCOUNT_READERS.tiktok!(ctx(half))).rejects.toThrow("HTTP 503");
   });
 });
 
@@ -462,10 +504,13 @@ describe("reading a whole YouTube channel", () => {
     expect(notes).toEqual([]);
   });
 
-  it("brings nothing (no error) for a channel connected with the upload permission only", async () => {
+  it("says the channel can't be read when it was connected with the upload permission only", async () => {
     const { http, calls } = fakeHttp([]);
-    expect(await ACCOUNT_READERS.youtube!(ctx(http))).toEqual({ posts: [] });
+    expect(await ACCOUNT_READERS.youtube!(ctx(http))).toEqual({ posts: [], cannotRead: expect.stringMatching(/hasn't been allowed to read this channel/) });
     expect(calls).toHaveLength(1);
+    // YouTube not answering is a failed read, not a channel that can't be read.
+    const down = fakeHttp([[/channels\?/, {}, 503]]);
+    await expect(ACCOUNT_READERS.youtube!(ctx(down.http))).rejects.toThrow("HTTP 503");
   });
 
   it("stops the whole read when the login has expired", async () => {
@@ -618,6 +663,29 @@ describe("the whole-account sweep", () => {
       expect(wait.query).not.toContain("last_synced_at");
       expect(wait.params).toEqual(["a1", "This month's limit of X post reads is used up. Reads start again on 2026-12-01.", "2026-12-01T00:00:00.000Z"]);
     });
+  });
+
+  it("records why an account can't be read, without marking it as read", async () => {
+    const db = fakeDb([{ ...ACCOUNT, platform: "tiktok" }]);
+    expect(await runAccountSweep({ sql: db.sql, setting: () => "", platforms: ["tiktok"], readers: { tiktok: async () => ({ posts: [], cannotRead: "Reconnect it." }) }, token: async () => "tok", now: () => NOW })).toBe(1);
+    const last = db.writes.at(-1)!;
+    expect(last.query).not.toContain("last_synced_at");
+    expect(last.params).toEqual(["a1", "Reconnect it.", new Date(NOW + 12 * 3600_000).toISOString()]);
+    expect(db.writes.some((w) => w.query.includes("INSERT INTO public.account_posts"))).toBe(false);
+  });
+
+  it("tells the reader which stored posts have no views yet, and removes posts the platform stopped listing", async () => {
+    const db = fakeDb([{ ...ACCOUNT, last_synced_at: "2026-11-20T12:00:00Z" }]);
+    const sql = (async (query: string, params: unknown[] = []) => (query.includes("views IS NULL") ? [{ id: "m9" }] : db.sql(query, params))) as unknown as Sql;
+    let seen: ReadContext | undefined;
+    const read: AccountRead = { posts: [{ platformPostId: "m1", publishedAt: ago(1), caption: null, permalink: null, format: "photo" }, { platformPostId: "m2", publishedAt: ago(20), caption: null, permalink: null, format: "photo" }] };
+    await runAccountSweep({ sql, setting: () => "", platforms: ["instagram"], readers: { instagram: async (c) => ((seen = c), read) }, token: async () => "tok", now: () => NOW });
+    expect(seen).toMatchObject({ firstRead: false });
+    expect([...seen!.unmeasured!]).toEqual(["m9"]);
+    // Only inside the stretch this read covered (back to its oldest post), and only after three days unlisted.
+    const removed = db.writes.find((w) => w.query.includes("fetched_at < now() - make_interval(days => $3)"))!;
+    expect(removed.query).toContain("published_at > $2::timestamptz");
+    expect(removed.params).toEqual(["a1", ago(20), 3]);
   });
 
   it("waits a day after an expired login, a few hours after any other failure", async () => {

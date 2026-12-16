@@ -80,6 +80,8 @@ export async function listAnalytics(
     JOIN public.connected_accounts a ON a.id = m.connected_account_id
     WHERE m.workspace_id = $1 AND m.platform = ANY($2::text[]) AND ($3::text IS NULL OR m.platform = $3)
       AND m.published_at >= now() - make_interval(days => $4)
+      -- A post that is no longer on its platform (deleted there) is left out.
+      AND m.gone_at IS NULL
     UNION ALL
     SELECT NULL, NULL, o.platform, o.published_at,
       ${COUNTERS.map((c) => `o.${c}`).join(", ")},

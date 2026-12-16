@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountInsights, buildDashboard, buildUpCurve, cadenceBucket, postsKnownFrom, weekStart, type AccountRow, type FollowerRow, type InsightRow, type KnownRow, type PostRow } from "./analytics-dashboard";
+import { accountInsights, buildDashboard, buildUpCurve, cadenceBucket, postsKnownFrom, readIsStale, weekStart, type AccountRow, type FollowerRow, type InsightRow, type KnownRow, type PostRow } from "./analytics-dashboard";
 
 const NOW = Date.parse("2026-10-16T12:00:00Z"); // a Friday
 const DAY = 86_400_000;
@@ -212,10 +212,32 @@ describe("this period against the one before", () => {
     // Not read for days (a login that stopped working): its newest posts are missing.
     expect(postsKnownFrom(row({ last_synced_at: ago(4) }), NOW)).toBeNull();
     expect(postsKnownFrom(row({ last_synced_at: ago(1) }), NOW)).toBe(NOW - 91 * DAY);
-    // Never read yet: nothing can be said.
-    expect(postsKnownFrom(row({ last_synced_at: null }), NOW)).toBeNull();
-    // Not read through the platform at all (X, LinkedIn): its posts made here, from when it was connected.
+    // Not read through the platform at all (LinkedIn, X without a card), or never read so far
+    // (it can't be, or hasn't been yet): its posts made here, from when it was connected.
+    expect(postsKnownFrom(row({ last_synced_at: null }), NOW)).toBe(NOW - 200 * DAY);
     expect(postsKnownFrom(row({ read: false, last_synced_at: null, connected_at: new Date(NOW - 12 * DAY) }), NOW)).toBe(NOW - 12 * DAY);
+  });
+
+  it("says when an account's numbers have stopped coming in, and gives that as the reason it is left out", () => {
+    expect(readIsStale({ read: true, last_synced_at: ago(4) }, NOW)).toBe(true);
+    expect(readIsStale({ read: true, last_synced_at: ago(1) }, NOW)).toBe(false);
+    expect(readIsStale({ read: false, last_synced_at: null }, NOW)).toBe(false);
+    const dash = buildDashboard({
+      now: NOW, days: 30, history: [], refreshesUsed: 0, posts: now, previousPosts: before, followers,
+      accounts: [{ ...two[0], health: "connected" }, { ...two[1], health: "needs_attention" }],
+      knownFrom: [
+        { connected_account_id: two[0].id, from: NOW - 80 * DAY, read: true, last_read_at: ago(0), stale: false },
+        { connected_account_id: two[1].id, from: null, read: true, last_read_at: ago(6), stale: true },
+      ],
+    });
+    expect(dash.accounts.map((a) => [a.needs_reconnecting, a.read_stale, a.last_read_at])).toEqual([[false, false, ago(0)], [true, true, ago(6)]]);
+    expect(dash.comparison!.left_out).toEqual([expect.objectContaining({ id: two[1].id, reason: "not_read" })]);
+    // The follower count says which day it is from.
+    expect(dash.accounts[0].followers_as_of).toBe(followers.filter((f) => f.connected_account_id === two[0].id).at(-1)!.day);
+    // An account that is simply new is left out for that reason.
+    const fresh = buildDashboard({ now: NOW, days: 30, history: [], refreshesUsed: 0, posts: now, previousPosts: before, followers, accounts: two,
+      knownFrom: [{ connected_account_id: two[0].id, from: NOW - 80 * DAY, read: true }, { connected_account_id: two[1].id, from: NOW - 5 * DAY, read: true }] });
+    expect(fresh.comparison!.left_out[0]).toMatchObject({ reason: "too_new" });
   });
 
   it("has a 15-day period", () => {

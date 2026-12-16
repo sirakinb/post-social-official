@@ -60,6 +60,10 @@ export type AccountRead = {
   // gone: stored posts the platform no longer has, to be removed.
   reads?: number;
   gone?: string[];
+  // The account can't be read at all (a permission it never granted): the reason, in plain
+  // words. Nothing is saved, and the account is not marked as read, so the page treats it as
+  // one whose only known posts are those made in Post Social.
+  cannotRead?: string;
 };
 
 export type ReadContext = {
@@ -73,7 +77,10 @@ export type ReadContext = {
   // last 90 days are brought in; afterwards only posts newer than newestId. known: the posts
   // made outside Post Social already stored, so each is read again only when it is due.
   // budget: post reads the account has left this month.
+  // firstRead is set for every platform. unmeasured: the stored posts that have no views yet
+  // (Instagram, Facebook, Threads), which get their insights before anything else is repeated.
   firstRead?: boolean;
+  unmeasured?: Set<string>;
   newestId?: string | null;
   known?: Array<{ id: string; publishedAt: string; fetchedAt: string }>;
   budget?: number;
@@ -85,11 +92,18 @@ export const WHOLE_ACCOUNT_PLATFORMS: Platform[] = ["instagram", "facebook", "th
 
 const DAY = 24 * 3600_000;
 const HOUR = 3600_000;
+const SYNC_EVERY_MS = 12 * HOUR; // how often an account is read
 const LOOKBACK_DAYS = 90;
 const MAX_POSTS = 100;
-// Per-post insights cost one call each, so only newer posts get them on each read.
+// Per-post insights cost one call each, so not every post gets them on every read: the
+// newest INSIGHT_POSTS from the last INSIGHT_DAYS always; up to BACKFILL_POSTS a read that
+// were stored without them (posts older than that when the account was first read), until
+// none are left; and every other post once a week, on the read its id falls on, so an older
+// post's numbers keep moving instead of freezing at the age it left the newest 30.
 const INSIGHT_POSTS = 30;
 const INSIGHT_DAYS = 30;
+const BACKFILL_POSTS = 30;
+const OLDER_EVERY_READS = 14; // a week, at two reads a day
 
 const num = (value: unknown) => (value === undefined || value === null || value === "" || Number.isNaN(Number(value)) ? undefined : Number(value));
 // The first 200 characters, counted as characters: cutting by code unit can leave half an
@@ -124,6 +138,12 @@ async function getJson(http: typeof fetch, url: string, init: RequestInit = {}):
 // A read the account may not be allowed (a permission it hasn't granted): null instead of an
 // error. An expired login still stops the whole read.
 const tryOr = async <T>(fn: () => Promise<T>): Promise<T | null> => fn().catch((error) => (error?.expired ? Promise.reject(error) : null));
+// The platform refused the call itself (a permission the account hasn't granted), as against
+// a login that stopped working or a platform that didn't answer.
+const wasRefused = (error: unknown) => {
+  const e = error as { expired?: boolean; status?: number };
+  return !e?.expired && [400, 401, 403].includes(Number(e?.status));
+};
 
 // Meta insights: data[] of { name, values: [{ value }] } or { name, total_value: { value } };
 // a series (values per day) is added up.
@@ -158,6 +178,18 @@ const yesterday = (ctx: ReadContext) => {
   return { day: isoDay(start), since: Math.floor(start / 1000), until: Math.floor((start + DAY) / 1000) };
 };
 const recent = (ctx: ReadContext, publishedAt: string) => ctx.now - Date.parse(publishedAt) < INSIGHT_DAYS * DAY;
+type InsightCalls = { recent: number; backfill: number; got: number; refused: number };
+const noCalls = (): InsightCalls => ({ recent: 0, backfill: 0, got: 0, refused: 0 });
+// Whether this post gets its own insights on this read (see INSIGHT_POSTS above).
+function wantsInsights(ctx: ReadContext, post: Pick<AccountPost, "platformPostId" | "publishedAt">, calls: InsightCalls): boolean {
+  // An account that hasn't granted the insights permission refuses every call: stop asking.
+  if (calls.refused >= 5 && !calls.got) return false;
+  if (recent(ctx, post.publishedAt) && calls.recent < INSIGHT_POSTS) return Boolean(++calls.recent);
+  if ((ctx.firstRead || ctx.unmeasured?.has(post.platformPostId)) && calls.backfill < BACKFILL_POSTS) return Boolean(++calls.backfill);
+  const slot = [...post.platformPostId].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % OLDER_EVERY_READS;
+  return slot === Math.floor(ctx.now / SYNC_EVERY_MS) % OLDER_EVERY_READS;
+}
+const answered = (calls: InsightCalls, ok: boolean) => void (ok ? calls.got++ : calls.refused++);
 
 // Follows a Graph list's paging.next until it reaches the lookback window or MAX_POSTS.
 async function graphList(ctx: ReadContext, firstUrl: string, dateField: string): Promise<Json[]> {
@@ -186,7 +218,7 @@ async function instagram(ctx: ReadContext): Promise<AccountRead> {
   const token = await ctx.token();
   const media = await graphList(ctx, withToken(`${IG}/me/media?fields=id,caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count&limit=50`, token), "timestamp");
   const posts: AccountPost[] = [];
-  let insightCalls = 0;
+  const calls = noCalls();
   for (const m of media) {
     const post: AccountPost = {
       platformPostId: String(m.id),
@@ -198,9 +230,9 @@ async function instagram(ctx: ReadContext): Promise<AccountRead> {
       comments: num(m.comments_count),
     };
     // Views, reach, shares and saves need instagram_business_manage_insights.
-    if (recent(ctx, post.publishedAt) && insightCalls < INSIGHT_POSTS) {
-      insightCalls++;
+    if (wantsInsights(ctx, post, calls)) {
       const insights = await tryOr(() => getJson(ctx.http, withToken(`${IG}/${post.platformPostId}/insights?metric=views,reach,shares,saved`, token)));
+      answered(calls, Boolean(insights));
       if (insights) {
         const v = insightValues(insights);
         Object.assign(post, { views: v.views, reach: v.reach, shares: v.shares, saves: v.saved });
@@ -296,7 +328,7 @@ async function facebook(ctx: ReadContext): Promise<AccountRead> {
     "created_time",
   );
   const posts: AccountPost[] = [];
-  let insightCalls = 0;
+  const calls = noCalls();
   for (const p of items) {
     // The video, Reel or photo the post carries: named by the attachment, or by a Reel's link.
     const permalink = typeof p.permalink_url === "string" ? p.permalink_url : null;
@@ -314,9 +346,9 @@ async function facebook(ctx: ReadContext): Promise<AccountRead> {
       shares: num(p.shares?.count) ?? 0, // Facebook leaves `shares` out when there are none
     };
     // Views and reach need read_insights.
-    if (recent(ctx, post.publishedAt) && insightCalls < INSIGHT_POSTS) {
-      insightCalls++;
+    if (wantsInsights(ctx, post, calls)) {
       post.views = await fbMetric(ctx, token, post.platformPostId, ["post_media_view", "post_impressions"]);
+      answered(calls, post.views !== undefined);
       if (post.views !== undefined) post.reach = await fbPostReach(ctx, token, post.platformPostId, post.views);
       if (post.views !== undefined && post.format === "video") {
         Object.assign(post, await fbWatchTime(ctx, token, post.platformPostId, mediaId, Boolean(inLink)));
@@ -344,7 +376,7 @@ async function threads(ctx: ReadContext): Promise<AccountRead> {
   const token = await ctx.token();
   const items = await graphList(ctx, withToken(`${TH}/me/threads?fields=id,text,media_type,permalink,timestamp&since=${sinceUnix(ctx)}&limit=50`, token), "timestamp");
   const posts: AccountPost[] = [];
-  let insightCalls = 0;
+  const calls = noCalls();
   for (const t of items) {
     if (t.media_type === "REPOST_FACADE") continue; // someone else's post, reposted
     const post: AccountPost = {
@@ -355,9 +387,9 @@ async function threads(ctx: ReadContext): Promise<AccountRead> {
       format: thFormat(t.media_type),
     };
     // Every Threads number needs threads_manage_insights.
-    if (recent(ctx, post.publishedAt) && insightCalls < INSIGHT_POSTS) {
-      insightCalls++;
+    if (wantsInsights(ctx, post, calls)) {
       const insights = await tryOr(() => getJson(ctx.http, withToken(`${TH}/${post.platformPostId}/insights?metric=views,likes,replies,reposts,quotes,shares`, token)));
+      answered(calls, Boolean(insights));
       if (insights) {
         const v = insightValues(insights);
         Object.assign(post, { views: v.views, likes: v.likes, comments: v.replies, reposts: v.reposts, quotes: v.quotes, shares: v.shares });
@@ -398,8 +430,15 @@ async function tiktok(ctx: ReadContext): Promise<AccountRead> {
   let cursor: number | undefined;
   for (let page = 0; page < 5 && posts.length < MAX_POSTS; page++) {
     // Needs video.list; accounts connected before it was approved can't read it yet.
-    const body = await tryOr(() => getJson(ctx.http, `https://open.tiktokapis.com/v2/video/list/?fields=${fields}`, { method: "POST", headers, body: JSON.stringify({ max_count: 20, ...(cursor ? { cursor } : {}) }) }));
-    if (!body) break;
+    // A refusal means the account can't be read; anything else (TikTok not answering, a page
+    // that failed half-way) fails the whole read, so a partial list is never taken for all of it.
+    let body: Json;
+    try {
+      body = await getJson(ctx.http, `https://open.tiktokapis.com/v2/video/list/?fields=${fields}`, { method: "POST", headers, body: JSON.stringify({ max_count: 20, ...(cursor ? { cursor } : {}) }) });
+    } catch (error) {
+      if (page === 0 && wasRefused(error)) return { posts: [], cannotRead: "TikTok hasn't been allowed to read this account's videos. Reconnect the account to allow it." };
+      throw error;
+    }
     const videos = (body.data?.videos ?? []) as Json[];
     let reachedOldest = false;
     for (const v of videos) {
@@ -482,9 +521,17 @@ async function youtube(ctx: ReadContext): Promise<AccountRead> {
   const headers = { Authorization: `Bearer ${token}` };
   const get = (url: string) => tryOr(() => getJson(ctx.http, url, { headers }));
   // Needs youtube.readonly; a channel connected with the upload permission alone reads nothing.
-  const channel = (await get(`${YT}/channels?part=snippet,statistics,contentDetails&mine=true`))?.items?.[0] as Json | undefined;
+  const cannotRead = "YouTube hasn't been allowed to read this channel's videos and numbers. Reconnect the channel to allow it.";
+  let found: Json;
+  try {
+    found = await getJson(ctx.http, `${YT}/channels?part=snippet,statistics,contentDetails&mine=true`, { headers });
+  } catch (error) {
+    if (wasRefused(error)) return { posts: [], cannotRead };
+    throw error;
+  }
+  const channel = found.items?.[0] as Json | undefined;
   const uploads = channel?.contentDetails?.relatedPlaylists?.uploads;
-  if (!channel || typeof uploads !== "string") return { posts: [] };
+  if (!channel || typeof uploads !== "string") return { posts: [], cannotRead };
 
   // Its uploads, newest first, as far back as the lookback window.
   const oldest = ctx.now - LOOKBACK_DAYS * DAY;
@@ -686,10 +733,14 @@ type Claimed = {
   last_synced_at?: string | Date | null; reads_month?: string | null; reads_used?: number | string | null;
 };
 
-const SYNC_EVERY = 12 * HOUR;
+const SYNC_EVERY = SYNC_EVERY_MS;
 // X once a day: every read of a post costs money, and its numbers are refreshed on set days.
 const X_SYNC_EVERY = DAY;
 // The workspace of account `alias` pays (or is comped): X accounts are only read for those.
+// The platforms whose posts need a call each for their insights (wantsInsights).
+const INSIGHT_PLATFORMS: Platform[] = ["instagram", "facebook", "threads"];
+// A stored post the platform has stopped listing for this long was deleted there.
+const UNLISTED_DAYS = 3;
 const paying = (alias: string) => PAYING_WORKSPACE.replaceAll("a.workspace_id", `${alias}.workspace_id`);
 const AUDIENCE_EVERY = 7 * DAY;
 
@@ -752,7 +803,14 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
   const withAudience = !account.audience_synced_at || now() - Date.parse(account.audience_synced_at) > AUDIENCE_EVERY;
   // X: what is already known, and how many post reads are left this month (UTC).
   const month = `${new Date(now()).toISOString().slice(0, 7)}-01`;
-  let paid: Pick<ReadContext, "firstRead" | "newestId" | "known" | "budget"> = {};
+  let paid: Pick<ReadContext, "firstRead" | "newestId" | "known" | "budget" | "unmeasured"> = { firstRead: !account.last_synced_at };
+  if (INSIGHT_PLATFORMS.includes(account.platform)) {
+    const blank = await deps.sql<{ id: string }>(
+      `SELECT platform_post_id AS id FROM public.account_posts WHERE connected_account_id = $1 AND views IS NULL AND published_at >= now() - make_interval(days => $2)`,
+      [account.connected_account_id, LOOKBACK_DAYS],
+    );
+    paid.unmeasured = new Set(blank.map((b) => b.id));
+  }
   if (account.platform === "x") {
     const budget = X_IMPORT.monthlyReads - (account.reads_month === month ? Number(account.reads_used ?? 0) : 0);
     if (budget <= 0) {
@@ -800,6 +858,14 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
   // are known by the platform's id kept at publishing, which is the post's own id or, for a
   // Facebook video or Reel, the video's (mediaId). A copy saved before that id was known
   // (or before the video's was compared) is removed, so no post is listed or counted twice.
+  if (read.cannotRead) {
+    await deps.sql(`UPDATE public.account_stats_syncs SET lease_until = NULL, last_error = $2, next_sync_at = $3 WHERE connected_account_id = $1`, [
+      account.connected_account_id,
+      read.cannotRead,
+      new Date(now() + SYNC_EVERY).toISOString(),
+    ]);
+    return;
+  }
   // What the platform charged for is counted first, whatever happens to the rest of the save.
   if (read.reads) {
     await deps.sql(
@@ -837,6 +903,16 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
          avg_view_percent = coalesce(EXCLUDED.avg_view_percent, account_posts.avg_view_percent),
          fetched_at = now()`,
       [account.connected_account_id, account.workspace_id, account.platform, JSON.stringify(read.posts)],
+    );
+  }
+  // A post made outside Post Social that was deleted on its platform: it sits inside the
+  // stretch of time this read covered, yet no read has listed it for UNLISTED_DAYS. It is
+  // removed, so it stops counting. (X names such posts itself: read.gone above.)
+  if (read.posts.length && account.platform !== "x") {
+    const oldest = read.posts.reduce((min, p) => (p.publishedAt < min ? p.publishedAt : min), read.posts[0].publishedAt);
+    await deps.sql(
+      `DELETE FROM public.account_posts WHERE connected_account_id = $1 AND published_at > $2::timestamptz AND fetched_at < now() - make_interval(days => $3)`,
+      [account.connected_account_id, oldest, UNLISTED_DAYS],
     );
   }
   const i = read.insights;

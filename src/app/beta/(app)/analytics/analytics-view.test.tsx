@@ -295,7 +295,7 @@ describe("a page that explains itself", () => {
     }
     expect(screen.queryByRole("tooltip")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "About Accounts" }));
-    expect(screen.getByRole("tooltip").textContent).toMatch(/Followers is today's count.*cover the last 30 days/);
+    expect(screen.getByRole("tooltip").textContent).toMatch(/Followers is the latest count, today's unless it says otherwise.*cover the last 30 days/);
     fireEvent.keyDown(screen.getByRole("button", { name: "About Accounts" }), { key: "Escape" });
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
@@ -455,6 +455,52 @@ describe("accounts whose other posts aren't read", () => {
     expect(screen.getByText("Account activity").closest("section")!.textContent).not.toContain("Not listed");
     fireEvent.click(screen.getByRole("button", { name: "About Posts" }));
     expect(screen.getByRole("tooltip").textContent).not.toContain("only posts made in Post Social");
+  });
+});
+
+describe("numbers that have stopped coming in", () => {
+  const accounts = [
+    { id: "ig", platform: "instagram" as const, display_name: "Maker IG", handle: "maker", avatar_url: null, health: "connected" },
+    { id: "tt", platform: "tiktok" as const, display_name: "Maker TT", handle: "makertt", avatar_url: null, health: "needs_attention" },
+    { id: "th", platform: "threads" as const, display_name: "Maker TH", handle: "makerth", avatar_url: null, health: "connected" },
+  ];
+  const built = buildDashboard({
+    now: NOW, days: 30, refreshesUsed: 0, history: [], accounts,
+    followers: [
+      { connected_account_id: "ig", day: "2026-10-16", followers: 1000, source: "official" },
+      { connected_account_id: "tt", day: "2026-10-06", followers: 400, source: "public" },
+      { connected_account_id: "th", day: "2026-10-15", followers: 90, source: "official" },
+    ],
+    posts: [row("ig1", { likes: 40 })],
+    previousPosts: [row("ig0", { likes: 30, published_at: new Date(NOW - 40 * DAY).toISOString() })],
+    knownFrom: [
+      { connected_account_id: "ig", from: NOW - 80 * DAY, read: true, last_read_at: new Date(NOW).toISOString(), stale: false },
+      { connected_account_id: "tt", from: null, read: true, last_read_at: new Date(NOW - 9 * DAY).toISOString(), stale: true },
+      { connected_account_id: "th", from: null, read: true, last_read_at: new Date(NOW - 5 * DAY).toISOString(), stale: true },
+    ],
+  });
+  const stale: AnalyticsData = { ...built, period: "last_30_days", platforms: [{ platform: "instagram", platform_name: "Instagram" }, { platform: "tiktok", platform_name: "TikTok" }, { platform: "threads", platform_name: "Threads" }] };
+  const show = () => render(<AnalyticsView data={{ ...stale, posts: [] }} postCount={stale.posts.length} tab="overview" query={{}} posts={stale.posts} topPosts={stale.posts} showSources={false} />);
+  const rowOf = (name: string) => within(within(screen.getByText("Accounts").closest("section")!).getByRole("table")).getByText(name).closest("tr")!;
+
+  it("says under the account's name that it needs reconnecting, or when it was last read", () => {
+    show();
+    expect(within(rowOf("Maker TT")).getByRole("link", { name: "Needs reconnecting: numbers have stopped" })).toHaveAttribute("href", "/beta/accounts");
+    expect(within(rowOf("Maker TH")).getByText("Numbers last read Oct 11")).toBeTruthy();
+    expect(within(rowOf("Maker IG")).queryByText(/Needs reconnecting|Numbers last read/)).toBeNull();
+  });
+
+  it("says which day an old follower count is from, and leaves a current one alone", () => {
+    show();
+    expect(within(rowOf("Maker TT")).getByText("as of Oct 6")).toBeTruthy();
+    expect(within(rowOf("Maker IG")).queryByText(/^as of/)).toBeNull();
+    expect(within(rowOf("Maker TH")).queryByText(/^as of/)).toBeNull(); // yesterday's count is current enough
+  });
+
+  it("gives the real reason an account is left out of the comparison", () => {
+    show();
+    expect(screen.getByText(/Left out, because their numbers have stopped coming in: Maker TT \(@makertt\), Maker TH \(@makerth\)\. Reconnecting the account on the Accounts page brings them back\./)).toBeTruthy();
+    expect(screen.queryByText(/don't go back far enough yet/)).toBeNull();
   });
 });
 
