@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-16T08:00:00-05:00",
+    kind: "Fixed",
+    title: "Account activity fills in days it missed",
+    body: "Instagram, Facebook and Threads account numbers were read one day at a time, for yesterday only. A day when that read failed was never asked for again, so a 30-day total could quietly cover fewer days. Each read now also asks for up to three days of the last week that are missing, and a second read of a day never blanks a number the first one saved.",
+  },
+  {
     at: "2026-12-16T07:45:00-05:00",
     kind: "Improved",
     title: "Best times no longer led by one lucky post",

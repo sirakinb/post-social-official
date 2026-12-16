@@ -81,6 +81,9 @@ export type ReadContext = {
   // (Instagram, Facebook, Threads), which get their insights before anything else is repeated.
   firstRead?: boolean;
   unmeasured?: Set<string>;
+  // Days of the last week (UTC, newest first) with no account numbers saved, for the
+  // platforms that are asked one day at a time (Instagram, Facebook, Threads).
+  missingDays?: string[];
   newestId?: string | null;
   known?: Array<{ id: string; publishedAt: string; fetchedAt: string }>;
   budget?: number;
@@ -177,6 +180,16 @@ const yesterday = (ctx: ReadContext) => {
   const start = Date.UTC(new Date(ctx.now).getUTCFullYear(), new Date(ctx.now).getUTCMonth(), new Date(ctx.now).getUTCDate()) - DAY;
   return { day: isoDay(start), since: Math.floor(start / 1000), until: Math.floor((start + DAY) / 1000) };
 };
+type DayRange = ReturnType<typeof yesterday>;
+// Days of the last week with no account numbers saved (the read failed that day, or the
+// account wasn't connected yet): up to MISSED_DAYS of them are asked for again on each read,
+// so a total over a period isn't short of days it could have had.
+const MISSED_DAYS = 3;
+const missedDays = (ctx: ReadContext): DayRange[] =>
+  (ctx.missingDays ?? []).slice(0, MISSED_DAYS).map((day) => {
+    const start = Date.parse(`${day}T00:00:00Z`);
+    return { day, since: Math.floor(start / 1000), until: Math.floor((start + DAY) / 1000) };
+  });
 const recent = (ctx: ReadContext, publishedAt: string) => ctx.now - Date.parse(publishedAt) < INSIGHT_DAYS * DAY;
 type InsightCalls = { recent: number; backfill: number; got: number; refused: number };
 const noCalls = (): InsightCalls => ({ recent: 0, backfill: 0, got: 0, refused: 0 });
@@ -247,11 +260,16 @@ async function instagram(ctx: ReadContext): Promise<AccountRead> {
     posts.push(post);
   }
   const profile = await tryOr(() => getJson(ctx.http, withToken(`${IG}/me?fields=followers_count`, token)));
-  const y = yesterday(ctx);
-  const daily = await tryOr(() =>
-    getJson(ctx.http, withToken(`${IG}/me/insights?metric=reach,views,profile_views,total_interactions,accounts_engaged&period=day&metric_type=total_value&since=${y.since}&until=${y.until}`, token)),
-  );
-  const v = daily ? insightValues(daily) : null;
+  const dayOf = async (y: DayRange): Promise<InsightDay | null> => {
+    const daily = await tryOr(() =>
+      getJson(ctx.http, withToken(`${IG}/me/insights?metric=reach,views,profile_views,total_interactions,accounts_engaged&period=day&metric_type=total_value&since=${y.since}&until=${y.until}`, token)),
+    );
+    const v = daily ? insightValues(daily) : null;
+    return v && Object.keys(v).length ? { day: y.day, reach: v.reach, views: v.views, profileViews: v.profile_views, interactions: v.total_interactions, engaged: v.accounts_engaged } : null;
+  };
+  const insights = await dayOf(yesterday(ctx));
+  const insightDays: InsightDay[] = [];
+  for (const missed of missedDays(ctx)) insightDays.push(...[await dayOf(missed)].filter((d): d is InsightDay => d !== null));
   let audience: Audience | null = null;
   if (ctx.withAudience) {
     audience = {};
@@ -265,7 +283,8 @@ async function instagram(ctx: ReadContext): Promise<AccountRead> {
   return {
     posts,
     followers: num(profile?.followers_count) ?? null,
-    insights: v && Object.keys(v).length ? { day: y.day, reach: v.reach, views: v.views, profileViews: v.profile_views, interactions: v.total_interactions, engaged: v.accounts_engaged } : null,
+    insights,
+    insightDays,
     audience,
   };
 }
@@ -357,15 +376,19 @@ async function facebook(ctx: ReadContext): Promise<AccountRead> {
     posts.push(post);
   }
   const page = await tryOr(() => getJson(ctx.http, withToken(`${FB}/${ctx.externalId}?fields=followers_count`, token)));
-  const y = yesterday(ctx);
-  const range = `&period=day&since=${y.since}&until=${y.until}`;
-  const views = await fbMetric(ctx, token, ctx.externalId, ["page_media_view", "page_impressions"], range);
-  const reach = await fbMetric(ctx, token, ctx.externalId, ["page_total_media_view_unique", "page_impressions_unique"], range);
-  const interactions = await fbMetric(ctx, token, ctx.externalId, ["page_post_engagements"], range);
-  const profileViews = await fbMetric(ctx, token, ctx.externalId, ["page_views_total"], range);
-  const any = [views, reach, interactions, profileViews].some((v) => v !== undefined);
+  const dayOf = async (y: DayRange): Promise<InsightDay | null> => {
+    const range = `&period=day&since=${y.since}&until=${y.until}`;
+    const views = await fbMetric(ctx, token, ctx.externalId, ["page_media_view", "page_impressions"], range);
+    const reach = await fbMetric(ctx, token, ctx.externalId, ["page_total_media_view_unique", "page_impressions_unique"], range);
+    const interactions = await fbMetric(ctx, token, ctx.externalId, ["page_post_engagements"], range);
+    const profileViews = await fbMetric(ctx, token, ctx.externalId, ["page_views_total"], range);
+    return [views, reach, interactions, profileViews].some((v) => v !== undefined) ? { day: y.day, views, reach, interactions, profileViews } : null;
+  };
+  const insights = await dayOf(yesterday(ctx));
+  const insightDays: InsightDay[] = [];
+  for (const missed of missedDays(ctx)) insightDays.push(...[await dayOf(missed)].filter((d): d is InsightDay => d !== null));
   // Meta no longer gives Pages an audience breakdown, so Facebook has none.
-  return { posts, followers: num(page?.followers_count) ?? null, insights: any ? { day: y.day, views, reach, interactions, profileViews } : null, audience: null };
+  return { posts, followers: num(page?.followers_count) ?? null, insights, insightDays, audience: null };
 }
 
 // ---------- Threads (graph.threads.net) ----------
@@ -398,10 +421,15 @@ async function threads(ctx: ReadContext): Promise<AccountRead> {
     posts.push(post);
   }
   const followersBody = await tryOr(() => getJson(ctx.http, withToken(`${TH}/me/threads_insights?metric=followers_count`, token)));
-  const y = yesterday(ctx);
-  const daily = await tryOr(() => getJson(ctx.http, withToken(`${TH}/me/threads_insights?metric=views,likes,replies,reposts,quotes&since=${y.since}&until=${y.until}`, token)));
-  const v = daily ? insightValues(daily) : null;
-  const interactions = v ? ["likes", "replies", "reposts", "quotes"].reduce((t, k) => t + (v[k] ?? 0), 0) : undefined;
+  const dayOf = async (y: DayRange): Promise<InsightDay | null> => {
+    const daily = await tryOr(() => getJson(ctx.http, withToken(`${TH}/me/threads_insights?metric=views,likes,replies,reposts,quotes&since=${y.since}&until=${y.until}`, token)));
+    const v = daily ? insightValues(daily) : null;
+    const interactions = v ? ["likes", "replies", "reposts", "quotes"].reduce((t, k) => t + (v[k] ?? 0), 0) : undefined;
+    return v && Object.keys(v).length ? { day: y.day, views: v.views, interactions } : null;
+  };
+  const insights = await dayOf(yesterday(ctx));
+  const insightDays: InsightDay[] = [];
+  for (const missed of missedDays(ctx)) insightDays.push(...[await dayOf(missed)].filter((d): d is InsightDay => d !== null));
   let audience: Audience | null = null;
   if (ctx.withAudience) {
     audience = {};
@@ -415,7 +443,8 @@ async function threads(ctx: ReadContext): Promise<AccountRead> {
   return {
     posts,
     followers: followersBody ? (insightValues(followersBody).followers_count ?? null) : null,
-    insights: v && Object.keys(v).length ? { day: y.day, views: v.views, interactions } : null,
+    insights,
+    insightDays,
     audience,
   };
 }
@@ -803,13 +832,24 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
   const withAudience = !account.audience_synced_at || now() - Date.parse(account.audience_synced_at) > AUDIENCE_EVERY;
   // X: what is already known, and how many post reads are left this month (UTC).
   const month = `${new Date(now()).toISOString().slice(0, 7)}-01`;
-  let paid: Pick<ReadContext, "firstRead" | "newestId" | "known" | "budget" | "unmeasured"> = { firstRead: !account.last_synced_at };
+  let paid: Pick<ReadContext, "firstRead" | "newestId" | "known" | "budget" | "unmeasured" | "missingDays"> = { firstRead: !account.last_synced_at };
   if (INSIGHT_PLATFORMS.includes(account.platform)) {
     const blank = await deps.sql<{ id: string }>(
       `SELECT platform_post_id AS id FROM public.account_posts WHERE connected_account_id = $1 AND views IS NULL AND published_at >= now() - make_interval(days => $2)`,
       [account.connected_account_id, LOOKBACK_DAYS],
     );
     paid.unmeasured = new Set(blank.map((b) => b.id));
+    // The whole days of the last week (not today, and not yesterday, which every read asks for)
+    // that have no account numbers saved, newest first. Not before the account was first read:
+    // there is nothing to say a day is missing rather than from before it was connected.
+    const missing = await deps.sql<{ day: string }>(
+      `SELECT to_char(d::date, 'YYYY-MM-DD') AS day
+       FROM generate_series((now() AT TIME ZONE 'UTC')::date - 7, (now() AT TIME ZONE 'UTC')::date - 2, interval '1 day') d
+       WHERE NOT EXISTS (SELECT 1 FROM public.account_insight_days i WHERE i.connected_account_id = $1 AND i.day = d::date)
+       ORDER BY d DESC`,
+      [account.connected_account_id],
+    );
+    paid.missingDays = missing.map((m) => m.day);
   }
   if (account.platform === "x") {
     const budget = X_IMPORT.monthlyReads - (account.reads_month === month ? Number(account.reads_used ?? 0) : 0);
@@ -920,20 +960,26 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
     await deps.sql(
       `INSERT INTO public.account_insight_days (connected_account_id, workspace_id, day, views, reach, profile_views, interactions, engaged)
        VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8)
-       ON CONFLICT (connected_account_id, day) DO UPDATE SET views = EXCLUDED.views, reach = EXCLUDED.reach, profile_views = EXCLUDED.profile_views,
-         interactions = EXCLUDED.interactions, engaged = EXCLUDED.engaged, fetched_at = now()`,
+       -- A number a later read of the same day couldn't get never blanks the one already saved.
+       ON CONFLICT (connected_account_id, day) DO UPDATE SET views = coalesce(EXCLUDED.views, account_insight_days.views),
+         reach = coalesce(EXCLUDED.reach, account_insight_days.reach), profile_views = coalesce(EXCLUDED.profile_views, account_insight_days.profile_views),
+         interactions = coalesce(EXCLUDED.interactions, account_insight_days.interactions), engaged = coalesce(EXCLUDED.engaged, account_insight_days.engaged), fetched_at = now()`,
       [account.connected_account_id, account.workspace_id, i.day, i.views ?? null, i.reach ?? null, i.profileViews ?? null, i.interactions ?? null, i.engaged ?? null],
     );
   }
   // Several days at once (YouTube): each is saved over what was there, as the platform corrects them.
   if (read.insightDays?.length) {
     await deps.sql(
-      `INSERT INTO public.account_insight_days (connected_account_id, workspace_id, day, views, interactions, watch_minutes, subscribers_gained, subscribers_lost)
-       SELECT $1, $2, (d->>'day')::date, (d->>'views')::bigint, (d->>'interactions')::bigint, (d->>'watchMinutes')::bigint,
-         (d->>'subscribersGained')::integer, (d->>'subscribersLost')::integer
+      `INSERT INTO public.account_insight_days (connected_account_id, workspace_id, day, views, reach, profile_views, interactions, engaged, watch_minutes, subscribers_gained, subscribers_lost)
+       SELECT $1, $2, (d->>'day')::date, (d->>'views')::bigint, (d->>'reach')::bigint, (d->>'profileViews')::bigint, (d->>'interactions')::bigint, (d->>'engaged')::bigint,
+         (d->>'watchMinutes')::bigint, (d->>'subscribersGained')::integer, (d->>'subscribersLost')::integer
        FROM jsonb_array_elements($3::jsonb) d
-       ON CONFLICT (connected_account_id, day) DO UPDATE SET views = EXCLUDED.views, interactions = EXCLUDED.interactions, watch_minutes = EXCLUDED.watch_minutes,
-         subscribers_gained = EXCLUDED.subscribers_gained, subscribers_lost = EXCLUDED.subscribers_lost, fetched_at = now()`,
+       ON CONFLICT (connected_account_id, day) DO UPDATE SET views = coalesce(EXCLUDED.views, account_insight_days.views),
+         reach = coalesce(EXCLUDED.reach, account_insight_days.reach), profile_views = coalesce(EXCLUDED.profile_views, account_insight_days.profile_views),
+         interactions = coalesce(EXCLUDED.interactions, account_insight_days.interactions), engaged = coalesce(EXCLUDED.engaged, account_insight_days.engaged),
+         watch_minutes = coalesce(EXCLUDED.watch_minutes, account_insight_days.watch_minutes),
+         subscribers_gained = coalesce(EXCLUDED.subscribers_gained, account_insight_days.subscribers_gained),
+         subscribers_lost = coalesce(EXCLUDED.subscribers_lost, account_insight_days.subscribers_lost), fetched_at = now()`,
       [account.connected_account_id, account.workspace_id, JSON.stringify(read.insightDays)],
     );
   }

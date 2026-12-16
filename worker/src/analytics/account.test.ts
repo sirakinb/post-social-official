@@ -564,7 +564,7 @@ describe("the whole-account sweep", () => {
     // Watch time is saved with the post, and a read that didn't get it keeps what was there.
     expect(posts.query).toContain("(p->>'watchMinutes')::numeric, (p->>'avgViewSeconds')::numeric, (p->>'avgViewPercent')::numeric");
     expect(posts.query).toContain("watch_minutes = coalesce(EXCLUDED.watch_minutes, account_posts.watch_minutes)");
-    expect(db.writes.find((w) => w.query.includes("account_insight_days"))!.params).toEqual(["a1", "w1", "2026-11-20", 10, 5, null, null, null]);
+    expect(db.writes.find((w) => w.query.includes("INSERT INTO public.account_insight_days") && w.query.includes("VALUES"))!.params).toEqual(["a1", "w1", "2026-11-20", 10, 5, null, null, null]);
     expect(db.writes.find((w) => w.query.includes("account_audiences"))!.params[2]).toBe(JSON.stringify(read.audience));
     const followers = db.writes.find((w) => w.query.includes("account_follower_days"))!;
     expect(followers.query).toContain("source = 'official'");
@@ -601,8 +601,9 @@ describe("the whole-account sweep", () => {
       profile: { handle: "akibuilds", displayName: "Aki Builds" },
     };
     expect(await runAccountSweep({ sql: db.sql, setting: () => "", platforms: ["youtube"], readers: { youtube: async () => read }, token: async () => "tok", now: () => NOW })).toBe(1);
-    const days = db.writes.find((w) => w.query.includes("account_insight_days"))!;
-    expect(days.query).toContain("watch_minutes = EXCLUDED.watch_minutes");
+    const days = db.writes.find((w) => w.query.includes("INSERT INTO public.account_insight_days") && w.query.includes("jsonb_array_elements"))!;
+    // A later answer corrects a day, but never blanks a number it didn't bring.
+    expect(days.query).toContain("watch_minutes = coalesce(EXCLUDED.watch_minutes, account_insight_days.watch_minutes)");
     expect(days.params.slice(0, 2)).toEqual(["a1", "w1"]);
     expect(JSON.parse(String(days.params[2]))).toEqual(read.insightDays);
     const profile = db.writes.find((w) => w.query.includes("UPDATE public.connected_accounts SET"))!;
@@ -663,6 +664,32 @@ describe("the whole-account sweep", () => {
       expect(wait.query).not.toContain("last_synced_at");
       expect(wait.params).toEqual(["a1", "This month's limit of X post reads is used up. Reads start again on 2026-12-01.", "2026-12-01T00:00:00.000Z"]);
     });
+  });
+
+  it("asks again for days of the last week that have no account numbers, and saves what comes back", async () => {
+    const db = fakeDb([{ ...ACCOUNT, last_synced_at: "2026-11-20T12:00:00Z" }]);
+    const sql = (async (query: string, params: unknown[] = []) => (query.includes("generate_series") ? [{ day: "2026-11-18" }, { day: "2026-11-16" }] : db.sql(query, params))) as unknown as Sql;
+    let seen: ReadContext | undefined;
+    const read: AccountRead = { posts: [], insights: { day: "2026-11-20", views: 10 }, insightDays: [{ day: "2026-11-18", views: 7, reach: 4, profileViews: 2, interactions: 1, engaged: 1 }] };
+    await runAccountSweep({ sql, setting: () => "", platforms: ["instagram"], readers: { instagram: async (c) => ((seen = c), read) }, token: async () => "tok", now: () => NOW });
+    expect(seen!.missingDays).toEqual(["2026-11-18", "2026-11-16"]);
+    const filled = db.writes.find((w) => w.query.includes("INSERT INTO public.account_insight_days") && w.query.includes("jsonb_array_elements"))!;
+    expect(filled.query).toContain("(d->>'reach')::bigint, (d->>'profileViews')::bigint");
+    expect(JSON.parse(String(filled.params[2]))).toEqual(read.insightDays);
+    // The day's own save keeps a number a second read couldn't get.
+    expect(db.writes.find((w) => w.query.includes("INSERT INTO public.account_insight_days") && w.query.includes("VALUES"))!.query).toContain("views = coalesce(EXCLUDED.views, account_insight_days.views)");
+  });
+
+  it("reads a missed day with the same calls as yesterday's, a few at a time", async () => {
+    const { http, calls } = fakeHttp([
+      [/\/me\/media\?/, { data: [] }],
+      [/metric=reach,views,profile_views/, { data: [{ name: "views", total_value: { value: 2500 } }] }],
+    ]);
+    const read = await ACCOUNT_READERS.instagram!({ ...ctx(http, "ig1"), missingDays: ["2026-11-18", "2026-11-17", "2026-11-16", "2026-11-15"] });
+    expect(read.insights).toMatchObject({ day: "2026-11-20", views: 2500 });
+    expect(read.insightDays!.map((d) => d.day)).toEqual(["2026-11-18", "2026-11-17", "2026-11-16"]); // three a read
+    const since = (day: string) => `since=${Date.parse(`${day}T00:00:00Z`) / 1000}&until=${Date.parse(`${day}T00:00:00Z`) / 1000 + 86_400}`;
+    expect(calls.filter((c) => c.includes("metric=reach,views,profile_views")).map((c) => /since=\d+&until=\d+/.exec(c)![0])).toEqual(["2026-11-20", "2026-11-18", "2026-11-17", "2026-11-16"].map(since));
   });
 
   it("records why an account can't be read, without marking it as read", async () => {
