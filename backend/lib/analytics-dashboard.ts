@@ -185,8 +185,9 @@ export function buildDashboard(input: {
   // on the day it went out (the earliest count known, for a post from before counting began).
   // Dividing every post by today's count would make an account's older posts look weaker
   // the more it has grown since, and its chart climb for that reason alone.
+  // A post whose numbers haven't been read yet is still a post: it counts toward how many
+  // went out, with no numbers, the same as list_analytics counts it.
   const build = (rows: PostRow[]) => rows
-    .filter((p) => p.fetched_at)
     .map((p) => {
       const stats = statsOf(p);
       const engagements = engagementsOf(stats);
@@ -534,8 +535,10 @@ export async function analyticsDashboard(sql: Sql, caller: Caller, platforms: Pl
        JOIN public.connected_accounts a ON a.id = m.connected_account_id
        WHERE m.workspace_id = $1 AND m.platform = ANY($2::text[]) AND ($3::text IS NULL OR m.platform = $3)
          AND m.published_at >= now() - make_interval(days => $4) AND m.published_at < now() - make_interval(days => $6)
-         -- A post that is no longer on its platform (deleted there) is left out of everything.
-         AND m.gone_at IS NULL
+         -- A post that is no longer on its platform (deleted there) is left out of everything,
+         -- and so are the posts of an account that was disconnected: it isn't listed on the
+         -- page, so its posts would make the totals more than the accounts add up to.
+         AND m.gone_at IS NULL AND a.health <> 'disconnected'
        ORDER BY m.published_at DESC LIMIT 3000`,
       [input.workspace_id, enabled, platform, from, YOUTUBE_MANAGE_SCOPE, to],
     ),

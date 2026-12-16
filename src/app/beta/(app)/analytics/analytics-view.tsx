@@ -597,6 +597,8 @@ export function PostRow({ post, showSources, manageIn, handle }: { post: Post; s
               <span className="font-medium tabular-nums text-ps-text">{count(post.reach)}</span> reached
             </li>
           )}
+          {/* A post with nothing to show says so, instead of an empty line that reads like zero. */}
+          {post.reach === null && results.length === 0 && (post.watch_minutes === null || post.watch_minutes === undefined) && <li className="text-[11px] text-ps-subtle">No numbers read yet</li>}
           {results.map((r) => (
             <li key={r.label} className="rounded-full bg-ps-segment px-2 py-0.5 text-[11px] text-ps-muted">
               <span className="font-medium tabular-nums text-ps-text">{count(r.value)}</span> {r.label}

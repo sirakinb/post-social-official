@@ -137,6 +137,16 @@ describe("Analytics page", () => {
     expect(screen.getByRole("columnheader", { name: "Data" })).toBeInTheDocument();
   });
 
+  it("a post whose numbers haven't been read says so, and still counts as a post", () => {
+    const built = buildDashboard({ now: NOW, days: 30, refreshesUsed: 0, history: [], accounts: [{ id: "ig", platform: "instagram", display_name: "Maker IG", handle: "maker", avatar_url: null }], followers: [],
+      posts: [row("read", { likes: 4 }), row("unread", { fetched_at: null, caption: "Just went out" })] });
+    const d: AnalyticsData = { ...built, period: "last_30_days", platforms: [{ platform: "instagram", platform_name: "Instagram" }] };
+    render(<AnalyticsView data={{ ...d, posts: [] }} postCount={d.posts.length} tab="posts" query={{ tab: "posts" }} posts={d.posts} topPosts={d.posts} showSources={false} />);
+    expect(screen.getByText("Posts · 2")).toBeTruthy();
+    expect(within(screen.getByText("Just went out").closest("li")!).getByText("No numbers read yet")).toBeTruthy();
+    expect(screen.getAllByText("No numbers read yet")).toHaveLength(1);
+  });
+
   it("each post lists only its own platform's results", () => {
     view("posts");
     const lists = screen.getAllByRole("list", { name: "Results" });

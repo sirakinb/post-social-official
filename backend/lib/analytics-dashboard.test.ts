@@ -54,7 +54,9 @@ describe("buildDashboard", () => {
   });
 
   it("adds up only numbers that exist, with no invented views", () => {
-    expect(dash.summary).toMatchObject({ posts: 3, likes: 125, comments: 31, engagements: 156, views: 3000, followers: 1000 });
+    // The post whose numbers haven't been read yet is still a post: it adds to the count and to nothing else.
+    expect(dash.summary).toMatchObject({ posts: 4, likes: 125, comments: 31, engagements: 156, views: 3000, followers: 1000 });
+    expect(dash.posts.find((p) => p.destination_id === "never-read")).toMatchObject({ stats: {}, engagements: 0, engagement_rate: null });
     expect(dash.refreshes_left).toBe(2);
   });
 
@@ -93,7 +95,7 @@ describe("buildDashboard", () => {
 
   it("lists every account with growth, and an account without counts still shows its posts", () => {
     const ig = dash.accounts.find((a) => a.id === "ig")!;
-    expect(ig).toMatchObject({ followers: 1000, change_7_days: 50, change_30_days: 100, posts: 2, engagements: 150, source: "public" });
+    expect(ig).toMatchObject({ followers: 1000, change_7_days: 50, change_30_days: 100, posts: 3, engagements: 150, source: "public" });
     const li = dash.accounts.find((a) => a.id === "li")!;
     expect(li).toMatchObject({ followers: null, change_30_days: null, posts: 1, engagements: 6 });
   });
@@ -110,8 +112,8 @@ describe("buildDashboard", () => {
   });
 
   it("groups by week, platform, format, hour and posting cadence", () => {
-    expect(dash.weekly.at(-1)!.posts_by_platform).toEqual({ instagram: 1, linkedin: 1 });
-    expect(dash.posts_by_platform[0]).toMatchObject({ platform: "instagram", posts: 2 });
+    expect(dash.weekly.at(-1)!.posts_by_platform).toEqual({ instagram: 2, linkedin: 1 });
+    expect(dash.posts_by_platform[0]).toMatchObject({ platform: "instagram", posts: 3 });
     expect(dash.formats.map((f) => f.format)).toEqual(["video", "photo"]);
     expect(dash.best_times).toEqual([{ hour_of_week_utc: 60, posts: 2, engagement_rate: 0.0811, engagements: 150, audience: 1850 }]); // both went out Wednesday noon UTC
   });
