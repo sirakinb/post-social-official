@@ -105,13 +105,54 @@ describe("buildDashboard", () => {
     expect(dash.weekly.at(-1)!.posts_by_platform).toEqual({ instagram: 1, linkedin: 1 });
     expect(dash.posts_by_platform[0]).toMatchObject({ platform: "instagram", posts: 2 });
     expect(dash.formats.map((f) => f.format)).toEqual(["video", "photo"]);
-    expect(dash.best_times).toEqual([{ hour_of_week_utc: 60, posts: 2, engagement_rate: 0.075 }]); // both went out Wednesday noon UTC
+    expect(dash.best_times).toEqual([{ hour_of_week_utc: 60, posts: 2, engagement_rate: 0.075, engagements: 150, audience: 2000 }]); // both went out Wednesday noon UTC
     expect(dash.cadence[0]).toMatchObject({ platform: "instagram", buckets: [{ bucket: "1-2", weeks: 2 }] });
   });
 
   it("knows when numbers were last read and next due", () => {
     expect(dash.updated_at).toBe(new Date(NOW - 3600_000).toISOString());
     expect(dash.next_update_at).toBe(new Date(NOW + 3600_000).toISOString());
+  });
+});
+
+describe("the engagement rate of several posts", () => {
+  // A big account with ordinary posts, and a 12-follower account with one lucky post.
+  const two: AccountRow[] = [
+    { id: "big", platform: "instagram", display_name: "Big", handle: "big", avatar_url: null },
+    { id: "tiny", platform: "instagram", display_name: "Tiny", handle: "tiny", avatar_url: null },
+  ];
+  const counts: FollowerRow[] = [
+    { connected_account_id: "big", day: "2026-10-16", followers: 5000, source: "official" },
+    { connected_account_id: "tiny", day: "2026-10-16", followers: 12, source: "official" },
+  ];
+  const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
+  const big = (id: string, days: number, over: Partial<PostRow> = {}) => post(id, { connected_account_id: "big", likes: 25, published_at: ago(days), ...over });
+  const lucky = (id: string, days: number) => post(id, { connected_account_id: "tiny", likes: 63, published_at: ago(days), format: "video" });
+  const dash = buildDashboard({
+    now: NOW, days: 30, accounts: two, followers: counts, history: [], refreshesUsed: 0,
+    posts: [big("b1", 2), big("b2", 2), big("b3", 2), big("b4", 2), lucky("t1", 2)],
+    previousPosts: [big("o1", 40), lucky("o2", 40), lucky("o3", 41)],
+    knownFrom: [{ connected_account_id: "big", from: NOW - 80 * DAY }, { connected_account_id: "tiny", from: NOW - 80 * DAY }],
+  });
+
+  it("weighs each post by its account's followers, so a tiny account can't run the figure", () => {
+    // 163 engagements over 20,012 followers reached. A plain average of the posts' rates is 105%.
+    expect(dash.summary.engagement_rate).toBe(0.0081);
+    expect(dash.posts.find((p) => p.destination_id === "t1")!.engagement_rate).toBe(5.25); // the post's own rate stays
+    expect(dash.weekly.at(-1)!.engagement_rate).toBe(0.0081);
+    expect(dash.best_times).toEqual([{ hour_of_week_utc: 60, posts: 5, engagement_rate: 0.0081, engagements: 163, audience: 20012 }]);
+    expect(dash.cadence[0].buckets).toEqual([{ bucket: "3-5", weeks: 1, engagement_rate: 0.0081 }]);
+  });
+
+  it("leaves one account's rate as the average of its posts", () => {
+    expect(dash.accounts.find((a) => a.id === "big")!.engagement_rate).toBe(0.005);
+    expect(dash.accounts.find((a) => a.id === "tiny")!.engagement_rate).toBe(5.25);
+    expect(dash.formats).toEqual([{ format: "video", posts: 1, engagement_rate: 5.25 }, { format: "photo", posts: 4, engagement_rate: 0.005 }]);
+  });
+
+  it("compares periods the same way", () => {
+    // Before: 151 engagements over 5,024 followers reached is 3%, where a plain average said 350%.
+    expect(dash.comparison).toMatchObject({ current: { engagement_rate: 0.0081 }, previous: { engagement_rate: 0.0301 } });
   });
 });
 

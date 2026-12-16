@@ -39,7 +39,7 @@ function useEarlierRange(days: number, start: string | undefined, end: string | 
 }
 const localTime = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 // What an engagement rate is, said the same way wherever it's explained.
-const RATE = "A post's engagement rate is its likes, comments, shares and saves divided by the followers of the account it went out on.";
+const RATE = "A post's engagement rate is its likes, comments, shares and saves divided by the followers of the account it went out on. For several posts together it is their engagements added up, divided by the followers they went out to, so a post on a big account counts for more than one on a small account.";
 const handleOf = (handle: string | null) => (handle ? `@${handle.replace(/^@/, "")}` : null);
 
 // The period a card's numbers cover, on the right of its header: still in view after scrolling
@@ -181,7 +181,7 @@ function Overview({ data, topPosts, showSources, manageIn, handles }: { data: An
   const stillCounting = c ? " The newest posts are still collecting engagement, so a short period can read a little low." : "";
 
   const tiles: Array<{ label: string; value: string; note: string; info: string; moved?: ReturnType<typeof moved> }> = [];
-  if (s.engagement_rate !== null) tiles.push({ label: "Engagement rate", value: percent(s.engagement_rate), note: `Average per post, last ${data.days} days`, info: `${RATE} This is the average across posts published in ${span}.${basis("engagement_rate")}${stillCounting}`, moved: moved("engagement_rate") });
+  if (s.engagement_rate !== null) tiles.push({ label: "Engagement rate", value: percent(s.engagement_rate), note: `Across posts from ${span}`, info: `${RATE} This covers the posts published in ${span}.${basis("engagement_rate")}${stillCounting}`, moved: moved("engagement_rate") });
   tiles.push({ label: "Engagements", value: count(s.engagements), note: `On posts from ${span}`, info: `Likes, comments, shares, reposts and saves on posts published in ${span}, counted up to now.${basis("engagements")}${stillCounting}`, moved: moved("engagements") });
   if (s.followers !== null) tiles.push({ label: "Followers", value: count(s.followers), note: followerNote, info: `Followers on your connected accounts today, added up. The change is how many were gained or lost in ${span}. An account connected during that time counts from its first day.` });
   tiles.push({ label: "Posts", value: count(s.posts), note: `Published in ${span}`, info: `Every post on your connected accounts in this time, including posts made outside Post Social.${basis("posts")}`, moved: moved("posts") });
@@ -237,7 +237,7 @@ function Overview({ data, topPosts, showSources, manageIn, handles }: { data: An
       </div>
 
       <Card>
-        <CardHeader title="Accounts" info={`Followers is today's count. Follower change, posts, engagements and engagement rate cover ${span}. ${RATE} An account's rate is the average of its posts.`} action={<Period days={data.days} />} />
+        <CardHeader title="Accounts" info={`Followers is today's count. Follower change, posts, engagements and engagement rate cover ${span}. ${RATE}`} action={<Period days={data.days} />} />
         {data.accounts.length ? <AccountTable accounts={data.accounts} showSources={showSources} days={data.days} /> : <Empty>No accounts connected for these platforms.</Empty>}
       </Card>
 
@@ -303,7 +303,7 @@ export function EngagementChart({ weekly, hasViews }: { weekly: AnalyticsData["w
         ? { parts: [{ label: "Views", value: w.views, color: "#C9A227" }] }
         : {
             parts: [{ label: "Engagement rate", value: w.engagement_rate ?? 0, color: "#2FC6B8" }],
-            rows: [{ label: "Average engagement rate", value: w.engagement_rate === null ? "No rated posts" : percent(w.engagement_rate), color: "#2FC6B8" }, { label: "Posts", value: count(postsIn(w)) }],
+            rows: [{ label: "Engagement rate", value: w.engagement_rate === null ? "No rated posts" : percent(w.engagement_rate), color: "#2FC6B8" }, { label: "Posts", value: count(postsIn(w)) }],
           }),
   }));
   return (
@@ -683,17 +683,21 @@ function useOffset() {
   return useSyncExternalStore(noSubscribe, () => -new Date().getTimezoneOffset(), () => 0);
 }
 
+// The hours of the week joined into the page's three-hour local slots. A slot's rate is its
+// posts' engagements over the followers they went out to, the same weighting as every other
+// rate on the page.
 export function bestTimeGrid(times: AnalyticsData["best_times"], offsetMinutes: number) {
-  const cells = new Map<string, { posts: number; total: number }>();
+  const cells = new Map<string, { posts: number; engagements: number; audience: number }>();
   for (const t of times) {
     const { weekday, slot } = localSlot(t.hour_of_week_utc, offsetMinutes);
     const key = `${weekday}:${slot}`;
-    const cell = cells.get(key) ?? { posts: 0, total: 0 };
+    const cell = cells.get(key) ?? { posts: 0, engagements: 0, audience: 0 };
     cell.posts += t.posts;
-    cell.total += t.engagement_rate * t.posts;
+    cell.engagements += t.engagements;
+    cell.audience += t.audience;
     cells.set(key, cell);
   }
-  return new Map([...cells].map(([key, c]) => [key, { posts: c.posts, rate: c.total / c.posts }]));
+  return new Map([...cells].map(([key, c]) => [key, { posts: c.posts, rate: c.audience ? c.engagements / c.audience : 0 }]));
 }
 
 function BestTimes({ data, onePlatform }: { data: AnalyticsData; onePlatform: boolean }) {
@@ -713,7 +717,7 @@ function BestTimes({ data, onePlatform }: { data: AnalyticsData; onePlatform: bo
   return (
     <>
       <Card>
-        <CardHeader title="When your posts do best" info={`Each box is a three-hour slot on a day of the week. Its number is the average engagement rate of the posts you published in that slot in ${span}. Brighter boxes did better, and empty boxes had no posts. ${RATE}`} action={<Period days={data.days} />} />
+        <CardHeader title="When your posts do best" info={`Each box is a three-hour slot on a day of the week. Its number is the engagement rate of the posts you published in that slot in ${span}. Brighter boxes did better, and empty boxes had no posts. ${RATE}`} action={<Period days={data.days} />} />
         {grid.size ? (
           <div className="px-4 py-4">
             {best && (
@@ -760,12 +764,12 @@ function BestTimes({ data, onePlatform }: { data: AnalyticsData; onePlatform: bo
             </div>
             <p className="mt-2 min-h-4 text-[11px] text-ps-subtle" role="status">
               {read && at ? (
-                <><span className="font-medium text-ps-text">{name(at, DAY_NAMES)}</span>: {percent(read.rate)} average engagement rate from {posted(read.posts)}{read.posts < ENOUGH_POSTS ? ", too few to rely on yet" : ""}.</>
+                <><span className="font-medium text-ps-text">{name(at, DAY_NAMES)}</span>: {percent(read.rate)} engagement rate from {posted(read.posts)}{read.posts < ENOUGH_POSTS ? ", too few to rely on yet" : ""}.</>
               ) : (
                 <>Point at a box to see how many posts it is based on. Times are in your time zone{zone ? ` (${zone})` : ""}.</>
               )}
             </p>
-            {!onePlatform && <p className="mt-1 text-[11px] text-ps-subtle">This mixes all your accounts, and small accounts often show higher rates. Pick a platform at the top to see its own best times.</p>}
+            {!onePlatform && <p className="mt-1 text-[11px] text-ps-subtle">This mixes all your accounts. Pick a platform at the top to see its own best times.</p>}
           </div>
         ) : (
           <Empty>This fills in as your posts collect engagement and follower counts.</Empty>
@@ -775,7 +779,7 @@ function BestTimes({ data, onePlatform }: { data: AnalyticsData; onePlatform: bo
       <div className="grid gap-4 lg:grid-cols-2">
         {data.formats.length > 0 && (
           <Card>
-            <CardHeader title="Formats" info={`The average engagement rate of each kind of post you published in ${span}, best first, with how many posts it is based on. ${RATE}`} action={<Period days={data.days} />} />
+            <CardHeader title="Formats" info={`The engagement rate of each kind of post you published in ${span}, best first, with how many posts it is based on. ${RATE}`} action={<Period days={data.days} />} />
             <ul className="flex flex-col gap-2.5 px-4 py-4">
               {data.formats.map((f) => (
                 <li key={f.format}>
@@ -784,12 +788,12 @@ function BestTimes({ data, onePlatform }: { data: AnalyticsData; onePlatform: bo
                 </li>
               ))}
             </ul>
-            <p className="px-4 pb-3 text-[11px] text-ps-subtle">Average engagement rate of each kind of post.</p>
+            <p className="px-4 pb-3 text-[11px] text-ps-subtle">Engagement rate of each kind of post.</p>
           </Card>
         )}
         {data.cadence.length > 0 && (
           <Card>
-            <CardHeader title="How often to post" info={`Your weeks in ${span}, grouped by how many posts went out on a platform that week. The percentage is the average engagement rate of the posts from those weeks. If busier weeks show a lower rate, each post got less attention. A group with only a week or two is a hint, not a rule.`} action={<Period days={data.days} />} />
+            <CardHeader title="How often to post" info={`Your weeks in ${span}, grouped by how many posts went out on a platform that week. The percentage is the engagement rate of the posts from those weeks. If busier weeks show a lower rate, each post got less attention. A group with only a week or two is a hint, not a rule.`} action={<Period days={data.days} />} />
             <Cadence cadence={data.cadence} />
           </Card>
         )}
@@ -808,7 +812,7 @@ function Cadence({ cadence }: { cadence: AnalyticsData["cadence"] }) {
           <tr className="text-left text-[11px] text-ps-subtle">
             <th scope="col" className="py-1.5 font-medium">Posts in a week</th>
             <th scope="col" className="px-3 py-1.5 text-right font-medium">Weeks like that</th>
-            <th scope="col" className="py-1.5 text-right font-medium">Average engagement rate</th>
+            <th scope="col" className="py-1.5 text-right font-medium">Engagement rate</th>
           </tr>
         </thead>
         {cadence.map((c) => {
