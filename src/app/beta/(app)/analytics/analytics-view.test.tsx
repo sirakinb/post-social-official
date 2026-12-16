@@ -340,16 +340,16 @@ describe("a page that explains itself", () => {
     show("best-times");
     // One post at 40% (the small account) loses to three posts averaging 0.3% (the big one).
     expect(screen.getByText(/Your best slot so far is/).textContent).toMatch(/at 0\.3% engagement rate from 3 posts/);
-    expect(screen.getByText(/small accounts often show higher rates/)).toBeInTheDocument();
+    expect(screen.getByText(/Pick a platform at the top to see its own best times/)).toBeInTheDocument();
     const lucky = screen.getByRole("cell", { name: /: 38% from 1 post$/ });
     fireEvent.pointerEnter(lucky);
-    expect(screen.getByText(/38% average engagement rate from 1 post, too few to rely on yet/)).toBeInTheDocument();
+    expect(screen.getByText(/38% engagement rate from 1 post, too few to rely on yet/)).toBeInTheDocument();
   });
 
   it("says how often to post in plain words", () => {
     show("best-times");
     const card = screen.getByText("How often to post").closest("section")!;
-    expect(within(card).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Posts in a week", "Weeks like that", "Average engagement rate"]);
+    expect(within(card).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Posts in a week", "Weeks like that", "Engagement rate"]);
     expect(within(card).getByText("3 to 5 posts")).toBeInTheDocument();
   });
 });
@@ -384,5 +384,32 @@ describe("this period against the one before", () => {
     show([{ connected_account_id: "a", from: NOW - 20 * DAY }, { connected_account_id: "b", from: null }]);
     expect(screen.queryByText(/against the 30 days before/)).toBeNull();
     expect(screen.getByText("No comparison with the 30 days before yet: no account's numbers go back that far.")).toBeInTheDocument();
+  });
+});
+
+// A rate that covers several posts weighs each by the size of its account (PEN-101).
+describe("a small account can't swing the engagement rate", () => {
+  it("weighs every post by its account's followers, in the headline and in each time slot", () => {
+    const at = new Date(NOW - 2 * DAY).toISOString();
+    const built = buildDashboard({
+      now: NOW, days: 30, refreshesUsed: 0, history: [],
+      accounts: [
+        { id: "big", platform: "instagram", display_name: "Big", handle: "big", avatar_url: null },
+        { id: "tiny", platform: "tiktok", display_name: "Tiny", handle: "tiny", avatar_url: null },
+      ],
+      followers: [
+        { connected_account_id: "big", day: "2026-10-16", followers: 5000, source: "official" },
+        { connected_account_id: "tiny", day: "2026-10-16", followers: 12, source: "official" },
+      ],
+      posts: [
+        ...[1, 2, 3, 4].map((n) => row(`b${n}`, { connected_account_id: "big", account: "Big", likes: 25, published_at: at, source: "official" as const })),
+        row("t1", { platform: "tiktok", connected_account_id: "tiny", account: "Tiny", likes: 63, published_at: at, source: "official" }), // 525% on its own
+      ],
+    });
+    // 163 engagements over 20,012 followers reached: 0.8%. A plain average of the five posts' rates would say 105%.
+    expect(built.summary.engagement_rate).toBe(0.0081);
+    const data: AnalyticsData = { ...built, period: "last_30_days", platforms: [{ platform: "instagram", platform_name: "Instagram" }, { platform: "tiktok", platform_name: "TikTok" }] };
+    render(<AnalyticsView data={{ ...data, posts: [] }} postCount={5} tab="best-times" query={{ tab: "best-times" }} posts={[]} topPosts={[]} showSources={false} />);
+    expect(screen.getByText(/Your best slot so far is/).textContent).toMatch(/at 0\.8% engagement rate from 5 posts/);
   });
 });

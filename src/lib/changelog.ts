@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-16T00:30:00-05:00",
+    kind: "Fixed",
+    title: "Engagement rate no longer swings on small accounts",
+    body: "The engagement rate for a group of posts was a plain average of each post's own rate, so a few posts on an account with a dozen followers could make it read ten times too high. It is now the posts' engagements added up, divided by the followers they went out to, so each post counts by the size of its account. That applies to the headline number, each week, the best times to post, formats, how often to post, and the comparison with the period before. Each account's own rate is unchanged.",
+  },
+  {
     at: "2026-12-15T23:30:00-05:00",
     kind: "Improved",
     title: "Analytics that explain themselves",

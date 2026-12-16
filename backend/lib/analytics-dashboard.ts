@@ -207,16 +207,32 @@ export function buildDashboard(input: {
     .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at));
   const posts = build(input.posts);
 
+  // The rate of a group of posts: their engagements added up, over the followers they went
+  // out to (each post counts its account's followers). A plain average of the posts' own
+  // rates lets a tiny account run the figure: 5 likes on 12 followers is 42%, and a handful
+  // of those once turned a workspace's 0.7% into 13%. For one account this is the same as the
+  // average of its posts. null when no post in the group can be rated.
+  const rateOf = (list: typeof posts) => {
+    let engagements = 0;
+    let audience = 0;
+    for (const p of list) {
+      if (p.engagement_rate === null) continue;
+      engagements += p.engagements;
+      audience += latestFollowers(p.account_id) ?? 0;
+    }
+    return audience ? round(engagements / audience) : null;
+  };
+  const rated = (list: typeof posts) => list.filter((p) => p.engagement_rate !== null);
+
   const sum = (key: Counter) => posts.reduce((total, p) => total + (p.stats[key] ?? 0), 0);
   // The headline numbers of a set of posts, worked out one way for this period, the period
   // before, and the summary.
   const totalsOf = (list: typeof posts) => {
-    const rates = list.map((p) => p.engagement_rate).filter((r): r is number => r !== null);
     const reached = list.filter((p) => p.reach !== null);
     return {
       posts: list.length,
       engagements: list.reduce((t, p) => t + p.engagements, 0),
-      engagement_rate: rates.length ? round(mean(rates)!) : null,
+      engagement_rate: rateOf(list),
       views: list.some((p) => p.stats.views !== undefined) ? list.reduce((t, p) => t + (p.stats.views ?? 0), 0) : null,
       // Summed per post, so someone who saw two posts counts twice. Only when every post
       // reports reach: a total missing some posts (Facebook Reels have none) would mislead.
@@ -231,7 +247,6 @@ export function buildDashboard(input: {
   const weekly = weeks.map((w) => {
     const inWeek = posts.filter((p) => weekStart(Date.parse(p.published_at)) === w);
     const total = (key: Counter) => inWeek.reduce((t, p) => t + (p.stats[key] ?? 0), 0);
-    const rate = mean(inWeek.map((p) => p.engagement_rate).filter((r): r is number => r !== null));
     return {
       week_start: isoDay(w),
       likes: total("likes"),
@@ -239,8 +254,8 @@ export function buildDashboard(input: {
       shares: total("shares") + total("reposts") + total("quotes"),
       saves: total("saves"),
       views: total("views"),
-      // Mean of the week's rated posts, like the summary's; null when none are rated.
-      engagement_rate: rate === null ? null : round(rate),
+      // The week's rated posts together, like the summary's; null when none are rated.
+      engagement_rate: rateOf(inWeek),
       posts_by_platform: inWeek.reduce<Record<string, number>>((acc, p) => ((acc[p.platform] = (acc[p.platform] ?? 0) + 1), acc), {}),
     };
   });
@@ -263,7 +278,6 @@ export function buildDashboard(input: {
       return before === undefined ? null : current - before;
     };
     const mine = posts.filter((p) => p.account_id === a.id);
-    const myRates = mine.map((p) => p.engagement_rate).filter((r): r is number => r !== null);
     return {
       id: a.id,
       platform: a.platform,
@@ -284,7 +298,7 @@ export function buildDashboard(input: {
       tracking_since: list[0]?.day ?? null,
       posts: mine.length,
       engagements: mine.reduce((t, p) => t + p.engagements, 0),
-      engagement_rate: myRates.length ? round(mean(myRates)!) : null,
+      engagement_rate: rateOf(mine),
       source: list.at(-1)?.source ?? (mine[0]?.source ?? null),
       history: list.filter((point) => point.day >= isoDay(since)).map((point) => ({ day: point.day, followers: point.followers })),
       insights: accountInsights((input.insights ?? []).filter((d) => d.connected_account_id === a.id && d.day >= isoDay(since))),
@@ -297,29 +311,38 @@ export function buildDashboard(input: {
   // When an account's counts start inside the period, its change runs from its first count.
   const shortHistory = accounts.filter((a) => a.change_in_period === null && a.tracking_since).map((a) => a.tracking_since!).sort();
 
-  // Best times: average rate by hour of the week (UTC; the page shifts it to local time).
-  const hours = new Map<number, number[]>();
-  for (const p of posts) {
-    if (p.engagement_rate === null) continue;
+  // Best times: the rate of the posts that went out in each hour of the week (UTC; the page
+  // shifts it to local time). engagements and audience (the followers those posts went out
+  // to) let the page join hours into wider slots without losing the weighting.
+  const hours = new Map<number, typeof posts>();
+  for (const p of rated(posts)) {
     const d = new Date(p.published_at);
     const slot = ((d.getUTCDay() + 6) % 7) * 24 + d.getUTCHours();
-    hours.set(slot, [...(hours.get(slot) ?? []), p.engagement_rate]);
+    hours.set(slot, [...(hours.get(slot) ?? []), p]);
   }
-  const bestTimes = [...hours.entries()].map(([hour, list]) => ({ hour_of_week_utc: hour, posts: list.length, engagement_rate: round(mean(list)!) })).sort((a, b) => a.hour_of_week_utc - b.hour_of_week_utc);
+  const bestTimes = [...hours.entries()]
+    .map(([hour, list]) => ({
+      hour_of_week_utc: hour,
+      posts: list.length,
+      engagement_rate: rateOf(list)!,
+      engagements: list.reduce((t, p) => t + p.engagements, 0),
+      audience: list.reduce((t, p) => t + (latestFollowers(p.account_id) ?? 0), 0),
+    }))
+    .sort((a, b) => a.hour_of_week_utc - b.hour_of_week_utc);
 
-  const formatRates = new Map<Format, number[]>();
-  for (const p of posts) if (p.engagement_rate !== null) formatRates.set(p.format, [...(formatRates.get(p.format) ?? []), p.engagement_rate]);
-  const formats = [...formatRates.entries()].map(([format, list]) => ({ format, posts: list.length, engagement_rate: round(mean(list)!) })).sort((a, b) => b.engagement_rate - a.engagement_rate);
+  const byFormat = new Map<Format, typeof posts>();
+  for (const p of rated(posts)) byFormat.set(p.format, [...(byFormat.get(p.format) ?? []), p]);
+  const formats = [...byFormat.entries()].map(([format, list]) => ({ format, posts: list.length, engagement_rate: rateOf(list)! })).sort((a, b) => b.engagement_rate - a.engagement_rate);
 
   // How often to post: weeks grouped by how many posts went out on a platform that week.
   const cadence = postsByPlatform.map(({ platform, platform_name }) => {
-    const byWeek = new Map<number, number[]>();
-    for (const p of posts) {
-      if (p.platform !== platform || p.engagement_rate === null) continue;
+    const byWeek = new Map<number, typeof posts>();
+    for (const p of rated(posts)) {
+      if (p.platform !== platform) continue;
       const w = weekStart(Date.parse(p.published_at));
-      byWeek.set(w, [...(byWeek.get(w) ?? []), p.engagement_rate]);
+      byWeek.set(w, [...(byWeek.get(w) ?? []), p]);
     }
-    const buckets = new Map<string, number[]>();
+    const buckets = new Map<string, typeof posts>();
     for (const list of byWeek.values()) {
       const bucket = cadenceBucket(list.length);
       buckets.set(bucket, [...(buckets.get(bucket) ?? []), ...list]);
@@ -327,7 +350,7 @@ export function buildDashboard(input: {
     return {
       platform,
       platform_name,
-      buckets: CADENCE_BUCKETS.filter((b) => buckets.has(b)).map((b) => ({ bucket: b, weeks: [...byWeek.values()].filter((l) => cadenceBucket(l.length) === b).length, engagement_rate: round(mean(buckets.get(b)!)!) })),
+      buckets: CADENCE_BUCKETS.filter((b) => buckets.has(b)).map((b) => ({ bucket: b, weeks: [...byWeek.values()].filter((l) => cadenceBucket(l.length) === b).length, engagement_rate: rateOf(buckets.get(b)!)! })),
     };
   }).filter((c) => c.buckets.length);
 
