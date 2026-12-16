@@ -91,7 +91,7 @@ export type KnownRow = {
 // anything else would show a jump that is really just missing history.
 export function postsKnownFrom(row: KnownRow, now = Date.now()): number | null {
   const at = (value: string | Date) => new Date(value).getTime();
-  // Not read through the platform (X, LinkedIn): only posts made here exist for it, in any
+  // Not read through the platform (LinkedIn, and X without a card): only posts made here exist for it, in any
   // period, and those are complete from the day it was connected.
   if (!row.read) return at(row.connected_at);
   if (!row.last_synced_at) return null; // not read yet
@@ -152,7 +152,8 @@ export function buildDashboard(input: {
   // For the comparison with the period just before: that period's posts, and from when each
   // account's posts are known (postsKnownFrom). Without both there is no comparison.
   previousPosts?: PostRow[];
-  // read: false for an account whose own posts aren't read through its platform (X, LinkedIn):
+  // read: false for an account whose own posts aren't read through its platform (LinkedIn, and
+  // X on a workspace without a card):
   // only the posts made in Post Social are known for it.
   knownFrom?: Array<{ connected_account_id: string; from: number | null; read?: boolean }>;
 }) {
