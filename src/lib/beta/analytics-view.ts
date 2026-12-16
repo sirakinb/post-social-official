@@ -37,6 +37,8 @@ export function count(n: number) {
   return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 }
 
+// "LinkedIn", "LinkedIn and X", "LinkedIn, TikTok and X".
+export const listOf = (items: string[]) => (items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 export const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${count(Math.abs(n))}`;
 // 25%, 6.4%, and two decimals under a tenth of a percent (0.04%), so a small rate on a big
 // account doesn't read as nothing. Only a real zero shows as 0%.

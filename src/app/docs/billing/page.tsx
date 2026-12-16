@@ -96,7 +96,7 @@ export default function BillingDocsPage() {
           <p>
             Posting to X needs a card: add one on the Billing page, and every X post is added to your monthly bill, even if you only have 1 account. You set a monthly X
             limit there ({money(X_PRICES.defaultMonthlyCap)}{" "}to start), and the page warns you once you&apos;ve used 80%. At the limit, new X posts fail with a note saying so until next month (or until you
-            raise it), and you can retry them; your other platforms keep posting. X follower counts in Analytics also need a card.
+            raise it), and you can retry them; your other platforms keep posting. X follower counts in Analytics also need a card, and so do the X posts you made outside Post Social: with a card they are brought in at no charge, the last 90 days first, then each new post, with their numbers refreshed 1, 7 and 30 days after posting.
           </p>
           <p>Tip: leave links out of X posts (put them in a reply or your bio) and each post costs {cents(X_PRICES.post)} instead of {cents(X_PRICES.postWithLink)}.</p>
         </Section>

@@ -14,6 +14,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-16T05:30:00-05:00",
+    kind: "New",
+    title: "Analytics count every post on your X account",
+    body: "Analytics used to know only the X posts you made through Post Social. For workspaces with a card, it now brings in the posts you made on X yourself too: the last 90 days when it first reads the account, then each new post, with views, likes, replies, reposts, quotes and bookmarks. Replies and reposts of other people's posts are left out. Numbers are refreshed 1, 7 and 30 days after a post goes out. This costs you nothing extra.",
+  },
+  {
+    at: "2026-12-16T05:00:00-05:00",
+    kind: "Improved",
+    title: "Analytics say which accounts count only posts made here",
+    body: "LinkedIn profiles, and X accounts on a workspace without a card, are not read as whole accounts, so Analytics only knows the posts you made on them through Post Social. The page used to show that count as if it were everything on the account. It now says so beside the count, under the Accounts table, and in the info text of every section that counts posts. Account activity also names the platforms it has no numbers for.",
+  },
+  {
     at: "2026-12-16T00:30:00-05:00",
     kind: "Fixed",
     title: "Engagement rate no longer swings on small accounts",

@@ -311,6 +311,80 @@ describe("reading a whole Bluesky account", () => {
   });
 });
 
+describe("captions kept from a platform", () => {
+  it("are cut by whole characters, so no half emoji or NUL reaches the database", async () => {
+    const long = `${"a".repeat(199)}\u{1F600}tail`;
+    const { http } = fakeHttp([[/getAuthorFeed/, { feed: [
+      { post: { uri: "at://did:plc:abc/app.bsky.feed.post/1", record: { text: long, createdAt: ago(1) } } },
+      { post: { uri: "at://did:plc:abc/app.bsky.feed.post/2", record: { text: "nul\u0000 here", createdAt: ago(2) } } },
+    ] }]]);
+    const read = await ACCOUNT_READERS.bluesky!(ctx(http, "did:plc:abc"));
+    expect(read.posts[0].caption).toBe(`${"a".repeat(199)}\u{1F600}`);
+    expect(read.posts[1].caption).toBe("nul here");
+    // What Postgres refuses inside JSON: a surrogate without its pair.
+    expect(JSON.stringify(read.posts)).not.toMatch(/\\ud83d(?!\\ud)/i);
+  });
+});
+
+describe("reading a whole X account", () => {
+  const tweet = (id: string, days: number, over: Record<string, unknown> = {}) => ({ id, text: `Post ${id}`, created_at: ago(days), public_metrics: { impression_count: 900, like_count: 12, reply_count: 3, retweet_count: 2, quote_count: 1, bookmark_count: 4 }, ...over });
+
+  it("the first time, brings the last 90 days without replies or reposts, each with its numbers and kind", async () => {
+    const { http, calls } = fakeHttp([[/\/users\/42\/tweets\?/, {
+      data: [tweet("300", 1, { attachments: { media_keys: ["m1"] } }), tweet("200", 5, { attachments: { media_keys: ["m2", "m3"] } }), tweet("100", 40)],
+      includes: { media: [{ media_key: "m1", type: "video" }, { media_key: "m2", type: "photo" }, { media_key: "m3", type: "photo" }] },
+    }]]);
+    const read = await ACCOUNT_READERS.x!({ ...ctx(http, "42"), firstRead: true, newestId: "250", known: [], budget: 400 });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("max_results=100&exclude=retweets,replies&start_time=");
+    expect(calls[0]).not.toContain("since_id");
+    expect(read.posts.map((p) => [p.platformPostId, p.format])).toEqual([["300", "video"], ["200", "carousel"], ["100", "text"]]);
+    expect(read.posts[0]).toMatchObject({ publishedAt: ago(1), caption: "Post 300", permalink: "https://x.com/i/web/status/300", views: 900, likes: 12, comments: 3, reposts: 2, quotes: 1, saves: 4 });
+    // X charges for each post it returned.
+    expect(read.reads).toBe(3);
+    expect(read.followers).toBeNull();
+  });
+
+  it("afterwards asks only for newer posts, and reads a stored post again once it has passed a refresh day", async () => {
+    const { http, calls } = fakeHttp([
+      [/\/users\/42\/tweets\?/, { data: [tweet("900", 0)] }],
+      [/\/tweets\?ids=/, { data: [tweet("500", 2)], errors: [{ resource_type: "tweet", resource_id: "400", title: "Not Found Error" }] }],
+    ]);
+    const known = [
+      { id: "500", publishedAt: ago(2), fetchedAt: ago(1.5) }, // a day old since: due
+      { id: "400", publishedAt: ago(8), fetchedAt: ago(6) }, // passed day 7 since: due, but X no longer has it
+      { id: "300", publishedAt: ago(5), fetchedAt: ago(3) }, // read after day 1, day 7 not reached: not due
+      { id: "200", publishedAt: ago(45), fetchedAt: ago(10) }, // read after day 30: done
+    ];
+    const read = await ACCOUNT_READERS.x!({ ...ctx(http, "42"), firstRead: false, newestId: "800", known, budget: 400 });
+    expect(calls[0]).toContain("since_id=800");
+    expect(calls[0]).not.toContain("start_time");
+    expect(calls[1]).toContain("/tweets?ids=500,400&");
+    expect(read.posts.map((p) => p.platformPostId)).toEqual(["900", "500"]);
+    expect(read.gone).toEqual(["400"]);
+    expect(read.reads).toBe(2); // the post that is gone was not returned, so not charged
+  });
+
+  it("stays inside the reads the account has left", async () => {
+    const page = { data: [tweet("900", 0), tweet("901", 0), tweet("902", 0)] };
+    const known = [{ id: "500", publishedAt: ago(2), fetchedAt: ago(1.5) }, { id: "501", publishedAt: ago(3), fetchedAt: ago(2.5) }];
+    const some = fakeHttp([[/\/users\/42\/tweets\?/, page], [/\/tweets\?ids=/, { data: [tweet("500", 2)] }]]);
+    const read = await ACCOUNT_READERS.x!({ ...ctx(some.http, "42"), newestId: "800", known, budget: 4 });
+    // X's smallest page is 5; three came back, which leaves one read for the newest post due.
+    expect(some.calls[0]).toContain("max_results=5&");
+    expect(some.calls[1]).toContain("/tweets?ids=500&");
+    expect(read.reads).toBe(4);
+    const none = fakeHttp([]);
+    expect(await ACCOUNT_READERS.x!({ ...ctx(none.http, "42"), newestId: "800", known, budget: 0 })).toMatchObject({ posts: [], reads: 0 });
+    expect(none.calls).toHaveLength(0);
+  });
+
+  it("stops the whole read when the login has expired", async () => {
+    const { http } = fakeHttp([[/\/users\/42\/tweets\?/, { title: "Unauthorized", status: 401 }, 401]]);
+    await expect(ACCOUNT_READERS.x!({ ...ctx(http, "42"), firstRead: true, budget: 400 })).rejects.toMatchObject({ expired: true });
+  });
+});
+
 describe("reading a whole YouTube channel", () => {
   const table = (names: string[], rows: unknown[][]) => ({ columnHeaders: names.map((name) => ({ name })), rows });
   const channel = { items: [{ id: "UCown", snippet: { title: "Aki Builds", customUrl: "@akibuilds" }, statistics: { subscriberCount: "1520", hiddenSubscriberCount: false }, contentDetails: { relatedPlaylists: { uploads: "UUown" } } }] };
@@ -496,8 +570,54 @@ describe("the whole-account sweep", () => {
 
   it("does nothing where no whole-account platform is switched on", async () => {
     const db = fakeDb([ACCOUNT]);
-    expect(await runAccountSweep({ sql: db.sql, setting: () => "", platforms: ["x", "linkedin"], now: () => NOW })).toBe(0);
+    expect(await runAccountSweep({ sql: db.sql, setting: () => "", platforms: ["linkedin"], now: () => NOW })).toBe(0);
     expect(db.writes).toHaveLength(0);
+  });
+
+  describe("an X account, where every post read costs money", () => {
+    const X = { ...ACCOUNT, platform: "x", external_account_id: "42", last_synced_at: "2026-11-20T12:00:00Z", reads_month: "2026-11-01", reads_used: 120 };
+    // Answers the two lookups the sweep makes before an X read.
+    const xDb = (claimed: Record<string, unknown>) => {
+      const db = fakeDb([claimed]);
+      const sql = (async (query: string, params: unknown[] = []) => {
+        if (query.includes("SELECT platform_post_id AS id, published_at, fetched_at")) return [{ id: "500", published_at: "2026-11-19T12:00:00Z", fetched_at: "2026-11-19T12:00:00Z" }];
+        if (query.includes("max(t.id::numeric)")) return [{ id: "800" }];
+        return db.sql(query, params);
+      }) as unknown as Sql;
+      return { ...db, sql };
+    };
+
+    it("is only read for workspaces that pay, once a day, counting what X charged for", async () => {
+      const db = xDb(X);
+      let seen: ReadContext | undefined;
+      const read: AccountRead = { posts: [{ platformPostId: "900", publishedAt: ago(0), caption: "new", permalink: null, format: "text", likes: 1 }], reads: 3, gone: ["400"] };
+      expect(await runAccountSweep({ sql: db.sql, setting: () => "", platforms: ["x"], readers: { x: async (c) => ((seen = c), read) }, token: async () => "tok", now: () => NOW })).toBe(1);
+      // Free workspaces get no schedule, and one that stopped paying is no longer picked up.
+      const paying = (alias: string) => `(${alias}.platform <> 'x' OR EXISTS (\n  SELECT 1 FROM (SELECT coalesce((SELECT p.plan_id FROM public.workspace_plans p WHERE p.workspace_id = ${alias}.workspace_id), 'tester') AS plan) pl`;
+      expect(db.writes[0].query).toContain(paying("a"));
+      expect(seen).toMatchObject({ externalId: "42", firstRead: false, newestId: "800", budget: 280, known: [{ id: "500", publishedAt: "2026-11-19T12:00:00.000Z", fetchedAt: "2026-11-19T12:00:00.000Z" }] });
+      const counted = db.writes.find((w) => w.query.includes("reads_used = (CASE WHEN reads_month = $2::date THEN reads_used ELSE 0 END) + $3"))!;
+      expect(counted.params).toEqual(["a1", "2026-11-01", 3]);
+      expect(db.writes.find((w) => w.query.startsWith("DELETE FROM public.account_posts WHERE connected_account_id = $1 AND platform_post_id = ANY"))!.params).toEqual(["a1", ["400"]]);
+      expect(db.writes.at(-1)!.params.slice(0, 2)).toEqual(["a1", new Date(NOW + 24 * 3600_000).toISOString()]);
+    });
+
+    it("starts a new month with the full limit, and brings 90 days the first time", async () => {
+      const db = xDb({ ...X, last_synced_at: null, reads_month: "2026-10-01", reads_used: 400 });
+      let seen: ReadContext | undefined;
+      await runAccountSweep({ sql: db.sql, setting: () => "", platforms: ["x"], readers: { x: async (c) => ((seen = c), { posts: [], reads: 0 }) }, token: async () => "tok", now: () => NOW });
+      expect(seen).toMatchObject({ firstRead: true, budget: 400 });
+    });
+
+    it("waits for the next month once the limit is used up, without marking the account as read", async () => {
+      const db = xDb({ ...X, reads_used: 400 });
+      let called = false;
+      expect(await runAccountSweep({ sql: db.sql, setting: () => "", platforms: ["x"], readers: { x: async () => ((called = true), { posts: [] }) }, token: async () => "tok", now: () => NOW })).toBe(1);
+      expect(called).toBe(false);
+      const wait = db.writes.at(-1)!;
+      expect(wait.query).not.toContain("last_synced_at");
+      expect(wait.params).toEqual(["a1", "This month's limit of X post reads is used up. Reads start again on 2026-12-01.", "2026-12-01T00:00:00.000Z"]);
+    });
   });
 
   it("waits a day after an expired login, a few hours after any other failure", async () => {

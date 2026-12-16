@@ -91,7 +91,7 @@ export type KnownRow = {
 // anything else would show a jump that is really just missing history.
 export function postsKnownFrom(row: KnownRow, now = Date.now()): number | null {
   const at = (value: string | Date) => new Date(value).getTime();
-  // Not read through the platform (X, LinkedIn): only posts made here exist for it, in any
+  // Not read through the platform (LinkedIn, and X without a card): only posts made here exist for it, in any
   // period, and those are complete from the day it was connected.
   if (!row.read) return at(row.connected_at);
   if (!row.last_synced_at) return null; // not read yet
@@ -152,7 +152,10 @@ export function buildDashboard(input: {
   // For the comparison with the period just before: that period's posts, and from when each
   // account's posts are known (postsKnownFrom). Without both there is no comparison.
   previousPosts?: PostRow[];
-  knownFrom?: Array<{ connected_account_id: string; from: number | null }>;
+  // read: false for an account whose own posts aren't read through its platform (LinkedIn, and
+  // X on a workspace without a card):
+  // only the posts made in Post Social are known for it.
+  knownFrom?: Array<{ connected_account_id: string; from: number | null; read?: boolean }>;
 }) {
   const { now, days } = input;
   const since = now - days * DAY;
@@ -266,6 +269,7 @@ export function buildDashboard(input: {
 
   // Accounts: followers now, growth, and how their posts did. Accounts with no follower
   // count yet still list their posts; the page shows what each has.
+  const madeHereOnly = new Set((input.knownFrom ?? []).filter((k) => k.read === false).map((k) => k.connected_account_id));
   const accounts = input.accounts.map((a) => {
     const list = series.get(a.id) ?? [];
     const now7 = isoDay(now - 7 * DAY);
@@ -304,6 +308,9 @@ export function buildDashboard(input: {
       insights: accountInsights((input.insights ?? []).filter((d) => d.connected_account_id === a.id && d.day >= isoDay(since))),
       audience: input.audiences?.find((au) => au.connected_account_id === a.id)?.breakdowns ?? null,
       outside_posts: mine.filter((p) => p.outside).length,
+      // Only the posts made in Post Social are known for this account: its platform's other
+      // posts aren't read, so posts, engagements and the rate above leave them out.
+      only_made_here: madeHereOnly.has(a.id),
     };
   });
   const followersTotal = accounts.reduce((t, a) => t + (a.followers ?? 0), 0);
@@ -576,7 +583,7 @@ export async function analyticsDashboard(sql: Sql, caller: Caller, platforms: Pl
       )
     : [];
   const followersNeedCard: Platform[] = enabled.includes("x") && (await xNeedsCard(sql, input.workspace_id)) ? ["x"] : [];
-  const knownFrom = known.map((k) => ({ connected_account_id: k.connected_account_id, from: postsKnownFrom(k) }));
+  const knownFrom = known.map((k) => ({ connected_account_id: k.connected_account_id, from: postsKnownFrom(k), read: Boolean(k.read) }));
   const dashboard = buildDashboard({ now: Date.now(), days, posts, accounts, followers, history: [], refreshesUsed: Number(used), followersNeedCard, insights, audiences, previousPosts, knownFrom });
   dashboard.build_up = buildUpCurve(older.map((o) => ({ ...o, published_at: new Date(o.published_at).toISOString() })), history);
   return { period, platforms: platforms.map((p) => ({ platform: p, platform_name: DISPLAY_NAMES[p] })), ...dashboard };
