@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-16T07:30:00-05:00",
+    kind: "Fixed",
+    title: "Engagement rate uses the followers you had at the time",
+    body: "A post's engagement rate used to be its engagements divided by the followers your account has today. On an account that is growing, that made older posts look weaker than they were, and the weekly chart climb for no other reason. Each post is now divided by the followers the account had on the day it went out.",
+  },
+  {
     at: "2026-12-16T07:15:00-05:00",
     kind: "Improved",
     title: "Analytics: fairer comparisons over short periods",

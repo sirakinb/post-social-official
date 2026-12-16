@@ -76,11 +76,19 @@ describe("buildDashboard", () => {
     expect(allReach.summary.reach).toBe(400);
   });
 
-  it("rates a post by its engagements over its account's latest followers, and leaves it unrated without a count", () => {
+  it("rates a post by its engagements over the followers its account had when it went out, and leaves it unrated without a count", () => {
+    // Posted two days ago, when the count was 950 (it is 1,000 today): 50 / 950.
     const a = dash.posts.find((p) => p.destination_id === "a")!;
-    expect(a.engagement_rate).toBe(0.05);
+    expect(a).toMatchObject({ audience: 950, engagement_rate: 0.0526 });
+    // Nine days ago the count was 900: 100 / 900.
+    expect(dash.posts.find((p) => p.destination_id === "b")).toMatchObject({ audience: 900, engagement_rate: 0.1111 });
     expect(dash.posts.find((p) => p.destination_id === "c")!.engagement_rate).toBeNull();
-    expect(dash.summary.engagement_rate).toBe(0.075); // mean of 5% and 10%
+    expect(dash.summary.engagement_rate).toBe(0.0811); // 150 engagements over 950 + 900
+  });
+
+  it("uses the earliest count known for a post from before counting began, so growth since doesn't shrink it", () => {
+    const old = buildDashboard({ now: NOW, days: 90, accounts, followers, history: [], refreshesUsed: 0, posts: [post("old", { likes: 90, published_at: new Date(NOW - 60 * DAY).toISOString() })] });
+    expect(old.posts[0]).toMatchObject({ audience: 900, engagement_rate: 0.1 });
   });
 
   it("lists every account with growth, and an account without counts still shows its posts", () => {
@@ -105,7 +113,7 @@ describe("buildDashboard", () => {
     expect(dash.weekly.at(-1)!.posts_by_platform).toEqual({ instagram: 1, linkedin: 1 });
     expect(dash.posts_by_platform[0]).toMatchObject({ platform: "instagram", posts: 2 });
     expect(dash.formats.map((f) => f.format)).toEqual(["video", "photo"]);
-    expect(dash.best_times).toEqual([{ hour_of_week_utc: 60, posts: 2, engagement_rate: 0.075, engagements: 150, audience: 2000 }]); // both went out Wednesday noon UTC
+    expect(dash.best_times).toEqual([{ hour_of_week_utc: 60, posts: 2, engagement_rate: 0.0811, engagements: 150, audience: 1850 }]); // both went out Wednesday noon UTC
   });
 
   it("how often to post goes by whole weeks only, and counts every post in them", () => {
@@ -122,8 +130,8 @@ describe("buildDashboard", () => {
     ];
     const d = buildDashboard({ now: NOW, days: 30, accounts, followers, history: [], refreshesUsed: 0, posts });
     expect(d.cadence).toEqual([{ platform: "instagram", platform_name: "Instagram", buckets: [
-      { bucket: "1-2", weeks: 1, posts: 1, engagement_rate: 0.03 },
-      { bucket: "3-5", weeks: 1, posts: 3, engagement_rate: 0.01 },
+      { bucket: "1-2", weeks: 1, posts: 1, engagement_rate: 0.0333 }, // 30 over the 900 followers of that week
+      { bucket: "3-5", weeks: 1, posts: 3, engagement_rate: 0.0108 }, // 20 over 900 + 950
     ] }]);
     // The bars say which weeks the period only holds part of.
     expect(d.weekly.map((w) => w.cut)).toEqual(["start", null, null, null, "end"]);
@@ -204,8 +212,8 @@ describe("this period against the one before", () => {
       period_end: "2026-09-16",
       accounts: 1,
       left_out: [{ id: "new", name: "Side project", handle: "side" }],
-      current: { posts: 2, engagements: 60, views: 1000, engagement_rate: 0.03 },
-      previous: { posts: 1, engagements: 50, views: 800, engagement_rate: 0.05 },
+      current: { posts: 2, engagements: 60, views: 1000, engagement_rate: 0.0324 }, // over 950 + 900
+      previous: { posts: 1, engagements: 50, views: 800, engagement_rate: 0.0556 }, // over the 900 of its time
     });
     // The headline numbers still cover every account.
     expect(dash.summary).toMatchObject({ posts: 3, engagements: 560, views: 10000 });

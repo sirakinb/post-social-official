@@ -173,7 +173,6 @@ export function buildDashboard(input: {
     list.push({ day: f.day, followers: Number(f.followers), source: f.source });
     series.set(f.connected_account_id, list);
   }
-  const latestFollowers = (id: string) => series.get(id)?.at(-1)?.followers;
   const followersOn = (id: string, dayIso: string) => {
     const list = series.get(id);
     if (!list?.length) return undefined;
@@ -182,13 +181,16 @@ export function buildDashboard(input: {
     return found;
   };
 
-  // Posts with numbers; a post's rate is its engagements over its account's followers.
+  // Posts with numbers; a post's rate is its engagements over the followers its account had
+  // on the day it went out (the earliest count known, for a post from before counting began).
+  // Dividing every post by today's count would make an account's older posts look weaker
+  // the more it has grown since, and its chart climb for that reason alone.
   const build = (rows: PostRow[]) => rows
     .filter((p) => p.fetched_at)
     .map((p) => {
       const stats = statsOf(p);
       const engagements = engagementsOf(stats);
-      const followers = latestFollowers(p.connected_account_id);
+      const followers = followersOn(p.connected_account_id, isoDay(Date.parse(p.published_at)));
       const rate = followers && hasEngagement(stats) ? engagements / followers : null;
       return {
         destination_id: p.destination_id,
@@ -207,6 +209,8 @@ export function buildDashboard(input: {
         avg_view_seconds: numberOrNull(p.avg_view_seconds),
         avg_view_percent: numberOrNull(p.avg_view_percent),
         engagements,
+        // The followers the rate is taken over; null when the account has no count.
+        audience: followers ?? null,
         engagement_rate: rate === null ? null : round(rate),
         source: (p.source ?? "official") as Source,
         outside: Boolean(p.outside),
@@ -227,7 +231,7 @@ export function buildDashboard(input: {
     for (const p of list) {
       if (p.engagement_rate === null) continue;
       engagements += p.engagements;
-      audience += latestFollowers(p.account_id) ?? 0;
+      audience += p.audience ?? 0;
     }
     return audience ? round(engagements / audience) : null;
   };
@@ -351,7 +355,7 @@ export function buildDashboard(input: {
       posts: list.length,
       engagement_rate: rateOf(list)!,
       engagements: list.reduce((t, p) => t + p.engagements, 0),
-      audience: list.reduce((t, p) => t + (latestFollowers(p.account_id) ?? 0), 0),
+      audience: list.reduce((t, p) => t + (p.audience ?? 0), 0),
     }))
     .sort((a, b) => a.hour_of_week_utc - b.hour_of_week_utc);
 
@@ -571,7 +575,8 @@ export async function analyticsDashboard(sql: Sql, caller: Caller, platforms: Pl
         `SELECT connected_account_id, to_char(day, 'YYYY-MM-DD') AS day, followers, source FROM public.account_follower_days
          WHERE workspace_id = $1 AND connected_account_id = ANY($2::uuid[]) AND day >= (now() - make_interval(days => $3))::date
          ORDER BY day`,
-        [input.workspace_id, accounts.map((a) => a.id), Math.max(days, 30) + 1],
+        // Twice the period, so the earlier period's posts find the count of their own time too.
+        [input.workspace_id, accounts.map((a) => a.id), 2 * Math.max(days, 30) + 1],
       );
       // How far back each account's posts are known, for the comparison with the period before.
       const known = await sql<KnownRow>(

@@ -341,9 +341,9 @@ describe("a page that explains itself", () => {
     // One post at 40% (the small account) loses to three posts averaging 0.3% (the big one).
     expect(screen.getByText(/Your best slot so far is/).textContent).toMatch(/at 0\.3% engagement rate from 3 posts/);
     expect(screen.getByText(/Pick a platform at the top to see its own best times/)).toBeInTheDocument();
-    const lucky = screen.getByRole("cell", { name: /: 38% from 1 post$/ });
+    const lucky = screen.getByRole("cell", { name: /: 40% from 1 post$/ });
     fireEvent.pointerEnter(lucky);
-    expect(screen.getByText(/38% engagement rate from 1 post, too few to rely on yet/)).toBeInTheDocument();
+    expect(screen.getByText(/40% engagement rate from 1 post, too few to rely on yet/)).toBeInTheDocument();
   });
 
   it("says how often to post in plain words, from whole weeks only", () => {

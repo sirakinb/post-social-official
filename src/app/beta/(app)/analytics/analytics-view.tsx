@@ -39,7 +39,7 @@ function useEarlierRange(days: number, start: string | undefined, end: string | 
 }
 const localTime = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 // What an engagement rate is, said the same way wherever it's explained.
-const RATE = "A post's engagement rate is its likes, comments, shares and saves divided by the followers of the account it went out on. For several posts together it is their engagements added up, divided by the followers they went out to, so a post on a big account counts for more than one on a small account.";
+const RATE = "A post's engagement rate is its likes, comments, shares, reposts and saves divided by the followers its account had when it went out. For several posts together it is their engagements added up, divided by the followers they went out to, so a post on a big account counts for more than one on a small account.";
 // The platforms whose accounts count only the posts made in Post Social: their other posts
 // aren't read (LinkedIn shares no list of a profile's posts with apps; X is read only for
 // workspaces with a card).
