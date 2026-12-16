@@ -40,7 +40,10 @@ async function getJson(ctx: FetchContext, url: string, init: RequestInit = {}) {
   const error = body.error && typeof body.error === "object" && body.error.code !== "ok" ? body.error : null;
   if (!response.ok || error) {
     const message = error?.message ?? `HTTP ${response.status}`;
-    throw Object.assign(new Error(message), { status: response.status, expired: response.status === 401 || error?.code === 190 || error?.code === "access_token_invalid" });
+    // TikTok answers a permission the account never granted with HTTP 401 too
+    // (scope_not_authorized): that's a missing permission, not a login that stopped working.
+    const missingPermission = error?.code === "scope_not_authorized";
+    throw Object.assign(new Error(message), { status: response.status, expired: !missingPermission && (response.status === 401 || error?.code === 190 || error?.code === "access_token_invalid") });
   }
   return body;
 }
@@ -298,6 +301,8 @@ async function tiktok(ctx: FetchContext): Promise<MetricsResult> {
     getJson(ctx, `${api}/video/query/?fields=id,view_count,like_count,comment_count,share_count`, { method: "POST", headers, body: JSON.stringify({ filters: { video_ids: [videoId] } }) }),
   );
   if (!body) return { extra: {}, unavailable: ["views", "likes", "comments", "shares"], resolvedId };
+  // An answer without the video: TikTok no longer has it (or no longer shows it to the account).
+  if (Array.isArray(body.data?.videos) && !body.data.videos.length) throw new Error("video_not_found");
   const video = body.data?.videos?.[0] ?? {};
   return { views: num(video.view_count), likes: num(video.like_count), comments: num(video.comment_count), shares: num(video.share_count), extra: {}, unavailable: [], resolvedId };
 }

@@ -10,6 +10,7 @@ import { analyticsDashboard } from "../lib/analytics-dashboard";
 import type { Caller } from "../lib/access";
 import { runMetricsSweep } from "../../worker/src/analytics/runner";
 import { runFollowerSweep } from "../../worker/src/analytics/followers";
+import { runAccountSweep, type AccountRead } from "../../worker/src/analytics/account";
 import type { MetricsResult } from "../../worker/src/analytics/platforms";
 import { localDatabase, pgTestsEnabled, uniqueSuffix, type Owner } from "./local-database";
 
@@ -208,5 +209,63 @@ describe.skipIf(!pgTestsEnabled)("post stats on plain Postgres (US-068)", () => 
       expect(r.refreshes_left).toBe(2 - i);
     }
     await expect(refreshAnalytics(sql, person(), ["facebook", "threads"], { workspace_id: owner.workspaceId })).rejects.toThrow(/3 times a day/);
+  });
+
+  // PEN-105 and PEN-107: a read that brings nothing keeps what was read before, and a post is
+  // only left out of Analytics once its platform has said twice, a day apart, that it is gone.
+  it("keeps a post's numbers through a read that brings none, and leaves it out only once it is confirmed gone", async () => {
+    const ws = owner.workspaceId;
+    const setting = (name: string) => (name === "CREDENTIAL_ENCRYPTION_KEY" ? key : "");
+    const state = async () =>
+      (await sql<{ views: number; likes: number; reach: string | null; missing: boolean; gone: boolean; scheduled: boolean }>(
+        `SELECT views::int AS views, likes::int AS likes, extra->>'reach' AS reach, missing_since IS NOT NULL AS missing, gone_at IS NOT NULL AS gone, next_fetch_at IS NOT NULL AS scheduled
+         FROM public.post_metrics WHERE post_id = $1 AND platform = 'facebook'`, [fbPost]))[0];
+    const read = async (facebookRead: () => Promise<MetricsResult>) => {
+      await sql(`UPDATE public.post_metrics SET next_fetch_at = now(), fetch_lease_until = NULL WHERE workspace_id = $1 AND platform = 'facebook'`, [ws]);
+      await runMetricsSweep({ sql, setting, platforms: ["facebook"], onlyWorkspace: ws, fetchers: { facebook: facebookRead } });
+    };
+    const counted = async () => (await analyticsDashboard(sql, person(), ["facebook", "threads"], { workspace_id: ws, period: "last_30_days" })).posts.some((p) => p.post_id === fbPost);
+    const listed = async () => (await listAnalytics(sql, person(), ["facebook", "threads"], { workspace_id: ws, period: "last_30_days" })).posts.some((p) => p.post_id === fbPost);
+
+    await read(async () => ({ views: 400, likes: 20, extra: { reach: 300 }, unavailable: [] }));
+    expect(await state()).toMatchObject({ views: 400, likes: 20, reach: "300" });
+    // Facebook refused the calls: nothing came back, and nothing is lost.
+    await read(async () => ({ extra: {}, unavailable: ["views", "likes", "comments", "shares"] }));
+    expect(await state()).toEqual({ views: 400, likes: 20, reach: "300", missing: false, gone: false, scheduled: true });
+    // A later read with fewer numbers keeps the ones it didn't bring.
+    await read(async () => ({ likes: 25, extra: {}, unavailable: ["views"] }));
+    expect(await state()).toMatchObject({ views: 400, likes: 25, reach: "300" });
+
+    // Facebook can't find it: asked again tomorrow, and still counted meanwhile.
+    const notFound = async (): Promise<MetricsResult> => { throw new Error("Unsupported get request. Object with ID '1' does not exist"); };
+    await read(notFound);
+    expect(await state()).toMatchObject({ views: 400, missing: true, gone: false, scheduled: true });
+    expect(await counted()).toBe(true);
+    // The same answer a day later: it is gone, and left out of the page and the list.
+    await sql(`UPDATE public.post_metrics SET missing_since = now() - interval '25 hours' WHERE post_id = $1 AND platform = 'facebook'`, [fbPost]);
+    await read(notFound);
+    expect(await state()).toMatchObject({ views: 400, missing: true, gone: true, scheduled: false });
+    expect(await counted()).toBe(false);
+    expect(await listed()).toBe(false);
+    // Found again (the answer was wrong, or the post came back): it counts again.
+    await read(async () => ({ views: 410, likes: 25, extra: {}, unavailable: [] }));
+    expect(await state()).toMatchObject({ views: 410, missing: false, gone: false, scheduled: true });
+    expect(await counted()).toBe(true);
+  });
+
+  it("removes a post made outside Post Social once its platform has stopped listing it for three days", async () => {
+    const ws = owner.workspaceId;
+    const at = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+    const keep = (id: string, daysAgo: number, unlistedFor: number) =>
+      sql(`INSERT INTO public.account_posts (connected_account_id, workspace_id, platform, platform_post_id, published_at, format, fetched_at) VALUES ($1, $2, 'facebook', $3, $4, 'text', now() - make_interval(days => $5))
+           ON CONFLICT (connected_account_id, platform_post_id) DO UPDATE SET published_at = EXCLUDED.published_at, fetched_at = EXCLUDED.fetched_at`, [facebook, ws, id, at(daysAgo), unlistedFor]);
+    await keep(`gone-${suffix}`, 4, 5); // inside what the read covers, unlisted for five days: deleted on Facebook
+    await keep(`brief-${suffix}`, 4, 1); // unlisted for a day only: kept for now
+    await keep(`older-${suffix}`, 40, 5); // older than anything this read listed: it says nothing about this one
+    const read: AccountRead = { posts: [{ platformPostId: `seen-${suffix}`, publishedAt: at(2), caption: "Seen", permalink: null, format: "text" }, { platformPostId: `seen2-${suffix}`, publishedAt: at(10), caption: "Seen", permalink: null, format: "text" }] };
+    await sql(`UPDATE public.account_stats_syncs SET next_sync_at = now(), lease_until = NULL WHERE connected_account_id = $1`, [facebook]);
+    expect(await runAccountSweep({ sql, setting: () => "", platforms: ["facebook"], readers: { facebook: async () => read }, token: async () => "tok", onlyWorkspace: ws })).toBe(1);
+    const left = (await sql<{ id: string }>(`SELECT platform_post_id AS id FROM public.account_posts WHERE connected_account_id = $1 AND platform_post_id LIKE $2`, [facebook, `%-${suffix}`])).map((r) => r.id).sort();
+    expect(left).toEqual([`brief-${suffix}`, `older-${suffix}`, `seen-${suffix}`, `seen2-${suffix}`]);
   });
 });

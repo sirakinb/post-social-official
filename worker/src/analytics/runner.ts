@@ -53,7 +53,7 @@ export function nextFetchAt(publishedAt: number, now: number, source: FetchSched
   return null;
 }
 
-type Claimed = { destination_id: string; workspace_id: string; connected_account_id: string; platform: Platform; published_at: string };
+type Claimed = { destination_id: string; workspace_id: string; connected_account_id: string; platform: Platform; published_at: string; missing_since?: string | Date | null };
 type Target = { platform_request_id: string | null; media_type: string | null; display_name: string; live_url: string | null; privacy_level: string | null; handle: string | null; external_account_id?: string | null };
 const COUNTER_KEYS: Array<keyof Counters> = ["views", "likes", "comments", "shares", "saves", "reposts", "quotes"];
 
@@ -152,10 +152,32 @@ async function fetchOne(deps: MetricsDeps, row: Claimed, now: () => number) {
       return pub;
     });
   const deleted = (message: string) => /does not exist|Unsupported get request|not found|video_not_found/i.test(message);
+  // The platform couldn't find the post. One such answer isn't proof (Meta gives the same one
+  // when a permission was lost): the post is asked for again a day later, and only a second
+  // answer, with another post on the account still readable, marks it as gone. A post that is
+  // gone is left out of Analytics.
+  const missing = async () => {
+    const checking = `${PLATFORM_NAMES[row.platform]} couldn't find this post. Checking again tomorrow.`;
+    const since = row.missing_since ? new Date(row.missing_since).getTime() : null;
+    if (since === null) {
+      return deps.sql(`UPDATE public.post_metrics SET missing_since = now(), next_fetch_at = $2, fetch_lease_until = NULL, last_error = $3 WHERE destination_id = $1`, [row.destination_id, new Date(now() + DAY).toISOString(), checking]);
+    }
+    if (now() - since < 20 * HOUR) return later(new Date(since + DAY), checking);
+    const [{ confirmed }] = await deps.sql<{ confirmed: boolean }>(
+      `SELECT (EXISTS (SELECT 1 FROM public.post_metrics o WHERE o.connected_account_id = $2 AND o.destination_id <> $1 AND o.fetched_at > $3 AND o.missing_since IS NULL)
+            OR NOT EXISTS (SELECT 1 FROM public.post_metrics o WHERE o.connected_account_id = $2 AND o.destination_id <> $1 AND o.next_fetch_at IS NOT NULL)) AS confirmed`,
+      [row.destination_id, row.connected_account_id, new Date(since).toISOString()],
+    );
+    // Every post on the account has gone missing at once: more likely the account's access.
+    if (!confirmed) return later(new Date(now() + DAY), checking);
+    return deps.sql(
+      `UPDATE public.post_metrics SET gone_at = now(), next_fetch_at = NULL, fetch_lease_until = NULL, refresh_requested_at = NULL, last_error = $2 WHERE destination_id = $1`,
+      [row.destination_id, `This post is no longer on ${PLATFORM_NAMES[row.platform]}; it may have been deleted.`],
+    );
+  };
   const failed = (error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
-    // Deleted on the platform: stop checking and say so.
-    if (deleted(message)) return later(null, `This post is no longer on ${PLATFORM_NAMES[row.platform]}; it may have been deleted.`);
+    if (deleted(message)) return missing();
     // Anything else (expired access, a platform hiccup): try again later.
     return later(new Date(now() + 6 * HOUR), message.slice(0, 500));
   };
@@ -223,25 +245,36 @@ async function fetchOne(deps: MetricsDeps, row: Claimed, now: () => number) {
   if (result.notYetPosted) return later(now() - published < 30 * DAY ? new Date(now() + HOUR) : null, null);
 
   const values = [result.views, result.likes, result.comments, result.shares, result.saves, result.reposts, result.quotes].map((v) => (v === undefined ? null : v));
+  // Whether this read brought any number at all. One that brought none (a call the platform
+  // refused or didn't answer) is not a read: the numbers and the time they were read stay.
+  const gotSomething = values.some((v) => v !== null) || Object.keys(result.extra).length > 0;
+  // A public read standing in for an official one that failed keeps the official schedule,
+  // so the post goes back to its own numbers (and isn't dropped at 30 days) once they answer.
+  const schedule: FetchSchedule = row.platform === "x" ? "lean" : source === "public" && !official ? "public" : "official";
   await deps.sql(
     `WITH m AS (
-       UPDATE public.post_metrics SET views = $2, likes = $3, comments = $4,
-         -- YouTube's shares and watch time come from a report that sometimes doesn't answer:
-         -- the last ones read are kept rather than blanked.
-         shares = CASE WHEN platform = 'youtube' AND $14 = 'official' THEN coalesce($5, shares) ELSE $5 END,
-         saves = $6, reposts = $7, quotes = $8,
-         extra = CASE WHEN platform = 'youtube' AND $14 = 'official' AND $9::jsonb = '{}'::jsonb THEN extra ELSE $9::jsonb END,
-         unavailable = $10, fetched_at = now(), next_fetch_at = $11, fetch_lease_until = NULL,
-         refresh_requested_at = NULL, last_error = NULL, source = $14
+       -- A number the platform didn't give this time never blanks one already read: a
+       -- failed call is saved as "no number", and the last good one is worth more.
+       UPDATE public.post_metrics SET views = coalesce($2, views), likes = coalesce($3, likes), comments = coalesce($4, comments),
+         shares = coalesce($5, shares), saves = coalesce($6, saves), reposts = coalesce($7, reposts), quotes = coalesce($8, quotes),
+         extra = extra || $9::jsonb,
+         unavailable = $10, fetched_at = CASE WHEN $15::boolean OR fetched_at IS NULL THEN now() ELSE fetched_at END,
+         next_fetch_at = $11, fetch_lease_until = NULL, refresh_requested_at = NULL, last_error = NULL,
+         -- Public numbers standing in for an official read that failed lie over official
+         -- ones: a mix, not a public-only post.
+         source = CASE WHEN $16::boolean AND source IN ('official', 'mixed') AND fetched_at IS NOT NULL THEN 'mixed' ELSE $14 END,
+         missing_since = NULL, gone_at = NULL
        WHERE destination_id = $1
      ), d AS (
        INSERT INTO public.post_metric_days (destination_id, workspace_id, day, views, likes, comments, shares, saves, reposts, quotes)
-       VALUES ($1, $12, (now() AT TIME ZONE 'UTC')::date, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (destination_id, day) DO UPDATE SET views = EXCLUDED.views, likes = EXCLUDED.likes, comments = EXCLUDED.comments,
-         shares = EXCLUDED.shares, saves = EXCLUDED.saves, reposts = EXCLUDED.reposts, quotes = EXCLUDED.quotes
+       SELECT $1, $12, (now() AT TIME ZONE 'UTC')::date, $2, $3, $4, $5, $6, $7, $8 WHERE $15::boolean
+       ON CONFLICT (destination_id, day) DO UPDATE SET views = coalesce(EXCLUDED.views, post_metric_days.views), likes = coalesce(EXCLUDED.likes, post_metric_days.likes),
+         comments = coalesce(EXCLUDED.comments, post_metric_days.comments), shares = coalesce(EXCLUDED.shares, post_metric_days.shares),
+         saves = coalesce(EXCLUDED.saves, post_metric_days.saves), reposts = coalesce(EXCLUDED.reposts, post_metric_days.reposts),
+         quotes = coalesce(EXCLUDED.quotes, post_metric_days.quotes)
      )
      UPDATE public.destinations SET platform_request_id = coalesce($13, platform_request_id) WHERE id = $1 AND $13::text IS NOT NULL`,
-    [row.destination_id, ...values, JSON.stringify(result.extra), result.unavailable, nextFetchAt(published, now(), source === "public" ? "public" : row.platform === "x" ? "lean" : "official")?.toISOString() ?? null, row.workspace_id, result.resolvedId ?? null, source],
+    [row.destination_id, ...values, JSON.stringify(result.extra), result.unavailable, nextFetchAt(published, now(), schedule)?.toISOString() ?? null, row.workspace_id, result.resolvedId ?? null, source, gotSomething, source === "public" && official],
   );
   // A YouTube account connected with upload permission only is saved with the placeholder
   // handle "youtube"; its post's page names the channel, so its counts can be looked up.

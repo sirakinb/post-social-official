@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountInsights, buildDashboard, buildUpCurve, cadenceBucket, postsKnownFrom, weekStart, type AccountRow, type FollowerRow, type InsightRow, type KnownRow, type PostRow } from "./analytics-dashboard";
+import { accountInsights, buildDashboard, buildUpCurve, cadenceBucket, postsKnownFrom, readIsStale, weekStart, type AccountRow, type FollowerRow, type InsightRow, type KnownRow, type PostRow } from "./analytics-dashboard";
 
 const NOW = Date.parse("2026-10-16T12:00:00Z"); // a Friday
 const DAY = 86_400_000;
@@ -54,7 +54,9 @@ describe("buildDashboard", () => {
   });
 
   it("adds up only numbers that exist, with no invented views", () => {
-    expect(dash.summary).toMatchObject({ posts: 3, likes: 125, comments: 31, engagements: 156, views: 3000, followers: 1000 });
+    // The post whose numbers haven't been read yet is still a post: it adds to the count and to nothing else.
+    expect(dash.summary).toMatchObject({ posts: 4, likes: 125, comments: 31, engagements: 156, views: 3000, followers: 1000 });
+    expect(dash.posts.find((p) => p.destination_id === "never-read")).toMatchObject({ stats: {}, engagements: 0, engagement_rate: null });
     expect(dash.refreshes_left).toBe(2);
   });
 
@@ -76,16 +78,24 @@ describe("buildDashboard", () => {
     expect(allReach.summary.reach).toBe(400);
   });
 
-  it("rates a post by its engagements over its account's latest followers, and leaves it unrated without a count", () => {
+  it("rates a post by its engagements over the followers its account had when it went out, and leaves it unrated without a count", () => {
+    // Posted two days ago, when the count was 950 (it is 1,000 today): 50 / 950.
     const a = dash.posts.find((p) => p.destination_id === "a")!;
-    expect(a.engagement_rate).toBe(0.05);
+    expect(a).toMatchObject({ audience: 950, engagement_rate: 0.0526 });
+    // Nine days ago the count was 900: 100 / 900.
+    expect(dash.posts.find((p) => p.destination_id === "b")).toMatchObject({ audience: 900, engagement_rate: 0.1111 });
     expect(dash.posts.find((p) => p.destination_id === "c")!.engagement_rate).toBeNull();
-    expect(dash.summary.engagement_rate).toBe(0.075); // mean of 5% and 10%
+    expect(dash.summary.engagement_rate).toBe(0.0811); // 150 engagements over 950 + 900
+  });
+
+  it("uses the earliest count known for a post from before counting began, so growth since doesn't shrink it", () => {
+    const old = buildDashboard({ now: NOW, days: 90, accounts, followers, history: [], refreshesUsed: 0, posts: [post("old", { likes: 90, published_at: new Date(NOW - 60 * DAY).toISOString() })] });
+    expect(old.posts[0]).toMatchObject({ audience: 900, engagement_rate: 0.1 });
   });
 
   it("lists every account with growth, and an account without counts still shows its posts", () => {
     const ig = dash.accounts.find((a) => a.id === "ig")!;
-    expect(ig).toMatchObject({ followers: 1000, change_7_days: 50, change_30_days: 100, posts: 2, engagements: 150, source: "public" });
+    expect(ig).toMatchObject({ followers: 1000, change_7_days: 50, change_30_days: 100, posts: 3, engagements: 150, source: "public" });
     const li = dash.accounts.find((a) => a.id === "li")!;
     expect(li).toMatchObject({ followers: null, change_30_days: null, posts: 1, engagements: 6 });
   });
@@ -102,11 +112,34 @@ describe("buildDashboard", () => {
   });
 
   it("groups by week, platform, format, hour and posting cadence", () => {
-    expect(dash.weekly.at(-1)!.posts_by_platform).toEqual({ instagram: 1, linkedin: 1 });
-    expect(dash.posts_by_platform[0]).toMatchObject({ platform: "instagram", posts: 2 });
+    expect(dash.weekly.at(-1)!.posts_by_platform).toEqual({ instagram: 2, linkedin: 1 });
+    expect(dash.posts_by_platform[0]).toMatchObject({ platform: "instagram", posts: 3 });
     expect(dash.formats.map((f) => f.format)).toEqual(["video", "photo"]);
-    expect(dash.best_times).toEqual([{ hour_of_week_utc: 60, posts: 2, engagement_rate: 0.075, engagements: 150, audience: 2000 }]); // both went out Wednesday noon UTC
-    expect(dash.cadence[0]).toMatchObject({ platform: "instagram", buckets: [{ bucket: "1-2", weeks: 2 }] });
+    expect(dash.best_times).toEqual([{ hour_of_week_utc: 60, posts: 2, engagement_rate: 0.0811, engagements: 150, audience: 1850 }]); // both went out Wednesday noon UTC
+  });
+
+  it("how often to post goes by whole weeks only, and counts every post in them", () => {
+    const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
+    // NOW is Friday Oct 16. The 30 days hold three whole weeks (from Sep 21, Sep 28 and Oct 5),
+    // part of the week of Sep 14 and the week still running.
+    const posts = [
+      post("cut-start", { likes: 500, published_at: ago(29) }),
+      post("w1", { likes: 30, published_at: ago(22) }),
+      post("w3a", { likes: 10, published_at: ago(8) }),
+      post("w3b", { likes: 10, published_at: ago(7) }),
+      post("w3c", { likes: undefined, comments: undefined, published_at: ago(6) }), // no numbers yet: still a post that week
+      post("running", { likes: 900, published_at: ago(1) }),
+    ];
+    const d = buildDashboard({ now: NOW, days: 30, accounts, followers, history: [], refreshesUsed: 0, posts });
+    expect(d.cadence).toEqual([{ platform: "instagram", platform_name: "Instagram", buckets: [
+      { bucket: "1-2", weeks: 1, posts: 1, engagement_rate: 0.0333 }, // 30 over the 900 followers of that week
+      { bucket: "3-5", weeks: 1, posts: 3, engagement_rate: 0.0108 }, // 20 over 900 + 950
+    ] }]);
+    // The bars say which weeks the period only holds part of.
+    expect(d.weekly.map((w) => w.cut)).toEqual(["start", null, null, null, "end"]);
+    const week = buildDashboard({ now: NOW, days: 7, accounts, followers, history: [], refreshesUsed: 0, posts });
+    expect(week.weekly.map((w) => w.cut)).toEqual(["start", "end"]);
+    expect(week.cadence).toEqual([]);
   });
 
   it("knows when numbers were last read and next due", () => {
@@ -130,7 +163,7 @@ describe("the engagement rate of several posts", () => {
   const lucky = (id: string, days: number) => post(id, { connected_account_id: "tiny", likes: 63, published_at: ago(days), format: "video" });
   const dash = buildDashboard({
     now: NOW, days: 30, accounts: two, followers: counts, history: [], refreshesUsed: 0,
-    posts: [big("b1", 2), big("b2", 2), big("b3", 2), big("b4", 2), lucky("t1", 2)],
+    posts: [big("b1", 9), big("b2", 9), big("b3", 9), big("b4", 9), lucky("t1", 9)],
     previousPosts: [big("o1", 40), lucky("o2", 40), lucky("o3", 41)],
     knownFrom: [{ connected_account_id: "big", from: NOW - 80 * DAY }, { connected_account_id: "tiny", from: NOW - 80 * DAY }],
   });
@@ -139,9 +172,9 @@ describe("the engagement rate of several posts", () => {
     // 163 engagements over 20,012 followers reached. A plain average of the posts' rates is 105%.
     expect(dash.summary.engagement_rate).toBe(0.0081);
     expect(dash.posts.find((p) => p.destination_id === "t1")!.engagement_rate).toBe(5.25); // the post's own rate stays
-    expect(dash.weekly.at(-1)!.engagement_rate).toBe(0.0081);
+    expect(dash.weekly.at(-2)!.engagement_rate).toBe(0.0081); // the week before the one still running
     expect(dash.best_times).toEqual([{ hour_of_week_utc: 60, posts: 5, engagement_rate: 0.0081, engagements: 163, audience: 20012 }]);
-    expect(dash.cadence[0].buckets).toEqual([{ bucket: "3-5", weeks: 1, engagement_rate: 0.0081 }]);
+    expect(dash.cadence[0].buckets).toEqual([{ bucket: "3-5", weeks: 1, posts: 5, engagement_rate: 0.0081 }]);
   });
 
   it("leaves one account's rate as the average of its posts", () => {
@@ -181,8 +214,8 @@ describe("this period against the one before", () => {
       period_end: "2026-09-16",
       accounts: 1,
       left_out: [{ id: "new", name: "Side project", handle: "side" }],
-      current: { posts: 2, engagements: 60, views: 1000, engagement_rate: 0.03 },
-      previous: { posts: 1, engagements: 50, views: 800, engagement_rate: 0.05 },
+      current: { posts: 2, engagements: 60, views: 1000, engagement_rate: 0.0324 }, // over 950 + 900
+      previous: { posts: 1, engagements: 50, views: 800, engagement_rate: 0.0556 }, // over the 900 of its time
     });
     // The headline numbers still cover every account.
     expect(dash.summary).toMatchObject({ posts: 3, engagements: 560, views: 10000 });
@@ -212,10 +245,32 @@ describe("this period against the one before", () => {
     // Not read for days (a login that stopped working): its newest posts are missing.
     expect(postsKnownFrom(row({ last_synced_at: ago(4) }), NOW)).toBeNull();
     expect(postsKnownFrom(row({ last_synced_at: ago(1) }), NOW)).toBe(NOW - 91 * DAY);
-    // Never read yet: nothing can be said.
-    expect(postsKnownFrom(row({ last_synced_at: null }), NOW)).toBeNull();
-    // Not read through the platform at all (X, LinkedIn): its posts made here, from when it was connected.
+    // Not read through the platform at all (LinkedIn, X without a card), or never read so far
+    // (it can't be, or hasn't been yet): its posts made here, from when it was connected.
+    expect(postsKnownFrom(row({ last_synced_at: null }), NOW)).toBe(NOW - 200 * DAY);
     expect(postsKnownFrom(row({ read: false, last_synced_at: null, connected_at: new Date(NOW - 12 * DAY) }), NOW)).toBe(NOW - 12 * DAY);
+  });
+
+  it("says when an account's numbers have stopped coming in, and gives that as the reason it is left out", () => {
+    expect(readIsStale({ read: true, last_synced_at: ago(4) }, NOW)).toBe(true);
+    expect(readIsStale({ read: true, last_synced_at: ago(1) }, NOW)).toBe(false);
+    expect(readIsStale({ read: false, last_synced_at: null }, NOW)).toBe(false);
+    const dash = buildDashboard({
+      now: NOW, days: 30, history: [], refreshesUsed: 0, posts: now, previousPosts: before, followers,
+      accounts: [{ ...two[0], health: "connected" }, { ...two[1], health: "needs_attention" }],
+      knownFrom: [
+        { connected_account_id: two[0].id, from: NOW - 80 * DAY, read: true, last_read_at: ago(0), stale: false },
+        { connected_account_id: two[1].id, from: null, read: true, last_read_at: ago(6), stale: true },
+      ],
+    });
+    expect(dash.accounts.map((a) => [a.needs_reconnecting, a.read_stale, a.last_read_at])).toEqual([[false, false, ago(0)], [true, true, ago(6)]]);
+    expect(dash.comparison!.left_out).toEqual([expect.objectContaining({ id: two[1].id, reason: "not_read" })]);
+    // The follower count says which day it is from.
+    expect(dash.accounts[0].followers_as_of).toBe(followers.filter((f) => f.connected_account_id === two[0].id).at(-1)!.day);
+    // An account that is simply new is left out for that reason.
+    const fresh = buildDashboard({ now: NOW, days: 30, history: [], refreshesUsed: 0, posts: now, previousPosts: before, followers, accounts: two,
+      knownFrom: [{ connected_account_id: two[0].id, from: NOW - 80 * DAY, read: true }, { connected_account_id: two[1].id, from: NOW - 5 * DAY, read: true }] });
+    expect(fresh.comparison!.left_out[0]).toMatchObject({ reason: "too_new" });
   });
 
   it("has a 15-day period", () => {
