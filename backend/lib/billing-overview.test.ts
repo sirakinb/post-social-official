@@ -13,6 +13,7 @@ type WorkspaceRow = Record<string, unknown>;
 const workspace = (over: WorkspaceRow): WorkspaceRow => ({
   id: "w", name: "Workspace", created: "2026-11-01", plan_id: "free", stripe_customer_id: null, subscription_status: null, billed_quantity: null,
   x_cap_cents: 1000, dm_cap_cents: 1000, connected: 0, owner_email: "someone@example.com", member_emails: ["someone@example.com"],
+  heard_source: null, heard_detail: null,
   posts: 0, x_posts: 0, x_link_posts: 0, x_cents: 0, dms_sent: 0, dm_people: 0, dm_billable_people: 0, ...over,
 });
 
@@ -122,11 +123,11 @@ describe("xCost", () => {
 describe("billingOverview", () => {
   const rows = [
     // A paying customer: 4 accounts ($10 a month), X posts and automated DMs this month.
-    workspace({ id: "w-paying", name: "Paying", plan_id: "paid", stripe_customer_id: "cus_pay", subscription_status: "active", billed_quantity: 4, connected: 4, owner_email: "pat@customer.example", member_emails: ["pat@customer.example"], posts: 42, x_posts: 10, x_link_posts: 2, x_cents: 90, dms_sent: 350, dm_people: 300, dm_billable_people: 300 }),
+    workspace({ id: "w-paying", name: "Paying", plan_id: "paid", stripe_customer_id: "cus_pay", subscription_status: "active", billed_quantity: 4, connected: 4, owner_email: "pat@customer.example", member_emails: ["pat@customer.example"], heard_source: "tiktok", posts: 42, x_posts: 10, x_link_posts: 2, x_cents: 90, dms_sent: 350, dm_people: 300, dm_billable_people: 300 }),
     // A customer whose card is failing and whose X month is used up.
-    workspace({ id: "w-failing", name: "Failing", plan_id: "paid", stripe_customer_id: "cus_fail", subscription_status: "past_due", connected: 3, x_cap_cents: 500, x_posts: 100, x_cents: 500 }),
+    workspace({ id: "w-failing", name: "Failing", plan_id: "paid", stripe_customer_id: "cus_fail", subscription_status: "past_due", connected: 3, heard_source: "other", heard_detail: "a podcast", x_cap_cents: 500, x_posts: 100, x_cents: 500 }),
     // A free customer who used up the free automated DMs.
-    workspace({ id: "w-free", name: "Free", connected: 2, dm_people: 100, dm_billable_people: 100 }),
+    workspace({ id: "w-free", name: "Free", connected: 2, heard_source: "skipped", dm_people: 100, dm_billable_people: 100 }),
     // Ours: a paid test workspace and a comped one. Neither counts as a customer.
     workspace({ id: "w-ours", name: "Ours", plan_id: "paid", stripe_customer_id: "cus_ours", subscription_status: "active", connected: 5, owner_email: "tester@postsocial.example", member_emails: ["tester@postsocial.example"] }),
     workspace({ id: "w-comped", name: "Comped", plan_id: "tester", connected: 19, owner_email: ADMIN, member_emails: [ADMIN], posts: 9, x_posts: 4, x_link_posts: 0, x_cents: 0, dms_sent: 510, dm_people: 500, dm_billable_people: 0 }),
@@ -167,6 +168,18 @@ describe("billingOverview", () => {
     expect(find(overview, "w-free")).toMatchObject({ card: "none", x: { limit: 0, percent: null }, dms: { limit: null, people_limit: 100, percent: 100 }, expected: { total: 0 }, attention: ["Automated DMs paused: needs a card"] });
     // Comped: nothing is billed or limited, but its X posts still cost us.
     expect(find(overview, "w-comped")).toMatchObject({ internal: true, card: "not_billed", x: { charged: 0, limit: null, cost: 0.18 }, dms: { charged: 0, people_limit: null }, expected: { total: 0 }, attention: [] });
+  });
+
+  it("says how each workspace's owner heard about Post Social, in their own words for Other", async () => {
+    const { sql, queries } = fakeSql(rows, { lines });
+    const overview = await billingOverview({ sql, stripe: null, admins: [ADMIN] }, admin, NOW);
+    expect(find(overview, "w-paying").heard_from).toBe("TikTok");
+    expect(find(overview, "w-failing").heard_from).toBe("a podcast");
+    // Skipped, or never asked: nothing.
+    expect(find(overview, "w-free").heard_from).toBeNull();
+    expect(find(overview, "w-ours").heard_from).toBeNull();
+    // The answer of the person who made the workspace, for that workspace.
+    expect(queries.join("\n")).toContain("LEFT JOIN public.signup_sources h ON h.user_id = w.created_by AND h.workspace_id = w.id");
   });
 
   it("shows what each workspace paid, by where it came from", async () => {

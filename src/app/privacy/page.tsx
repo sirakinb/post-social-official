@@ -39,7 +39,7 @@ export default function PrivacyPage() {
               </h2>
               <p className="mt-2 text-sm leading-relaxed">
                 We collect the information you provide (name, email, workspace
-                details) and the data required to publish on your behalf,
+                details, and how you heard about us if you tell us) and the data required to publish on your behalf,
                 including OAuth tokens, account handles, profile avatars, post
                 content, media files, and publishing logs. If you join the
                 waitlist, we keep the email address you give us to invite you.

@@ -29,7 +29,7 @@ describe("what the web app's pages read", () => {
 
   it("gives the app frame: plan, this month's posts and the getting-started steps", async () => {
     const { sql, calls } = database([{ plan: { name: "Free", max_posts_per_month: 30 }, posts_published: "7", account: true, app: false, key: true, post: false, waiting: 2 }]);
-    expect(await appFrame(sql, person, { workspace_id: WORKSPACE })).toEqual({ plan: { name: "Free", max_posts_per_month: 30 }, posts_published: 7, steps: { account: true, ai: true, post: false }, waiting: 2 });
+    expect(await appFrame(sql, person, { workspace_id: WORKSPACE })).toEqual({ plan: { name: "Free", max_posts_per_month: 30 }, posts_published: 7, steps: { account: true, ai: true, post: false }, waiting: 2, ask_source: false });
     // Posts waiting for the person's approval are counted for the sidebar.
     expect(calls[1].query).toContain("status = 'awaiting_approval'");
     // One statement after the membership check, scoped to the workspace throughout.
@@ -40,7 +40,7 @@ describe("what the web app's pages read", () => {
 
   it("copes with a workspace that has no plan and nothing yet", async () => {
     const { sql } = database([{ plan: null, posts_published: 0, account: false, app: false, key: false, post: false }]);
-    expect(await appFrame(sql, person, { workspace_id: WORKSPACE })).toEqual({ plan: null, posts_published: 0, steps: { account: false, ai: false, post: false }, waiting: 0 });
+    expect(await appFrame(sql, person, { workspace_id: WORKSPACE })).toEqual({ plan: null, posts_published: 0, steps: { account: false, ai: false, post: false }, waiting: 0, ask_source: false });
   });
 
   it("answers 'not found' for a workspace the person isn't in, and reads nothing from it", async () => {
@@ -76,6 +76,16 @@ describe("what the web app's pages read", () => {
     }
     const inbox = database([{ id: "a", platform: "instagram" }]);
     expect(await inboxAccountsList(inbox.sql, person, { workspace_id: WORKSPACE })).toEqual({ accounts: [{ id: "a", platform: "instagram" }] });
+  });
+
+  it("says in the app frame whether to ask this person how they heard about Post Social", async () => {
+    const asked = database([{ plan: null, posts_published: 0, ask_source: true }]);
+    expect((await appFrame(asked.sql, person, { workspace_id: WORKSPACE, user_id: "someone-else" } as { workspace_id: string })).ask_source).toBe(true);
+    // Decided for the signed-in person, not for anything the page sent.
+    expect(asked.calls[1].params[2]).toBe(person.userId);
+    expect(JSON.stringify(asked.calls[1].params)).not.toContain("someone-else");
+    expect(asked.calls[1].query).toContain("w.created_by = $3::uuid AND w.created_at > now() - interval '30 days'");
+    expect(asked.calls[1].query).toContain("NOT EXISTS (SELECT 1 FROM public.signup_sources s WHERE s.user_id = $3::uuid)");
   });
 
   it("refuses ids that aren't ids, and long lists, before reading anything", async () => {

@@ -35,6 +35,7 @@ import {
 } from "../../lib/oauth/server";
 import { usageReport } from "../../lib/usage";
 import { provisionWorkspace } from "../../lib/signup";
+import { answerSignupSource } from "../../lib/signup-source";
 import { optOut, validLinkToken } from "../../lib/nudges";
 import { chargesFromSetting } from "../../lib/automation-billing";
 import { billingActions, handleStripeEvent, verifyStripeSignature } from "../../lib/billing";
@@ -95,7 +96,7 @@ const bearer = (request: Request) => request.headers.get("authorization")?.match
 // OAuth discovery and token endpoints are called from AI apps, some running in a browser.
 const OPEN_CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization, MCP-Protocol-Version" };
 
-const allActions = { ...keyActions, ...grantActions, usage: usageReport, provision_workspace: provisionWorkspace };
+const allActions = { ...keyActions, ...grantActions, usage: usageReport, provision_workspace: provisionWorkspace, answer_signup_source: answerSignupSource };
 
 async function agentFor(deps: ApiHandlerDeps, request: Request, entryPoint: "api" | "mcp"): Promise<AgentCaller | null> {
   const token = bearer(request);
