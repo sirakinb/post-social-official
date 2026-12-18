@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { Suspense } from "react";
 import { IdentifyViewer } from "@/components/analytics/identify";
 import { ChatNudge } from "@/components/beta/chat-nudge";
+import { SignupSourceQuestion } from "@/components/beta/signup-source-question";
 import { RegisterServiceWorker } from "@/components/register-service-worker";
 import { Sidebar } from "@/components/beta/sidebar";
 import { ThemeToggle } from "@/components/beta/theme-toggle";
@@ -10,6 +11,7 @@ import { callServer, loadFrame, loadViewer } from "@/lib/beta/workspace";
 import { pageReadsViaApi } from "@/lib/sign-in/rules";
 import { THEME_COOKIE, parseTheme } from "@/lib/beta/theme";
 import { signOut } from "../actions";
+import { answerSignupSource } from "./signup-source-action";
 import { analyticsEnabled } from "./stats-switch";
 
 // The signed-in app: the sidebar on every page, the page beside it.
@@ -23,14 +25,16 @@ export default async function BetaAppLayout({ children }: { children: React.Reac
   let noAccounts = false;
   let inbox = false;
   let waiting = 0;
+  // One question for someone new: how they heard about Post Social.
+  let askSource = false;
   if (workspace) {
     const showSteps = workspace.role !== "reviewer" && !jar.get(GET_STARTED_HIDDEN_COOKIE);
     // The plan and this month's posts: from our API, or (until every environment has
     // moved) straight from the database with the person's InsForge session.
-    const planAndUsage = async (): Promise<{ plan: { name: string; max_posts_per_month: number } | null; used: number; waiting?: number }> => {
+    const planAndUsage = async (): Promise<{ plan: { name: string; max_posts_per_month: number } | null; used: number; waiting?: number; ask?: boolean }> => {
       if (pageReadsViaApi()) {
         const frame = await loadFrame(workspace.id);
-        return { plan: frame?.plan ?? null, used: frame?.posts_published ?? 0, waiting: frame?.waiting ?? 0 };
+        return { plan: frame?.plan ?? null, used: frame?.posts_published ?? 0, waiting: frame?.waiting ?? 0, ask: frame?.ask_source };
       }
       const [{ data: planRow }, { data: usage }] = await Promise.all([
         client.database.from("workspace_plans").select("plans(name, max_posts_per_month)").eq("workspace_id", workspace.id).maybeSingle(),
@@ -39,12 +43,13 @@ export default async function BetaAppLayout({ children }: { children: React.Reac
       const published = ((usage ?? []) as Array<{ event_type: string; quantity: number }>).find((u) => u.event_type === "post_published");
       return { plan: (planRow as { plans: { name: string; max_posts_per_month: number } | null } | null)?.plans ?? null, used: Number(published?.quantity ?? 0) };
     };
-    const [{ plan: p, used, waiting: waitingPosts }, steps, inboxStatus] = await Promise.all([
+    const [{ plan: p, used, waiting: waitingPosts, ask }, steps, inboxStatus] = await Promise.all([
       planAndUsage(),
       showSteps ? loadGetStarted(client, workspace.id) : null,
       callServer<{ enabled: boolean }>("inbox_status", { workspace_id: workspace.id }),
     ]);
     inbox = Boolean(inboxStatus?.enabled);
+    askSource = Boolean(ask);
     waiting = workspace.role === "reviewer" ? 0 : (waitingPosts ?? 0);
     if (steps && stepsDone(steps) < 3) started = stepsDone(steps);
     noAccounts = steps ? !steps.account : false;
@@ -79,6 +84,7 @@ export default async function BetaAppLayout({ children }: { children: React.Reac
         </div>
         {children}
       </div>
+      {askSource ? <SignupSourceQuestion answer={answerSignupSource} /> : null}
     </div>
   );
 }

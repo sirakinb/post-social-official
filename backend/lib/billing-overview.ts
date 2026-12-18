@@ -8,6 +8,7 @@ import { ApiError, isAgentCaller, type Caller, type Sql } from "./access";
 import { peopleWithin } from "./automation-billing";
 import type { Stripe } from "./billing";
 import { AUTOMATION_PRICES, X_PRICES, automationCents, automationCharging, monthlyBill, xCost } from "./pricing";
+import { heardFrom } from "./signup-sources";
 import { PAID_STATUSES } from "./x-billing";
 
 export type OverviewDeps = { sql: Sql; stripe: Stripe | null; admins: string[]; automationChargesFrom?: string | null };
@@ -111,6 +112,8 @@ type Row = {
   connected: number;
   owner_email: string | null;
   member_emails: string[] | null;
+  heard_source: string | null;
+  heard_detail: string | null;
   posts: number;
   x_posts: number;
   x_link_posts: number;
@@ -137,6 +140,7 @@ export async function billingOverview(deps: OverviewDeps, caller: Caller, now = 
             (SELECT u.email FROM public.workspace_members m JOIN auth.users u ON u.id = m.user_id
              WHERE m.workspace_id = w.id ORDER BY (m.role = 'owner') DESC, m.created_at LIMIT 1) AS owner_email,
             (SELECT array_agg(u.email) FROM public.workspace_members m JOIN auth.users u ON u.id = m.user_id WHERE m.workspace_id = w.id) AS member_emails,
+            h.source AS heard_source, h.detail AS heard_detail,
             (SELECT coalesce(sum(e.quantity), 0)::int FROM public.usage_events e
              WHERE e.workspace_id = w.id AND e.event_type = 'post_published' AND e.occurred_at >= (SELECT starts FROM this_month)) AS posts,
             (SELECT count(*)::int FROM public.automation_runs r
@@ -146,6 +150,8 @@ export async function billingOverview(deps: OverviewDeps, caller: Caller, now = 
      FROM public.workspaces w
      LEFT JOIN public.workspace_plans p ON p.workspace_id = w.id
      LEFT JOIN public.workspace_billing b ON b.workspace_id = w.id
+     -- How the person who made the workspace says they heard about Post Social.
+     LEFT JOIN public.signup_sources h ON h.user_id = w.created_by AND h.workspace_id = w.id
      LEFT JOIN LATERAL (
        SELECT count(*)::int AS posts, count(*) FILTER (WHERE c.with_link)::int AS link_posts, coalesce(sum(c.cents), 0)::int AS cents
        FROM public.x_charges c WHERE c.workspace_id = w.id AND c.created_at >= (SELECT starts FROM this_month)) x ON true
@@ -211,6 +217,8 @@ export async function billingOverview(deps: OverviewDeps, caller: Caller, now = 
       name: row.name,
       created: row.created,
       owner_email: row.owner_email,
+      // Their answer to "How did you hear about Post Social?", in words. Null: not answered, or skipped.
+      heard_from: heardFrom(row.heard_source, row.heard_detail),
       internal,
       plan: row.plan_id,
       comped,

@@ -195,6 +195,7 @@ export default async function AllBillingPage({ searchParams }: { searchParams: P
                         {w.internal && <span className="ml-2 text-xs text-ps-subtle">Ours</span>}
                       </p>
                       {w.owner_email && <p className="mt-0.5 text-xs text-ps-subtle">{w.owner_email}</p>}
+                      {w.heard_from && <p className="mt-0.5 text-xs text-ps-subtle">Heard from: {w.heard_from}</p>}
                       {w.attention.map((note) => <p key={note} className="mt-0.5 text-xs text-ps-attention">{note}</p>)}
                     </td>
                     <td className={td}>
@@ -229,7 +230,7 @@ export default async function AllBillingPage({ searchParams }: { searchParams: P
           </div>
         )}
         <p className="mt-2 text-xs text-ps-subtle">
-          Posts, X posts and automated DMs are this month so far (UTC). Posts are everything published, on every platform. Automated DMs are the DMs sent, with the people who got one below (each counted once a month, which is what is billed). Expected is what the month is on course to bill. Paid is what Stripe collected for Post Social.
+          &quot;Heard from&quot; is the person&apos;s own answer when they signed up. Posts, X posts and automated DMs are this month so far (UTC). Posts are everything published, on every platform. Automated DMs are the DMs sent, with the people who got one below (each counted once a month, which is what is billed). Expected is what the month is on course to bill. Paid is what Stripe collected for Post Social.
         </p>
       </section>
     </div>

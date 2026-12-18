@@ -20,6 +20,7 @@ import { findRecipients, runUpdateSweep } from "../lib/update-emails";
 import { X_PRICES } from "../lib/pricing";
 import { scramVerifier, setPasswordStatement } from "../lib/scram";
 import { provisionWorkspace, saveReferral } from "../lib/signup";
+import { answerSignupSource } from "../lib/signup-source";
 import { recordWorkerBeat, secondsSinceWorkerBeat } from "../lib/worker-heartbeat";
 import { createService } from "../service";
 import { answerComment, runInboxSweep, subscribeAccounts } from "../../worker/src/inbox/runner";
@@ -241,6 +242,43 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
 
       for (const read of [accountsPage, composerPage, inboxAccountsList]) await expect(read(sql, ben(), { workspace_id: ws })).rejects.toMatchObject({ status: 404 });
       await expect(mediaByIds(sql, ben(), { workspace_id: ws, ids: [ready.id] })).rejects.toMatchObject({ status: 404 });
+    });
+
+    it("asks a new person once how they heard about Post Social, and keeps their first answer", async () => {
+      const asked = async (who: Caller, workspaceId: string) => (await appFrame(sql, who, { workspace_id: workspaceId })).ask_source;
+      const answers = (userId: string) => sql<{ workspace_id: string | null; source: string; detail: string | null }>(`SELECT workspace_id, source, detail FROM public.signup_sources WHERE user_id = $1`, [userId]);
+
+      // Ada made her workspace minutes ago and hasn't answered.
+      expect(await asked(ada(), people.ada.workspaceId)).toBe(true);
+      await answerSignupSource(sql, ada(), { source: "other", detail: "  a   podcast " });
+      expect(await answers(people.ada.id)).toEqual([{ workspace_id: people.ada.workspaceId, source: "other", detail: "a podcast" }]);
+      expect(await asked(ada(), people.ada.workspaceId)).toBe(false);
+      // A second answer changes nothing.
+      await answerSignupSource(sql, ada(), { source: "tiktok" });
+      expect(await answers(people.ada.id)).toEqual([{ workspace_id: people.ada.workspaceId, source: "other", detail: "a podcast" }]);
+
+      // Ben skips: recorded, so he isn't asked again, and one person's answer says nothing about another's.
+      expect(await asked(ben(), people.ben.workspaceId)).toBe(true);
+      await answerSignupSource(sql, ben(), { source: "skipped" });
+      expect(await answers(people.ben.id)).toEqual([{ workspace_id: people.ben.workspaceId, source: "skipped", detail: null }]);
+      expect(await asked(ben(), people.ben.workspaceId)).toBe(false);
+
+      // Someone who signed up more than 30 days ago is never asked.
+      await sql(`DELETE FROM public.signup_sources WHERE user_id = $1`, [people.ben.id]);
+      await sql(`UPDATE public.workspaces SET created_at = created_at - interval '31 days' WHERE id = $1`, [people.ben.workspaceId]);
+      try {
+        expect(await asked(ben(), people.ben.workspaceId)).toBe(false);
+      } finally {
+        await sql(`UPDATE public.workspaces SET created_at = created_at + interval '31 days' WHERE id = $1`, [people.ben.workspaceId]);
+      }
+      // Other has to say where, and nothing is saved when it doesn't.
+      await expect(answerSignupSource(sql, ben(), { source: "other", detail: "  " })).rejects.toMatchObject({ status: 400 });
+      expect(await answers(people.ben.id)).toEqual([]);
+      // The table takes only a short lowercase id as the choice, typed text only with Other, and always with it.
+      await expect(sql(`INSERT INTO public.signup_sources (user_id, source) VALUES ($1, 'Not An Id')`, [people.ben.id])).rejects.toThrow();
+      await expect(sql(`INSERT INTO public.signup_sources (user_id, source, detail) VALUES ($1, 'tiktok', 'typed')`, [people.ben.id])).rejects.toThrow();
+      await expect(sql(`INSERT INTO public.signup_sources (user_id, source) VALUES ($1, 'other')`, [people.ben.id])).rejects.toThrow();
+      await expect(sql(`INSERT INTO public.signup_sources (user_id, source, detail) VALUES ($1, 'other', $2)`, [people.ben.id, "x".repeat(201)])).rejects.toThrow();
     });
 
     it("gives the calendar, drafts, media library, activity log and API page what they show, from real rows", async () => {
@@ -543,6 +581,12 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       const ada: Caller = { userId: people.ada.id, displayName: `ada ${suffix}`, entryPoint: "ui" };
       const post = "00000000-0000-4000-8000-0000000000b1";
       await sql(`INSERT INTO public.x_charges (destination_id, workspace_id, cents, with_link) VALUES ($1, $2, 25, true)`, [post, ws]);
+      // How Ada said she heard about Post Social (whatever an earlier test left).
+      await sql(
+        `INSERT INTO public.signup_sources (user_id, workspace_id, source, detail) VALUES ($1, $2, 'other', 'a podcast')
+         ON CONFLICT (user_id) DO UPDATE SET workspace_id = EXCLUDED.workspace_id, source = EXCLUDED.source, detail = EXCLUDED.detail`,
+        [people.ada.id, ws],
+      );
       // Ada's first invoice (the test above added her October and November X posts to it), paid.
       const [{ cents: xLines }] = await sql<{ cents: number }>(`SELECT coalesce(sum(cents), 0)::int AS cents FROM public.x_invoice_lines WHERE stripe_invoice_id = $1`, [`in_pg_${suffix}`]);
       const paidAt = Math.floor(Date.now() / 1000);
@@ -569,6 +613,7 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
         expect(overview.other_payments).toEqual({ invoices: 1, paid: 999 });
         expect(mine).toMatchObject({
           owner_email: `pg-ada-${suffix}@postsocial.test`,
+          heard_from: "a podcast",
           // The same company domain as the admin: one of ours.
           internal: true,
           plan: "paid",
@@ -577,7 +622,8 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
           x: { posts: 1, link_posts: 1, charged: 0.25, limit: 10, cost: 0.23 },
           paid: { all_time: { accounts: 15, x: xLines / 100, dms: 0, total: 15 + xLines / 100 }, invoices: 1, unpaid: 0 },
         });
-        expect(overview.workspaces.find((w) => w.id === people.ben.workspaceId)).toMatchObject({ internal: true, paid: { invoices: 0 } });
+        // Ben never said how he heard about us.
+        expect(overview.workspaces.find((w) => w.id === people.ben.workspaceId)).toMatchObject({ internal: true, heard_from: null, paid: { invoices: 0 } });
         expect(overview.totals.all.paid_all_time.total).toBeGreaterThanOrEqual(15);
         expect(overview.by_month[0]).toMatchObject({ month: new Date().toISOString().slice(0, 7) });
 

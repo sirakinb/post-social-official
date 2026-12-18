@@ -7,6 +7,7 @@
 // statements as it can: on InsForge every statement is a round trip.
 import { ApiError, isAgentCaller, membership, requireUuid, type Caller, type Sql } from "../access";
 import { YOUTUBE_MANAGE_SCOPE } from "../connections/youtube-access";
+import { askSignupSource } from "../signup-source";
 
 // Sent, scheduled or on its way: everything except drafts, cancelled and failed posts.
 const SENT = ["awaiting_approval", "approved", "scheduled", "processing", "published", "partially_published"];
@@ -41,13 +42,16 @@ export type AppFrame = {
   steps: { account: boolean; ai: boolean; post: boolean };
   // Posts waiting for the person's approval (the sidebar counts them on Calendar).
   waiting: number;
+  // Whether to ask this person how they heard about Post Social (lib/signup-source.ts).
+  ask_source: boolean;
 };
 
 // What every page of the signed-in app shows around the page itself.
 export async function appFrame(sql: Sql, caller: Caller, input: { workspace_id?: unknown }): Promise<AppFrame> {
   const workspaceId = requireUuid(input.workspace_id, "Workspace");
-  await membership(sql, personOnly(caller), workspaceId, false);
-  const [row] = await sql<{ plan: AppFrame["plan"]; posts_published: string | number; account: boolean; app: boolean; key: boolean; post: boolean; waiting: number }>(
+  const person = personOnly(caller);
+  await membership(sql, person, workspaceId, false);
+  const [row] = await sql<{ plan: AppFrame["plan"]; posts_published: string | number; account: boolean; app: boolean; key: boolean; post: boolean; waiting: number; ask_source: boolean }>(
     `SELECT
        (SELECT json_build_object('name', p.name, 'max_posts_per_month', p.max_posts_per_month)
         FROM public.workspace_plans wp JOIN public.plans p ON p.id = wp.plan_id WHERE wp.workspace_id = $1) AS plan,
@@ -59,14 +63,16 @@ export async function appFrame(sql: Sql, caller: Caller, input: { workspace_id?:
        -- A key counts once an AI has used it, not just for being created.
        EXISTS (SELECT 1 FROM public.api_keys k WHERE k.workspace_id = $1 AND k.revoked_at IS NULL AND k.last_used_at IS NOT NULL) AS key,
        EXISTS (SELECT 1 FROM public.posts o WHERE o.workspace_id = $1 AND o.status = ANY($2::text[])) AS post,
-       (SELECT count(*)::int FROM public.posts o WHERE o.workspace_id = $1 AND o.status = 'awaiting_approval') AS waiting`,
-    [workspaceId, SENT],
+       (SELECT count(*)::int FROM public.posts o WHERE o.workspace_id = $1 AND o.status = 'awaiting_approval') AS waiting,
+       ${askSignupSource("$3::uuid")} AS ask_source`,
+    [workspaceId, SENT, person.userId],
   );
   return {
     plan: row?.plan ?? null,
     posts_published: Number(row?.posts_published ?? 0),
     steps: { account: Boolean(row?.account), ai: Boolean(row?.app || row?.key), post: Boolean(row?.post) },
     waiting: Number(row?.waiting ?? 0),
+    ask_source: Boolean(row?.ask_source),
   };
 }
 

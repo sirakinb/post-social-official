@@ -43,6 +43,13 @@ test('a new customer sees the get-started steps and can hide them', async ({ app
     await screen.getByRole('button', 'Confirm email').tap();
   }
   await browser.waitForURL(/\/beta\/accounts/, { timeout: 60_000 });
+  // A new sign-up is asked once how they heard about Post Social, in a box over the app.
+  // Pass, so it is out of the way (a skip is remembered, so a rerun isn't asked).
+  await new Promise((r) => setTimeout(r, 2000));
+  if (await browser.evaluate(() => !!document.querySelector('[data-attr="signup-source-skip"]'))) {
+    await screen.getByRole('button', 'Skip').tap();
+    await expect(screen.getByRole('dialog', 'How did you hear about Post Social?')).toBeHidden();
+  }
 
   await expect(screen.getByRole('region', 'Get started')).toContainText('0 of 3 done');
   // No button of its own for connecting: the step points at the platform buttons below.
