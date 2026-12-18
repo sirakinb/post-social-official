@@ -20,7 +20,7 @@ vi.mock("next/navigation", () => ({
 const zero = { accounts: 0, x: 0, dms: 0, total: 0 };
 type Row = BillingOverview["workspaces"][number];
 const row = (over: Partial<Row>): Row => ({
-  id: "w", name: "Workspace", created: "2026-11-01", owner_email: "someone@example.com", internal: false, plan: "free", comped: false, card: "none", subscription_status: null,
+  id: "w", name: "Workspace", created: "2026-11-01", owner_email: "someone@example.com", heard_from: null, internal: false, plan: "free", comped: false, card: "none", subscription_status: null,
   accounts: { connected: 0, billed: null, monthly: 0 },
   posts: 0,
   x: { posts: 0, link_posts: 0, charged: 0, limit: 0, percent: null, cost: 0 },
@@ -51,7 +51,7 @@ const overview: BillingOverview = {
   workspaces: [
     row({ id: "w-free", name: "Free one", owner_email: "free@example.com", attention: ["Automated DMs paused: needs a card"] }),
     row({
-      id: "w-paying", name: "Paying one", owner_email: "pat@customer.example", plan: "paid", card: "working",
+      id: "w-paying", name: "Paying one", owner_email: "pat@customer.example", heard_from: "TikTok", plan: "paid", card: "working",
       accounts: { connected: 4, billed: 4, monthly: 10 },
       posts: 42,
       x: { posts: 10, link_posts: 2, charged: 0.9, limit: 10, percent: 9, cost: 0.82 },
@@ -106,6 +106,9 @@ describe("Billing, all customers", () => {
     const paying = within(list.getByText("Paying one").closest("tr")!);
     expect(paying.getByText("pat@customer.example")).toBeInTheDocument();
     expect(paying.getByText("Card on file")).toBeInTheDocument();
+    // How they said they heard about Post Social; nothing for someone who didn't say.
+    expect(paying.getByText("Heard from: TikTok")).toBeInTheDocument();
+    expect(within(list.getByText("Free one").closest("tr")!).queryByText(/Heard from/)).not.toBeInTheDocument();
     expect(paying.getByText("$0.90 of $10.00")).toBeInTheDocument();
     // Posts on every platform, then X posts; DMs sent, with the people billed for below.
     expect(paying.getByText("42")).toBeInTheDocument();
