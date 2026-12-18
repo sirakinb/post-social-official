@@ -57,6 +57,35 @@ describe("SignupSourceQuestion", () => {
     expect(send).toBeEnabled();
   });
 
+  it("makes Another AI app say which one, in the same field with its own question", () => {
+    render(<SignupSourceQuestion answer={answer} />);
+    const send = screen.getByRole("button", { name: "Send" });
+    fireEvent.click(screen.getByRole("radio", { name: "Another AI app" }));
+    const typed = screen.getByRole("textbox", { name: "Which AI app?" });
+    expect(typed).toHaveAttribute("name", "detail");
+    expect(typed).toHaveAttribute("placeholder", "Which one?");
+    expect(typed).toBeRequired();
+    expect(typed).toHaveFocus();
+    expect(send).toBeDisabled();
+    fireEvent.change(typed, { target: { value: "Perplexity" } });
+    expect(send).toBeEnabled();
+    // Other asks a different question, so the field starts empty again.
+    fireEvent.click(screen.getByRole("radio", { name: "Other" }));
+    expect(screen.getByRole("textbox", { name: "Where did you hear about Post Social?" })).toHaveValue("");
+    expect(send).toBeDisabled();
+  });
+
+  it("sends the AI app that was named", async () => {
+    const sent: Array<Record<string, FormDataEntryValue>> = [];
+    render(<SignupSourceQuestion answer={async (formData) => void sent.push(Object.fromEntries(formData))} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Another AI app" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Perplexity" } });
+    await act(async () => {
+      fireEvent.submit(screen.getByRole("dialog"));
+    });
+    expect(sent).toEqual([{ source: "other_ai", detail: "Perplexity" }]);
+  });
+
   it("sends what was picked and typed, then goes away", async () => {
     const sent: Array<Record<string, FormDataEntryValue>> = [];
     render(<SignupSourceQuestion answer={async (formData) => void sent.push(Object.fromEntries(formData))} />);

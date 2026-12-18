@@ -274,7 +274,15 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       // Other has to say where, and nothing is saved when it doesn't.
       await expect(answerSignupSource(sql, ben(), { source: "other", detail: "  " })).rejects.toMatchObject({ status: 400 });
       expect(await answers(people.ben.id)).toEqual([]);
-      // The table takes only a short lowercase id as the choice, typed text only with Other, and always with it.
+      // Another AI app keeps the app that was named.
+      await answerSignupSource(sql, ben(), { source: "other_ai", detail: " Perplexity " });
+      expect(await answers(people.ben.id)).toEqual([{ workspace_id: people.ben.workspaceId, source: "other_ai", detail: "Perplexity" }]);
+      await sql(`DELETE FROM public.signup_sources WHERE user_id = $1`, [people.ben.id]);
+      // A page opened before it asked which one sends no app, and that answer is still kept.
+      await answerSignupSource(sql, ben(), { source: "other_ai" });
+      expect(await answers(people.ben.id)).toEqual([{ workspace_id: people.ben.workspaceId, source: "other_ai", detail: null }]);
+      await sql(`DELETE FROM public.signup_sources WHERE user_id = $1`, [people.ben.id]);
+      // The table takes only a short lowercase id as the choice, typed text only with Other or Another AI app, and always with Other.
       await expect(sql(`INSERT INTO public.signup_sources (user_id, source) VALUES ($1, 'Not An Id')`, [people.ben.id])).rejects.toThrow();
       await expect(sql(`INSERT INTO public.signup_sources (user_id, source, detail) VALUES ($1, 'tiktok', 'typed')`, [people.ben.id])).rejects.toThrow();
       await expect(sql(`INSERT INTO public.signup_sources (user_id, source) VALUES ($1, 'other')`, [people.ben.id])).rejects.toThrow();

@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { cn } from "@/lib/utils";
-import { OTHER, SIGNUP_DETAIL_MAX, SIGNUP_SOURCES } from "../../../backend/lib/signup-sources";
+import { SIGNUP_ASKS, SIGNUP_DETAIL_MAX, SIGNUP_SOURCES } from "../../../backend/lib/signup-sources";
 
 // One question for someone who just signed up: how they heard about Post Social. A box over
-// the app, on whichever page they land on first: the choices, a text field that Other has to
-// fill in, Send and Skip. Answered or skipped, it doesn't come back (the server remembers, on
-// any device). Escape puts it away for now; it is asked again the next time the app loads.
+// the app, on whichever page they land on first: the choices, a text field that Other and
+// Another AI app have to fill in, Send and Skip. Answered or skipped, it doesn't come back
+// (the server remembers, on any device). Escape puts it away for now; it is asked again the
+// next time the app loads.
 function Buttons({ ready }: { ready: boolean }) {
   const { pending } = useFormStatus();
   return (
@@ -35,9 +36,16 @@ export function SignupSourceQuestion({ answer }: { answer: (formData: FormData) 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  // Choosing Other puts the cursor where they have to type.
+  // A choice that asks for more (Other: where, Another AI app: which one) opens the field.
+  const ask = SIGNUP_ASKS[source];
+  // What was typed answered the last choice's question, so a new choice starts it empty.
+  const pick = (choice: string) => {
+    setSource(choice);
+    setWhere("");
+  };
+  // Choosing one puts the cursor where they have to type.
   useEffect(() => {
-    if (source === OTHER) whereField.current?.focus();
+    if (SIGNUP_ASKS[source]) whereField.current?.focus();
   }, [source]);
 
   if (hidden) return null;
@@ -67,20 +75,20 @@ export function SignupSourceQuestion({ answer }: { answer: (formData: FormData) 
                   source === choice.id ? "border-ps-plum bg-ps-plum/10 text-ps-text" : "border-ps-line-strong text-ps-muted hover:border-ps-fg/25 hover:text-ps-text",
                 )}
               >
-                <input type="radio" name="source" value={choice.id} required checked={source === choice.id} onChange={() => setSource(choice.id)} className="h-3.5 w-3.5 flex-none accent-[rgb(var(--ps-plum))]" />
+                <input type="radio" name="source" value={choice.id} required checked={source === choice.id} onChange={() => pick(choice.id)} className="h-3.5 w-3.5 flex-none accent-[rgb(var(--ps-plum))]" />
                 {choice.label}
               </label>
             ))}
           </div>
-          {source === OTHER && (
+          {ask && (
             <input
               ref={whereField}
               name="detail"
               required
               value={where}
               onChange={(event) => setWhere(event.target.value)}
-              aria-label="Where did you hear about Post Social?"
-              placeholder="Where?"
+              aria-label={ask.field}
+              placeholder={ask.hint}
               maxLength={SIGNUP_DETAIL_MAX}
               autoComplete="off"
               className="h-9 w-full rounded-lg border border-ps-line-strong bg-ps-ground px-2.5 text-[13px] text-ps-text placeholder:text-ps-subtle"
@@ -88,7 +96,7 @@ export function SignupSourceQuestion({ answer }: { answer: (formData: FormData) 
           )}
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-ps-fg/[0.06] px-5 py-3">
-          <Buttons ready={source !== "" && (source !== OTHER || where.trim() !== "")} />
+          <Buttons ready={source !== "" && (!ask || where.trim() !== "")} />
         </div>
       </form>
     </div>

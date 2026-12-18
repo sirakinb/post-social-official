@@ -20,21 +20,29 @@ export const SIGNUP_SOURCES = [
 
 export type SignupSource = (typeof SIGNUP_SOURCES)[number]["id"];
 
-// The choice that has to say where: the person types it.
+// The choices that say more, in a text field the box opens under the list: Other says where,
+// and Another AI app says which one. For each: what the field is called and the hint inside it.
 export const OTHER = "other";
+export const SIGNUP_ASKS: Partial<Record<string, { field: string; hint: string }>> = {
+  other_ai: { field: "Which AI app?", hint: "Which one?" },
+  [OTHER]: { field: "Where did you hear about Post Social?", hint: "Where?" },
+};
 
 // "Skip" on the question: saved like an answer, so the person isn't asked again.
 export const SKIPPED = "skipped";
 
-// What someone may type for "Other".
+// What someone may type for a choice that asks.
 export const SIGNUP_DETAIL_MAX = 200;
 
-// An answer in words, for our own overview: the choice's label, or what was typed for Other.
-// Nothing for a skip, or for a choice that is no longer on the list.
+// An answer in words, for our own overview: the choice's label, what was typed for Other, or
+// "Another AI app: " and the app they named. Nothing for a skip, or for a choice that is no
+// longer on the list.
 export function heardFrom(source: string | null | undefined, detail: string | null | undefined): string | null {
   if (!source || source === SKIPPED) return null;
   if (source === OTHER) return detail || "Other";
-  return SIGNUP_SOURCES.find((choice) => choice.id === source)?.label ?? null;
+  const label = SIGNUP_SOURCES.find((choice) => choice.id === source)?.label;
+  if (!label) return null;
+  return detail ? `${label}: ${detail}` : label;
 }
 
 // How long after sign-up the question is still asked.
