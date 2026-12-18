@@ -175,6 +175,9 @@ describe("billingOverview", () => {
     const overview = await billingOverview({ sql, stripe: null, admins: [ADMIN] }, admin, NOW);
     expect(find(overview, "w-paying").heard_from).toBe("TikTok");
     expect(find(overview, "w-failing").heard_from).toBe("a podcast");
+    // Another AI app, with the app they named.
+    const named = await billingOverview({ sql: fakeSql([workspace({ id: "w-ai", name: "From an AI app", heard_source: "other_ai", heard_detail: "Perplexity" })], { lines }).sql, stripe: null, admins: [ADMIN] }, admin, NOW);
+    expect(find(named, "w-ai").heard_from).toBe("Another AI app: Perplexity");
     // Skipped, or never asked: nothing.
     expect(find(overview, "w-free").heard_from).toBeNull();
     expect(find(overview, "w-ours").heard_from).toBeNull();

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentCaller, Caller, Sql } from "./access";
 import { answerSignupSource, askSignupSource } from "./signup-source";
-import { SIGNUP_DETAIL_MAX, SIGNUP_QUESTION_DAYS, SIGNUP_SOURCES, heardFrom } from "./signup-sources";
+import { SIGNUP_ASKS, SIGNUP_DETAIL_MAX, SIGNUP_QUESTION_DAYS, SIGNUP_SOURCES, heardFrom } from "./signup-sources";
 import { flushReports, setErrorReporter } from "./telemetry";
 
 const person: Caller = { userId: "22222222-2222-4222-8222-222222222222", displayName: "Ada", entryPoint: "ui" };
@@ -39,6 +39,14 @@ describe("how did you hear about Post Social", () => {
     for (const { id } of SIGNUP_SOURCES) expect(id).toMatch(/^[a-z][a-z0-9_]{0,29}$/);
   });
 
+  it("has two choices that ask for more: Other says where, Another AI app says which one", () => {
+    expect(Object.keys(SIGNUP_ASKS).sort()).toEqual(["other", "other_ai"]);
+    // Each is a choice on the list, and the table lets those two carry typed text.
+    for (const id of Object.keys(SIGNUP_ASKS)) expect(SIGNUP_SOURCES.some((s) => s.id === id)).toBe(true);
+    expect(SIGNUP_ASKS.other_ai).toEqual({ field: "Which AI app?", hint: "Which one?" });
+    expect(SIGNUP_ASKS.other).toEqual({ field: "Where did you hear about Post Social?", hint: "Where?" });
+  });
+
   it("asks someone who made their own workspace in the last 30 days and hasn't answered", () => {
     expect(SIGNUP_QUESTION_DAYS).toBe(30);
     expect(askSignupSource("$2::uuid")).toContain("w.created_by = $2::uuid AND w.created_at > now() - interval '30 days'");
@@ -47,7 +55,7 @@ describe("how did you hear about Post Social", () => {
 
   it("saves the choice for the signed-in person, once, and counts it", async () => {
     const { sql, calls } = database();
-    const sent = await events(async () => expect(await answerSignupSource(sql, person, { source: "tiktok", detail: "ignored unless Other", user_id: "someone-else" })).toEqual({ saved: true }));
+    const sent = await events(async () => expect(await answerSignupSource(sql, person, { source: "tiktok", detail: "ignored unless the choice asks", user_id: "someone-else" })).toEqual({ saved: true }));
     expect(calls).toHaveLength(1);
     expect(calls[0].params).toEqual([person.userId, "tiktok", null]);
     expect(calls[0].query).toContain("ON CONFLICT (user_id) DO NOTHING");
@@ -62,6 +70,22 @@ describe("how did you hear about Post Social", () => {
     expect(saved.startsWith("a podcast x")).toBe(true);
     expect(saved).toHaveLength(SIGNUP_DETAIL_MAX);
     expect(JSON.stringify(sent)).not.toContain("podcast");
+  });
+
+  it("keeps which AI app was typed for Another AI app, and never sends it to analytics", async () => {
+    const { sql, calls } = database();
+    const sent = await events(() => answerSignupSource(sql, person, { source: "other_ai", detail: "  Perplexity \n" }));
+    expect(calls[0].params).toEqual([person.userId, "other_ai", "Perplexity"]);
+    expect(sent).toEqual([{ event: "signup_source", properties: { source: "other_ai", workspace_id: "w1", $set_once: { signup_source: "other_ai" } }, distinctId: person.userId }]);
+    expect(JSON.stringify(sent)).not.toContain("Perplexity");
+  });
+
+  it("still takes Another AI app with no app named, as a page opened before it asked sends it", async () => {
+    for (const detail of [undefined, null, "", "   \n ", 7, ["Perplexity"]]) {
+      const { sql, calls } = database();
+      expect(await answerSignupSource(sql, person, { source: "other_ai", detail })).toEqual({ saved: true });
+      expect(calls[0].params).toEqual([person.userId, "other_ai", null]);
+    }
   });
 
   it("makes Other say where: nothing typed is refused before touching the database", async () => {
@@ -97,8 +121,10 @@ describe("how did you hear about Post Social", () => {
 });
 
 describe("an answer in words, for our own overview", () => {
-  it("names the choice, gives what was typed for Other, and says nothing for a skip", () => {
+  it("names the choice, gives what was typed for Other and which AI app, and says nothing for a skip", () => {
     expect(heardFrom("tiktok", null)).toBe("TikTok");
+    expect(heardFrom("other_ai", "Perplexity")).toBe("Another AI app: Perplexity");
+    // An answer from before Another AI app asked which one.
     expect(heardFrom("other_ai", null)).toBe("Another AI app");
     expect(heardFrom("other", "a podcast")).toBe("a podcast");
     expect(heardFrom("other", null)).toBe("Other");
