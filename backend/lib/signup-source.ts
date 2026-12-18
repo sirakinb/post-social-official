@@ -2,7 +2,7 @@
 // signed up in the last few weeks (appFrame in api/pages.ts decides whether to ask). One
 // answer per person; the first one stands, and Skip counts as one.
 import { ApiError, type Caller, type Sql, isAgentCaller } from "./access";
-import { OTHER, SIGNUP_DETAIL_MAX, SIGNUP_QUESTION_DAYS, SIGNUP_SOURCES, SKIPPED } from "./signup-sources";
+import { OTHER, SIGNUP_ASKS, SIGNUP_DETAIL_MAX, SIGNUP_QUESTION_DAYS, SIGNUP_SOURCES, SKIPPED } from "./signup-sources";
 import { trackEvent } from "./telemetry";
 
 // SQL (the person is $n): they made a workspace of their own in the last few weeks and haven't
@@ -15,8 +15,11 @@ export async function answerSignupSource(sql: Sql, caller: Caller, input: Record
   if (isAgentCaller(caller)) throw new ApiError(403, "This is for people signed in to the web app.");
   const source = input.source;
   if (typeof source !== "string" || !(source === SKIPPED || SIGNUP_SOURCES.some((s) => s.id === source))) throw new ApiError(400, "Pick one of the choices.");
-  // What they typed only counts with "Other", and "Other" has to say where.
-  const typed = source === OTHER && typeof input.detail === "string" ? input.detail.replace(/\s+/g, " ").trim().slice(0, SIGNUP_DETAIL_MAX) : "";
+  // What they typed only counts with a choice that asks (Other, Another AI app). The box
+  // makes both fill it in. Here only "Other" is refused without it, since it says nothing
+  // alone; "Another AI app" is still an answer, and a page opened before it asked which one
+  // sends it bare.
+  const typed = SIGNUP_ASKS[source] && typeof input.detail === "string" ? input.detail.replace(/\s+/g, " ").trim().slice(0, SIGNUP_DETAIL_MAX) : "";
   if (source === OTHER && !typed) throw new ApiError(400, "Tell us where you heard about Post Social.");
   const saved = await sql<{ workspace_id: string | null }>(
     `INSERT INTO public.signup_sources (user_id, workspace_id, source, detail)
