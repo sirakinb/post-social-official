@@ -1,6 +1,7 @@
-// The skills at /skills/<slug>: prompts a visitor copies and pastes into their own AI agent
-// (Claude Code, Codex and others) to do a piece of content work, each with a page that explains
-// it. They need no account and call nothing in Post Social; they are made to be found in search.
+// The skills at /skills/<slug>. A skill is a repeatable process that tells an AI agent how to do
+// a piece of work, of any kind, not only content. A visitor copies it as a prompt and pastes it
+// into their own agent (Claude Code, Codex and others), and each has a page that explains it.
+// They need no account and call nothing in Post Social; they are made to be found in search.
 // Each skill is one file of plain data in src/content/skills, listed in SKILLS below. The pages,
 // the sitemap, llms.txt and the data search engines read (JSON-LD) are all built from that data.
 // How to add one: docs/skill-pages.md.
@@ -54,7 +55,7 @@ const SKILLS: SkillPage[] = [aiMicroDrama];
 export const SKILL_PAGES: readonly SkillPage[] = SKILLS;
 export const SKILLS_PATH = "/skills";
 export const SKILLS_TITLE = "Skills for your AI agent";
-export const SKILLS_DESCRIPTION = "Prompts you copy and paste into Claude Code, Codex or another AI agent to get content work done. Free, with a page that explains each one.";
+export const SKILLS_DESCRIPTION = "Repeatable processes you copy and paste into Claude Code, Codex or another AI agent to get a piece of work done. Free, with a page that explains each.";
 
 export const skillPath = (slug: string) => `${SKILLS_PATH}/${slug}`;
 export const skillPage = (slug: string) => SKILL_PAGES.find((skill) => skill.slug === slug) ?? null;

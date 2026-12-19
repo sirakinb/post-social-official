@@ -30,7 +30,7 @@ export default function SkillsPage() {
         <Label>Copy, paste, direct</Label>
         <h1 className="lp-h2 mt-3">{SKILLS_TITLE}</h1>
         <p className="mt-4 max-w-xl leading-relaxed text-[#FAF6F0]/65">
-          A skill is a prompt that tells your AI agent how to do a piece of content work. Copy one, paste it into Claude Code, Codex or the agent you use, and it takes you through the job step by step. Free, with no sign-up.
+          A skill is a repeatable process that tells your AI agent how to do a piece of work. Copy one, paste it into Claude Code, Codex or the agent you use, and it takes you through the job step by step. Free, with no sign-up.
         </p>
 
         <ul className="mt-12 space-y-4">

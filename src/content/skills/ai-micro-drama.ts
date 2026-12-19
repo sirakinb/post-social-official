@@ -54,7 +54,7 @@ export const aiMicroDrama: SkillPage = {
   job: "Make a micro drama series with my AI agent.",
   category: "Video",
   description: "A free prompt that turns your AI agent into the crew for an AI micro drama: story, cast, voices, 90-second episodes and posting. You direct.",
-  answer: "Copy the prompt, paste it into your AI agent, and it becomes the production crew for a micro drama series: it maps the story with you, builds the cast and voices, makes each 90-second episode and posts it on your yes. It is the playbook behind The Caged Oga, an AI drama series by @sirakinb. You direct; the agent produces.",
+  answer: "Copy the prompt, paste it into your AI agent, and it becomes the production crew for a micro drama series: it maps the story with you, builds the cast and voices, makes each 90-second episode and posts it on your yes. It is the playbook behind The Caged Oga, an AI drama series by [@sirakinb](https://www.instagram.com/sirakinb/). You direct; the agent produces.",
   prompt,
   pasteInto: "Paste it into Claude Code, Codex, Grok Bot or another agent that can work in a folder and run commands.",
   publishedAt: "2026-12-19T19:00:00-05:00",

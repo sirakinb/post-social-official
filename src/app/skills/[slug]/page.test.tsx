@@ -78,9 +78,11 @@ describe("SkillPageRoute", () => {
     const main = screen.getByRole("main");
     const cta = within(main).getByRole("link", { name: skill.cta.button });
     expect(cta).toHaveAttribute("href", "/beta/signup");
-    // Every other link in the page's body goes somewhere on this page, to the list or home.
+    // Every other link in the page's body goes somewhere on this page, to the list or home,
+    // or to the Instagram account of the series the skill comes from.
     const others = within(main).getAllByRole("link").filter((link) => link !== cta);
-    for (const link of others) expect(link.getAttribute("href")).toMatch(/^(#[a-z-]+|\/|\/skills)$/);
+    for (const link of others) expect(link.getAttribute("href")).toMatch(/^(#[a-z-]+|\/|\/skills|https:\/\/www\.instagram\.com\/sirakinb\/)$/);
+    expect(within(main).getByRole("link", { name: "@sirakinb" })).toHaveAttribute("href", "https://www.instagram.com/sirakinb/");
   });
 
   it("offers the waitlist instead while sign-up is closed", async () => {

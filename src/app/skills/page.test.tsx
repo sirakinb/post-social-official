@@ -36,6 +36,8 @@ describe("SkillsPage", () => {
     const main = screen.getByRole("main");
     expect(within(main).queryByLabelText(/email|password/i)).toBeNull();
     expect(main.textContent).toMatch(/no sign-up/);
+    // A skill is a process for any kind of work, not only content.
+    expect(within(main).getByText(/^A skill is a repeatable process that tells your AI agent how to do a piece of work\./)).toBeInTheDocument();
     expect(within(screen.getByRole("navigation", { name: "Legal" })).getByRole("link", { name: "Skills" })).toHaveAttribute("href", "/skills");
   });
 

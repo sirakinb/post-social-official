@@ -1,8 +1,9 @@
 # Skill pages
 
-Skills live at `/skills/<slug>`. A skill is a prompt a visitor copies and pastes into their own
-AI agent (Claude Code, Codex and others) to do a piece of content work, with a page that
-explains it. Skills need no account and are not connected to Post Social's API: they are made
+Skills live at `/skills/<slug>`. A skill is a repeatable process that tells an AI agent how to
+do a piece of work. It can be any kind of work, not only content. A visitor copies it as a
+prompt and pastes it into their own AI agent (Claude Code, Codex and others), and each skill
+has a page that explains it. Skills need no account and are not connected to Post Social's API: they are made
 to be found in search. The first one is "Make your own AI micro drama" at
 `/skills/ai-micro-drama`.
 
