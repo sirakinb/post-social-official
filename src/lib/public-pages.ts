@@ -1,10 +1,11 @@
 import { BLOG_PATH, BLOG_POSTS, blogPath } from "@/lib/blog";
 import { DOCS_PAGES } from "@/lib/docs-nav";
+import { FREE_TOOLS, TOOLS_PATH, toolPath } from "@/lib/free-tools";
 import { trimTrailingSlashes } from "../../backend/lib/text";
 
 // The public pages: listed in the sitemap, and served as Markdown to agents that ask for it
-// (Accept: text/markdown). Docs pages come from the docs map and blog posts from the blog's
-// list, so a new docs page or post is included without another change.
+// (Accept: text/markdown). Docs pages come from the docs map, blog posts from the blog's list
+// and free tools from the tools' list, so a new one of those is included without another change.
 // How the public pages may be used (contentsignals.org): in search results, as input to AI
 // answers, and for AI training. Post Social wants to be found and quoted by AI, so all three
 // are yes. Shown in robots.txt and on Markdown responses.
@@ -20,9 +21,9 @@ export const HOME_LINKS = [
   '</auth.md>; rel="describedby"; type="text/markdown"',
 ].join(", ");
 
-const PAGES = ["/", "/pricing", "/affiliates", "/changelog", BLOG_PATH, "/privacy", "/terms", "/data-deletion"];
+const PAGES = ["/", "/pricing", "/affiliates", "/changelog", BLOG_PATH, TOOLS_PATH, "/privacy", "/terms", "/data-deletion"];
 
-export const PUBLIC_PATHS: readonly string[] = [...new Set([...PAGES, ...BLOG_POSTS.map((post) => blogPath(post.slug)), ...DOCS_PAGES.map((page) => page.href)])];
+export const PUBLIC_PATHS: readonly string[] = [...new Set([...PAGES, ...BLOG_POSTS.map((post) => blogPath(post.slug)), ...FREE_TOOLS.map((tool) => toolPath(tool.slug)), ...DOCS_PAGES.map((page) => page.href)])];
 
 const PUBLIC_SET = new Set(PUBLIC_PATHS);
 

@@ -90,7 +90,7 @@ export const postDay = (iso: string) => dayFormat.format(new Date(iso));
 
 const absolute = (path: string) => `${SITE}${path}`;
 
-const PUBLISHER = {
+export const PUBLISHER = {
   "@type": "Organization",
   "@id": `${SITE}/#organization`,
   name: "Post Social",
@@ -98,7 +98,7 @@ const PUBLISHER = {
   logo: { "@type": "ImageObject", url: absolute("/post-social-icon-1024.png"), width: 1024, height: 1024 },
 };
 
-const breadcrumbs = (trail: { name: string; path: string }[]) => ({
+export const breadcrumbs = (trail: { name: string; path: string }[]) => ({
   "@type": "BreadcrumbList",
   itemListElement: trail.map((item, index) => ({ "@type": "ListItem", position: index + 1, name: item.name, item: item.path === "/" ? SITE : absolute(item.path) })),
 });
