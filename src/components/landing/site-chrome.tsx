@@ -74,6 +74,7 @@ export function SiteFooter() {
           <Link href="/docs" className="hover:text-[#FAF6F0]">Docs</Link>
           <Link href="/blog" className="hover:text-[#FAF6F0]">Blog</Link>
           <Link href="/tools" className="hover:text-[#FAF6F0]">Free tools</Link>
+          <Link href="/skills" className="hover:text-[#FAF6F0]">Skills</Link>
           <Link href="/affiliates" className="hover:text-[#FAF6F0]">Affiliates</Link>
           <Link href="/privacy" className="hover:text-[#FAF6F0]">Privacy</Link>
           <Link href="/terms" className="hover:text-[#FAF6F0]">Terms</Link>
