@@ -5,6 +5,7 @@ import type { Platform } from "../../backend/lib/connections/platforms";
 
 import { BLOG_POSTS, blogPath } from "@/lib/blog";
 import { FREE_TOOLS, TOOLS_DESCRIPTION, TOOLS_PATH, TOOLS_TITLE, toolName, toolPath } from "@/lib/free-tools";
+import { SKILL_PAGES, SKILLS_DESCRIPTION, SKILLS_PATH, SKILLS_TITLE, skillPath } from "@/lib/skill-pages";
 import { automationNote, xPriceText } from "@/lib/pricing";
 import { SITE } from "@/lib/site";
 
@@ -81,6 +82,10 @@ export function llmsText() {
     "## Free tools (no account needed)",
     `- [${TOOLS_TITLE}](${SITE}${TOOLS_PATH}): ${TOOLS_DESCRIPTION}`,
     ...FREE_TOOLS.map((tool) => `- [${toolName(tool)}](${SITE}${toolPath(tool.slug)}): ${tool.description}`),
+    "",
+    "## Skills (prompts to paste into an AI agent, no account needed)",
+    `- [${SKILLS_TITLE}](${SITE}${SKILLS_PATH}): ${SKILLS_DESCRIPTION}`,
+    ...SKILL_PAGES.map((skill) => `- [${skill.title}](${SITE}${skillPath(skill.slug)}): ${skill.description}`),
     "",
   ].join("\n");
 }
