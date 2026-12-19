@@ -1,6 +1,6 @@
 import { BLOG_PATH, BLOG_POSTS, blogPath } from "@/lib/blog";
 import { DOCS_PAGES } from "@/lib/docs-nav";
-import { FREE_TOOLS, toolPath } from "@/lib/free-tools";
+import { FREE_TOOLS, TOOLS_PATH, toolPath } from "@/lib/free-tools";
 import { trimTrailingSlashes } from "../../backend/lib/text";
 
 // The public pages: listed in the sitemap, and served as Markdown to agents that ask for it
@@ -21,7 +21,7 @@ export const HOME_LINKS = [
   '</auth.md>; rel="describedby"; type="text/markdown"',
 ].join(", ");
 
-const PAGES = ["/", "/pricing", "/affiliates", "/changelog", BLOG_PATH, "/privacy", "/terms", "/data-deletion"];
+const PAGES = ["/", "/pricing", "/affiliates", "/changelog", BLOG_PATH, TOOLS_PATH, "/privacy", "/terms", "/data-deletion"];
 
 export const PUBLIC_PATHS: readonly string[] = [...new Set([...PAGES, ...BLOG_POSTS.map((post) => blogPath(post.slug)), ...FREE_TOOLS.map((tool) => toolPath(tool.slug)), ...DOCS_PAGES.map((page) => page.href)])];
 

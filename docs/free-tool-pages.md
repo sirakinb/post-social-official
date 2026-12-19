@@ -12,7 +12,8 @@ Every page has the same four parts, in this order:
 4. One call to action, to schedule posts in Post Social.
 
 A page is one file of content. The layout, the tool, the sitemap entry, the Markdown version,
-the line in `llms.txt` and the data search engines read are all built from that file.
+the line in `llms.txt`, the data search engines read and its card on the list at `/tools` are
+all built from that file. The footer of the public site links to `/tools`.
 
 ## Add a page for another platform
 

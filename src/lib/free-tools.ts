@@ -56,6 +56,9 @@ const TOOLS: FreeTool[] = [instagramBioGenerator, linkedinHeadlineGenerator, tik
 
 export const FREE_TOOLS: readonly FreeTool[] = TOOLS;
 export const TOOLS_PATH = "/tools";
+/** The page that lists every tool, /tools. */
+export const TOOLS_TITLE = "Free tools";
+export const TOOLS_DESCRIPTION = "Free bio and headline generators for Instagram, LinkedIn, TikTok, X, Threads and Bluesky. Each one fits the platform's character limit. No sign-up.";
 
 export const toolPath = (slug: string) => `${TOOLS_PATH}/${slug}`;
 export const freeTool = (slug: string) => FREE_TOOLS.find((tool) => tool.slug === slug) ?? null;
@@ -65,6 +68,9 @@ export const toolSubject = (tool: FreeTool) => `${tool.platform}${tool.alias ? `
 
 /** "Instagram bio generator": the page's title and its name everywhere else. */
 export const toolName = (tool: FreeTool) => `${toolSubject(tool)} generator`;
+
+/** One line for the list of tools: "Bios that fit in 150 characters, ready to copy." */
+export const toolSummary = (tool: FreeTool) => `${tool.field[0].toUpperCase()}${tool.field.slice(1)}s that fit in ${tool.limit} characters, ready to copy.`;
 
 export const explainerWords = (tool: FreeTool) => tool.explainer.paragraphs.map(plain).join(" ").split(/\s+/).filter(Boolean).length;
 
@@ -89,9 +95,38 @@ export function toolJsonLd(tool: FreeTool) {
       },
       breadcrumbs([
         { name: "Home", path: "/" },
+        { name: TOOLS_TITLE, path: TOOLS_PATH },
         { name: toolName(tool), path: toolPath(tool.slug) },
       ]),
       { "@type": "FAQPage", "@id": `${url}#faq`, mainEntity: tool.faq.map((item) => ({ "@type": "Question", name: item.q, acceptedAnswer: { "@type": "Answer", text: plain(item.a) } })) },
+      PUBLISHER,
+    ],
+  };
+}
+
+/** What search engines and AI answers read about the list of tools. */
+export function toolsJsonLd() {
+  const url = `${SITE}${TOOLS_PATH}`;
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "CollectionPage",
+        "@id": `${url}#tools`,
+        name: TOOLS_TITLE,
+        description: TOOLS_DESCRIPTION,
+        url,
+        inLanguage: "en",
+        publisher: { "@id": PUBLISHER["@id"] },
+        mainEntity: {
+          "@type": "ItemList",
+          itemListElement: FREE_TOOLS.map((tool, index) => ({ "@type": "ListItem", position: index + 1, name: toolName(tool), url: `${SITE}${toolPath(tool.slug)}` })),
+        },
+      },
+      breadcrumbs([
+        { name: "Home", path: "/" },
+        { name: TOOLS_TITLE, path: TOOLS_PATH },
+      ]),
       PUBLISHER,
     ],
   };

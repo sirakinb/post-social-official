@@ -17,7 +17,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     at: "2026-12-19T14:15:00-05:00",
     kind: "New",
     title: "Free bio generators for six platforms",
-    body: "Six new free tools: bio generators for Instagram, TikTok, X, Threads and Bluesky, and a headline generator for LinkedIn. Answer four short questions and each one writes a set of bios that fit the platform's character limit, with a character count and a button to copy. They need no account and nothing you type is sent anywhere. Start at postsocial.xyz/tools/instagram-bio-generator.",
+    body: "Six new free tools: bio generators for Instagram, TikTok, X, Threads and Bluesky, and a headline generator for LinkedIn. Answer four short questions and each one writes a set of bios that fit the platform's character limit, with a character count and a button to copy. They need no account and nothing you type is sent anywhere. They are all at postsocial.xyz/tools.",
   },
   {
     at: "2026-12-16T08:00:00-05:00",
