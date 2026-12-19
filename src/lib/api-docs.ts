@@ -4,6 +4,7 @@ import { accessLevel, availableOperations, VIDEO_COVERS_HELP } from "../../backe
 import type { Platform } from "../../backend/lib/connections/platforms";
 
 import { BLOG_POSTS, blogPath } from "@/lib/blog";
+import { FREE_TOOLS, toolName, toolPath } from "@/lib/free-tools";
 import { automationNote, xPriceText } from "@/lib/pricing";
 import { SITE } from "@/lib/site";
 
@@ -76,6 +77,9 @@ export function llmsText() {
     "",
     "## Blog",
     ...BLOG_POSTS.map((post) => `- [${post.title}](${SITE}${blogPath(post.slug)}): ${post.description}`),
+    "",
+    "## Free tools (no account needed)",
+    ...FREE_TOOLS.map((tool) => `- [${toolName(tool)}](${SITE}${toolPath(tool.slug)}): ${tool.description}`),
     "",
   ].join("\n");
 }
