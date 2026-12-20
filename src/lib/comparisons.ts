@@ -1,8 +1,12 @@
+import type { Scheduler } from "@/components/scheduler-logo";
+
 // Adding a comparison here lists its page in the directory, footer and sitemap.
-export const COMPARISONS = [
+// `logos` are the marks shown on its card: the two schedulers being compared.
+export const COMPARISONS: { href: string; title: string; summary: string; logos: Scheduler[] }[] = [
   {
     href: "/compare/postiz",
     title: "Post Social vs. Postiz",
+    logos: ["Post Social", "Postiz"],
     summary: "Compare monthly costs for five and ten accounts, free access, supported networks, self-hosting, APIs and MCP.",
   },
 ];
