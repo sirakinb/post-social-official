@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { YouTubePlaylistSelect, type PlaylistOption } from "@/components/beta/youtube-playlist-select";
 import { fromLocalField, toLocalField } from "@/lib/beta/datetime-field";
+import { useInBrowser } from "@/lib/beta/in-browser";
 import { cn } from "@/lib/utils";
 import { YOUTUBE_CATEGORIES, YOUTUBE_LANGUAGE, chapterProblem } from "../../../../../../../../backend/lib/publishing/validate";
 import { addCaptions, createPlaylist, deleteCaptions, deleteVideo, listCaptions, updateVideo, type Caption, type Video, type VideoChanges } from "../actions";
@@ -66,6 +67,7 @@ export function VideoEditor(props: { workspaceId: string; accountId: string; vid
   const target = { workspaceId, accountId, videoId };
   const router = useRouter();
   const [video, setVideo] = useState(props.video);
+  const inBrowser = useInBrowser();
   const [form, setForm] = useState(() => formOf(props.video));
   const [playlists, setPlaylists] = useState(props.playlists);
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
@@ -264,7 +266,7 @@ export function VideoEditor(props: { workspaceId: string; accountId: string; vid
         {/* eslint-disable-next-line @next/next/no-img-element -- YouTube's own thumbnail */}
         {video.thumbnail_url && <img src={video.thumbnail_url} alt="" className="w-full rounded-lg" />}
         <dl className="m-0 grid grid-cols-[96px_1fr] gap-y-2 text-xs">
-          <dt className="text-ps-subtle">Status</dt><dd className="m-0">{visibility(video)}</dd>
+          <dt className="text-ps-subtle">Status</dt><dd className="m-0">{visibility(video, inBrowser)}</dd>
           {video.duration_seconds !== null && <><dt className="text-ps-subtle">Length</dt><dd className="m-0">{length(video.duration_seconds)}</dd></>}
           <dt className="text-ps-subtle">Views</dt><dd className="m-0">{video.views?.toLocaleString("en-US") ?? "–"}</dd>
           <dt className="text-ps-subtle">Likes</dt><dd className="m-0">{video.likes?.toLocaleString("en-US") ?? "–"}</dd>

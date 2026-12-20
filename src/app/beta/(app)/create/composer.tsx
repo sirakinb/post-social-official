@@ -29,6 +29,7 @@ import {
   type PlatformChoice,
 } from "@/lib/beta/composer-model";
 import { stashComposer, takeComposerStash } from "@/lib/beta/composer-stash";
+import { useInBrowser } from "@/lib/beta/in-browser";
 import { useStaleBuild } from "@/lib/beta/stale-build";
 import { cn } from "@/lib/utils";
 import type { CreatorInfo } from "../../../../../backend/lib/connections/tiktok-creator";
@@ -62,6 +63,7 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
   const [when, setWhen] = useState<"now" | "later">(editing?.scheduledAt ? "later" : "now");
   const [at, setAt] = useState(editing?.scheduledAt ? toLocalInput(editing.scheduledAt) : "");
   const [picker, setPicker] = useState(false);
+  const inBrowser = useInBrowser();
   const [check, setCheck] = useState<Check | null>(null);
   // Problems stay quiet until the person tries to post, so a new post doesn't open with errors.
   const [tried, setTried] = useState(false);
@@ -248,11 +250,12 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
   if (done) return <Finished done={done} />;
 
   // A post waiting for the person's approval (an AI agent's, on an account set to ask first):
-  // the main button approves it as it stands here.
+  // the main button approves it as it stands here. The time on the button is the person's
+  // own, so the browser adds it (a post opened with a time already set is drawn by the server too).
   const waitingApproval = editing?.status === "awaiting_approval";
   const primaryLabel =
     when === "later"
-      ? at ? `${waitingApproval ? "Approve" : "Schedule"} · ${new Date(at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}` : waitingApproval ? "Approve and schedule" : "Schedule"
+      ? at && inBrowser ? `${waitingApproval ? "Approve" : "Schedule"} · ${new Date(at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}` : waitingApproval ? "Approve and schedule" : "Schedule"
       : waitingApproval
         ? "Approve and publish"
         : editing && editing.status !== "draft"
