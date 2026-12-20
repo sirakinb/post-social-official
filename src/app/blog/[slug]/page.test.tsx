@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { BLOG_POSTS, blogPath, postDay } from "@/lib/blog";
+import { BLOG_POSTS, blogPath, blogPost, postDay } from "@/lib/blog";
 import BlogPostPage, { dynamicParams, generateMetadata, generateStaticParams } from "./page";
 
 vi.mock("../../fonts", () => ({ Fraunces: { variable: "font-fraunces" }, GeistPixelGrid: { variable: "font-pixel" } }));
@@ -10,10 +10,19 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-const post = BLOG_POSTS[0];
+const post = blogPost("post-social-official-mcp-registry")!;
 const open = async (slug: string) => render(await BlogPostPage({ params: Promise.resolve({ slug }) }));
 
 describe("BlogPostPage", () => {
+  it("renders all eleven December updates without showing editorial notes", async () => {
+    const { container } = await open("december-20-2026-product-updates");
+    const article = container.querySelector("article")!;
+    expect(article.querySelectorAll("h2")).toHaveLength(12); // Eleven updates and the FAQ.
+    expect(article).toHaveTextContent("90 days");
+    expect(article).toHaveTextContent("card on file");
+    expect(article).not.toHaveTextContent(/Screenshot:|Code placeholder:/);
+  });
+
   it("is built only for the posts that exist", async () => {
     expect(dynamicParams).toBe(false);
     expect(generateStaticParams()).toEqual(BLOG_POSTS.map((item) => ({ slug: item.slug })));
