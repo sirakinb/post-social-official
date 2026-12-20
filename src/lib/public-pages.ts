@@ -1,3 +1,4 @@
+import { ALTERNATIVES } from "@/lib/alternatives";
 import { BLOG_PATH, BLOG_POSTS, blogPath } from "@/lib/blog";
 import { COMPARISONS } from "@/lib/comparisons";
 import { DOCS_PAGES } from "@/lib/docs-nav";
@@ -24,7 +25,7 @@ export const HOME_LINKS = [
   '</auth.md>; rel="describedby"; type="text/markdown"',
 ].join(", ");
 
-const PAGES = ["/", "/pricing", "/compare", ...COMPARISONS.map(({ href }) => href), "/affiliates", "/changelog", BLOG_PATH, TOOLS_PATH, SKILLS_PATH, "/privacy", "/terms", "/data-deletion"];
+const PAGES = ["/", "/pricing", "/compare", ...COMPARISONS.map(({ href }) => href), "/alternatives", ...ALTERNATIVES.map(({ href }) => href), "/affiliates", "/changelog", BLOG_PATH, TOOLS_PATH, SKILLS_PATH, "/privacy", "/terms", "/data-deletion"];
 
 export const PUBLIC_PATHS: readonly string[] = [...new Set([...PAGES, ...BLOG_POSTS.map((post) => blogPath(post.slug)), ...FREE_TOOLS.map((tool) => toolPath(tool.slug)), ...SKILL_PAGES.map((skill) => skillPath(skill.slug)), ...DOCS_PAGES.map((page) => page.href)])];
 
