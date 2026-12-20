@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { loadAcrossZones } from "@/test/across-zones";
 import { fullLocal, LocalTime } from "./local-time";
 
 // A fixed moment far from "today", so the short form is the plain month-day-time one.
@@ -25,5 +26,15 @@ describe("LocalTime", () => {
     const html = renderToString(<LocalTime iso={ISO} />);
     expect(html).toContain("01:56 UTC");
     expect(html).not.toContain("title=");
+  });
+
+  it("shows a short date as the viewer's own day, with nothing mismatched while the page loads", async () => {
+    // 9 pm on Dec 18 in New York: already Dec 19 in UTC, where the server renders.
+    const page = await loadAcrossZones(<LocalTime iso="2026-12-19T02:00:00Z" style="date" />);
+    expect(page.errors).toEqual([]);
+    expect(page.serverHtml).toContain("Dec 19");
+    expect(page.container.textContent).toBe("Dec 18");
+    expect(page.container.querySelector("time")?.getAttribute("title")).toContain("Dec 18, 2026, 9:00 PM EST");
+    page.unmount();
   });
 });
