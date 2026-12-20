@@ -2,6 +2,7 @@
 // below. The pages, the share image, the feed, the sitemap, llms.txt and the data search
 // engines read (JSON-LD) are all built from that data, so a new post needs no other change.
 import { SITE } from "@/lib/site";
+import { december20Updates } from "@/content/blog/december-20-2026-product-updates";
 import { postSocialOfficialMcpRegistry } from "@/content/blog/post-social-official-mcp-registry";
 
 // Text in a post may use three marks: `code`, **bold** and [a link](/docs). Nothing else is
@@ -37,7 +38,7 @@ export type BlogPost = {
   faq: { q: string; a: string }[];
 };
 
-const POSTS: BlogPost[] = [postSocialOfficialMcpRegistry];
+const POSTS: BlogPost[] = [december20Updates, postSocialOfficialMcpRegistry];
 
 /** Newest first. */
 export const BLOG_POSTS: readonly BlogPost[] = [...POSTS].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
