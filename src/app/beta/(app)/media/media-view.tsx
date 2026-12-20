@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { ActorMark, type ActorKind } from "@/components/beta/marks";
 import { useUpload } from "@/components/beta/use-upload";
+import { useInBrowser } from "@/lib/beta/in-browser";
 import { KeepOpenNote, UploadCard } from "@/components/beta/upload-status";
 import { formatBytes } from "@/lib/media/part-upload";
 import { cn } from "@/lib/utils";
@@ -68,6 +69,7 @@ export function MediaView({ workspaceId, items, showHidden, loadError, canEdit, 
   const [importing, setImporting] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const inBrowser = useInBrowser();
   const { uploads, upload, dismiss, resume, keepOpen } = useUpload(workspaceId, (media) => {
     if (forAgent) setMessage({ kind: "notice", text: `${media.name} is ready. Go back to your AI agent and say it's uploaded.` });
     router.refresh();
@@ -249,7 +251,8 @@ export function MediaView({ workspaceId, items, showHidden, loadError, canEdit, 
             <dt className="text-ps-subtle">Added by</dt>
             <dd className="m-0 flex items-center gap-1.5">{selected.by ? <><ActorMark kind={selected.by.kind as ActorKind} name={selected.by.name} size={16} />{selected.by.name}</> : "Post Social"}</dd>
             <dt className="text-ps-subtle">Added</dt>
-            <dd className="m-0">{new Date(selected.createdAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</dd>
+            {/* The person's own time, so only the browser writes it. */}
+            <dd className="m-0">{inBrowser ? new Date(selected.createdAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : ""}</dd>
             <dt className="text-ps-subtle">Status</dt>
             <dd className={cn("m-0", selected.status === "ready" ? "text-ps-live" : selected.status === "processing" ? "text-ps-plum-soft" : "text-ps-failed-text")}>
               {selected.status === "ready" ? "Ready" : selected.status === "processing" ? "Checking" : selected.status === "expired" ? "Expired (unused for 30 days)" : selected.failure ?? "Can't be used"}

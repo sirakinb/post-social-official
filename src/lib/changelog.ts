@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-20T04:15:00-05:00",
+    kind: "Fixed",
+    title: "Pages that show a time load cleanly",
+    body: "Inbox, Media, the post editor and a YouTube channel's Videos list wrote some times twice when a page opened: once on our server, in its time zone, and again in your browser, in yours. The two didn't match, so the page raised an error in the background and drew that part again. Those times are now written once, in your own time zone.",
+  },
+  {
     at: "2026-12-19T19:00:00-05:00",
     kind: "New",
     title: "Skills for your AI agent, starting with AI micro drama",
