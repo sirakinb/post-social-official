@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { LocalTime } from "@/components/beta/local-time";
 import { Card } from "@/components/beta/ui";
 import { callServer, loadViewer } from "@/lib/beta/workspace";
 import { accountLabel } from "../account-label";
@@ -23,8 +24,6 @@ type Contact = {
   got_automation_dm: boolean;
   account: { handle: string | null; display_name: string };
 };
-
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 export default async function ContactsPage({ searchParams }: { searchParams: Promise<{ workspace?: string; account?: string; q?: string; tag?: string }> }) {
   const params = await searchParams;
@@ -106,7 +105,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
                       </>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-ps-subtle">{day(c.last_seen_at)}</td>
+                  <td className="px-4 py-3 text-ps-subtle"><LocalTime iso={c.last_seen_at} style="date" /></td>
                 </tr>
               ))}
             </tbody>

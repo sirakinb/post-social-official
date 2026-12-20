@@ -6,8 +6,13 @@ import { useSyncExternalStore } from "react";
 // neutral UTC form and the browser swaps in the local one.
 const subscribe = () => () => {};
 
-function format(iso: string, style: "time" | "when" | "day") {
+type Style = "time" | "when" | "day" | "date";
+
+const shortDate = (d: Date, zone?: "UTC") => d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: zone });
+
+function format(iso: string, style: Style) {
   const d = new Date(iso);
+  if (style === "date") return shortDate(d);
   if (style === "time") return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   if (style === "day") {
     const today = new Date();
@@ -31,10 +36,12 @@ export function fullLocal(iso: string) {
   return new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 }
 
-export function LocalTime({ iso, style = "when", className }: { iso: string; style?: "time" | "when" | "day"; className?: string }) {
+// style "date" is the short calendar date ("Dec 18"). Until the browser writes the person's
+// own date, the server draws the UTC one in the same form, so nothing on the page moves.
+export function LocalTime({ iso, style = "when", className }: { iso: string; style?: Style; className?: string }) {
   const local = useSyncExternalStore(subscribe, () => format(iso, style), () => null);
   const full = useSyncExternalStore(subscribe, () => fullLocal(iso), () => null);
-  const fallback = style === "day" ? iso.slice(0, 10) : new Date(iso).toISOString().slice(11, 16) + " UTC";
+  const fallback = style === "day" ? iso.slice(0, 10) : style === "date" ? shortDate(new Date(iso), "UTC") : new Date(iso).toISOString().slice(11, 16) + " UTC";
   return (
     <time dateTime={iso} title={full ?? undefined} className={className} suppressHydrationWarning>
       {local ?? fallback}
