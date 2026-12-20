@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Waitlist } from "@/components/landing/waitlist";
+import { ALTERNATIVES } from "@/lib/alternatives";
 import { COMPARISONS } from "@/lib/comparisons";
 import { BETA_LOGIN, BETA_SIGNUP, signupOpen } from "@/lib/insforge/auth-rules";
 import { cn } from "@/lib/utils";
@@ -77,6 +78,13 @@ export function SiteFooter() {
             <Link key={href} href={href} className="hover:text-[#FAF6F0]">{title}</Link>
           ))}
           <Link href="/compare" className="text-[#FFC48A] hover:underline">All comparisons <span aria-hidden="true">→</span></Link>
+        </nav>
+        <nav aria-label="Alternatives" className="flex shrink-0 flex-col items-start gap-3 text-sm text-[#FAF6F0]/65">
+          <p className="font-medium text-[#FAF6F0]">Alternatives</p>
+          {ALTERNATIVES.slice(0, 4).map(({ href, title }) => (
+            <Link key={href} href={href} className="hover:text-[#FAF6F0]">{title}</Link>
+          ))}
+          <Link href="/alternatives" className="text-[#FFC48A] hover:underline">All alternatives <span aria-hidden="true">→</span></Link>
         </nav>
         <nav aria-label="Legal" className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm text-[#FAF6F0]/55">
           <Link href="/docs" className="hover:text-[#FAF6F0]">Docs</Link>

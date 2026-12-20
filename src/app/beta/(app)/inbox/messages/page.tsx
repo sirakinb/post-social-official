@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { AutoRefresh } from "../auto-refresh";
 import { InboxNav, inboxAccounts, inboxQuery } from "../inbox-nav";
 import { accountLabel } from "../account-label";
+import { ago } from "./ago";
 import { Composer, DoneButton } from "./composer";
 
 export const metadata = { title: "Messages · Post Social" };
@@ -16,13 +17,6 @@ type Message = { id: string; direction: "in" | "out"; text: string | null; attac
 type Pending = { id: string; text: string; status: "queued" | "failed"; error: string | null };
 
 const who = (c: Contact) => (c.username ? `@${c.username}` : c.name ?? "Unknown person");
-const ago = (iso: string) => {
-  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
-  if (m < 1) return "now";
-  if (m < 60) return `${m}m`;
-  if (m < 1440) return `${Math.round(m / 60)}h`;
-  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-};
 const BY: Record<string, string> = { automation: "Automation", person: "You", agent: "AI agent", instagram: "From the app" };
 
 export default async function MessagesPage({ searchParams }: { searchParams: Promise<{ workspace?: string; account?: string; c?: string; status?: string }> }) {

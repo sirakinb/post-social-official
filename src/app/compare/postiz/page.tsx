@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BlogShell } from "@/components/blog/blog-parts";
+import { SchedulerLogo, SchedulerLogos } from "@/components/scheduler-logo";
 import { SITE } from "@/lib/site";
 import { monthlyBill, FREE_ACCOUNTS, xPriceText } from "@/lib/pricing";
 
@@ -30,13 +31,14 @@ export default function PostizComparison() {
     <BlogShell>
       <main className="mx-auto max-w-4xl px-5 py-16 leading-relaxed sm:px-8">
         <Link href="/compare" className="mb-5 inline-block text-sm text-[#FFC48A] hover:underline"><span aria-hidden="true">← </span>All comparisons</Link>
-        <h1 className="lp-h2">Post Social vs <span className="lp-display lp-ink">Postiz</span></h1>
+        <SchedulerLogos names={["Post Social", "Postiz"]} className="size-11 rounded-[11px]" />
+        <h1 className="lp-h2 mt-5">Post Social vs <span className="lp-display lp-ink">Postiz</span></h1>
         <p className="mt-5 max-w-2xl">You can use Claude or ChatGPT to schedule posts on Instagram and LinkedIn for free with Post Social. As you add accounts, Post Social charges by the account. Postiz bundles accounts into plans and supports more networks, including Reddit and Pinterest.</p>
         <div className="mt-10 overflow-x-auto">
           <table className="w-full min-w-[34rem] text-left text-sm leading-relaxed sm:text-base">
             <caption className="pb-4 text-left text-[#FAF6F0]/75">Hosted plans in USD, billed monthly for accounts connected all month. Prices exclude usage fees.</caption>
             <thead>
-              <tr>{["Feature", "Post Social", "Postiz"].map((name) => <th key={name} scope="col" className="py-3 pr-4">{name}</th>)}</tr>
+              <tr>{(["Feature", "Post Social", "Postiz"] as const).map((name) => <th key={name} scope="col" className="py-3 pr-4">{name !== "Feature" && <SchedulerLogo name={name} className="mr-2 size-6 rounded-md align-middle" />}{name}</th>)}</tr>
             </thead>
             <tbody>
               {rows.map(([label, social, postiz]) => (
@@ -53,6 +55,7 @@ export default function PostizComparison() {
         <h2 className="mt-10 text-2xl font-semibold">When Postiz is the better pick</h2>
         <p className="mt-3">Choose Postiz if you need to host the scheduler yourself or publish to a Reddit community and a Pinterest board from the same calendar.</p>
         <p className="mt-6">For a smaller account list, <a href="/pricing" className="underline">check your Post Social monthly cost</a> or <a href="/docs" className="underline">connect your AI assistant</a>.</p>
+        <p className="mt-4">Still looking? See <Link href="/alternatives/postiz" className="underline">seven Postiz alternatives</Link>.</p>
       </main>
     </BlogShell>
   );

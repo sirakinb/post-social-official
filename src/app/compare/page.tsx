@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BlogShell } from "@/components/blog/blog-parts";
+import { SchedulerLogos } from "@/components/scheduler-logo";
 import { Label } from "@/components/landing/site-chrome";
 import { COMPARISONS } from "@/lib/comparisons";
 import { SITE } from "@/lib/site";
@@ -21,11 +22,12 @@ export default function ComparePage() {
           See what you’d pay for the accounts you manage, where you can publish and how to connect your AI assistant.
         </p>
         <ul className="mt-10 grid gap-4">
-          {COMPARISONS.map(({ href, title, summary }) => (
+          {COMPARISONS.map(({ href, title, summary, logos }) => (
             <li key={href}>
               <Link href={href} className="lp-card group flex items-center gap-5 p-6 transition hover:bg-white/[0.06] focus-visible:ring-2 focus-visible:ring-[#FFC48A]">
                 <div>
-                  <h2 className="text-xl font-medium tracking-tight">{title}</h2>
+                  <SchedulerLogos names={logos} className="size-9 rounded-[9px]" />
+                  <h2 className="mt-4 text-xl font-medium tracking-tight">{title}</h2>
                   <p className="mt-2 text-[15px] leading-relaxed text-[#FAF6F0]/65">{summary}</p>
                 </div>
                 <span aria-hidden="true" className="ml-auto text-2xl text-[#FFC48A] motion-safe:transition-transform motion-safe:group-hover:translate-x-1">→</span>

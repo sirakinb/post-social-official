@@ -14,7 +14,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    at: "2026-12-20T04:15:00-05:00",
+    at: "2026-12-20T05:15:00-05:00",
+    kind: "Fixed",
+    title: "Inbox and Contacts dates are in your own time zone",
+    body: "In the Inbox, a conversation or message more than a day old shows its date, and Contacts shows the date each person was last seen. Those dates were worked out on our server, in its time zone, so a message that arrived in your evening could show the next day's date. They are now your own date, and hovering over one shows the exact time.",
+  },
+  {
+    at: "2026-12-20T04:06:00-05:00",
     kind: "Fixed",
     title: "Pages that show a time load cleanly",
     body: "Inbox, Media, the post editor and a YouTube channel's Videos list wrote some times twice when a page opened: once on our server, in its time zone, and again in your browser, in yours. The two didn't match, so the page raised an error in the background and drew that part again. Those times are now written once, in your own time zone.",
