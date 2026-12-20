@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useInBrowser } from "@/lib/beta/in-browser";
 import { cn } from "@/lib/utils";
 import { listVideos, type VideoSummary } from "./actions";
 
@@ -14,11 +15,13 @@ export function length(seconds: number | null) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
-const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
+// local: in the person's own time zone (the browser), or UTC (the server, which doesn't know it).
+const day = (iso: string | null, local: boolean) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", ...(local ? {} : { timeZone: "UTC" }) }) : "");
 
-// Who can see the video, in the words YouTube Studio uses; a planned release says when.
-export function visibility(v: Pick<VideoSummary, "privacy_status" | "publish_at">) {
-  if (v.publish_at) return `Scheduled · public ${when(v.publish_at)}`;
+// Who can see the video, in the words YouTube Studio uses; a planned release says when, in
+// the person's own time. local false (the server's pass) leaves the time out.
+export function visibility(v: Pick<VideoSummary, "privacy_status" | "publish_at">, local = true) {
+  if (v.publish_at) return local ? `Scheduled · public ${when(v.publish_at)}` : "Scheduled";
   return v.privacy_status === "public" ? "Public" : v.privacy_status === "unlisted" ? "Unlisted" : v.privacy_status === "private" ? "Private" : "";
 }
 
@@ -29,6 +32,7 @@ export function VideosView(props: { workspaceId: string; accountId: string; chan
   const [find, setFind] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(props.loadError);
+  const inBrowser = useInBrowser();
 
   async function more() {
     if (!cursor || loading) return;
@@ -79,8 +83,8 @@ export function VideosView(props: { workspaceId: string; accountId: string; chan
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
                   <span className="truncate text-[13.5px] text-ps-text">{v.title || "Untitled"}</span>
                   <span className="flex flex-wrap gap-x-3 text-xs text-ps-subtle">
-                    <span className={cn(v.publish_at && "text-ps-plum-soft")}>{visibility(v)}</span>
-                    {v.published_at && <span>{day(v.published_at)}</span>}
+                    <span className={cn(v.publish_at && "text-ps-plum-soft")}>{visibility(v, inBrowser)}</span>
+                    {v.published_at && <span>{day(v.published_at, inBrowser)}</span>}
                     <span>{number(v.views)} views</span>
                     <span>{number(v.likes)} likes</span>
                     <span>{number(v.comments)} comments</span>

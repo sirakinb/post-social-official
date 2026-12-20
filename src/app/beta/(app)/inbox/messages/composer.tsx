@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useInBrowser } from "@/lib/beta/in-browser";
 import { sendMessage, setConversationStatus } from "../actions";
 
 // The reply box. Replies are allowed only within the reply window (24 hours, or 7 days with Human Agent),
@@ -11,11 +12,13 @@ export function Composer(props: { conversationId: string; canReply: boolean; rep
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const inBrowser = useInBrowser();
   if (props.readOnly) return <p className="m-0 border-t border-ps-line px-4 py-3 text-xs text-ps-subtle">Reviewers can read the inbox but not reply.</p>;
   if (!props.canReply) {
     return <p className="m-0 border-t border-ps-line px-4 py-3 text-xs text-ps-subtle">The reply window has closed. You can reply once they message you again.</p>;
   }
-  const until = props.replyUntil ? new Date(props.replyUntil).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }) : null;
+  // In the person's own time zone, so only the browser writes it.
+  const until = inBrowser && props.replyUntil ? new Date(props.replyUntil).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }) : null;
   return (
     <form
       className="flex flex-col gap-2 border-t border-ps-line p-3"
