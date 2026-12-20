@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Waitlist } from "@/components/landing/waitlist";
+import { COMPARISONS } from "@/lib/comparisons";
 import { BETA_LOGIN, BETA_SIGNUP, signupOpen } from "@/lib/insforge/auth-rules";
 import { cn } from "@/lib/utils";
 
@@ -61,7 +62,7 @@ export function SiteHeader({ onLanding = false }: { onLanding?: boolean }) {
 export function SiteFooter() {
   return (
     <footer className="border-t border-white/[0.07]">
-      <div className="mx-auto flex max-w-6xl flex-col gap-8 px-5 py-10 sm:px-8 md:flex-row md:items-center md:justify-between">
+      <div className="mx-auto flex max-w-6xl flex-col gap-8 px-5 py-10 sm:px-8 md:flex-row md:items-start md:justify-between">
         <div>
           <div className="flex items-center gap-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element -- tiny static svg */}
@@ -70,7 +71,14 @@ export function SiteFooter() {
           </div>
           <p className="mt-3 max-w-xs text-sm text-[#FAF6F0]/45">Social media management for AI-native creators and operators.</p>
         </div>
-        <nav aria-label="Legal" className="flex flex-wrap gap-6 text-sm text-[#FAF6F0]/55">
+        <nav aria-label="Compare" className="flex shrink-0 flex-col items-start gap-3 text-sm text-[#FAF6F0]/65">
+          <p className="font-medium text-[#FAF6F0]">Compare</p>
+          {COMPARISONS.slice(0, 4).map(({ href, title }) => (
+            <Link key={href} href={href} className="hover:text-[#FAF6F0]">{title}</Link>
+          ))}
+          <Link href="/compare" className="text-[#FFC48A] hover:underline">All comparisons <span aria-hidden="true">→</span></Link>
+        </nav>
+        <nav aria-label="Legal" className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm text-[#FAF6F0]/55">
           <Link href="/docs" className="hover:text-[#FAF6F0]">Docs</Link>
           <Link href="/blog" className="hover:text-[#FAF6F0]">Blog</Link>
           <Link href="/tools" className="hover:text-[#FAF6F0]">Free tools</Link>
