@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-19T19:00:00-05:00",
+    kind: "New",
+    title: "Skills for your AI agent, starting with AI micro drama",
+    body: "A new section at postsocial.xyz/skills. A skill is a repeatable process that tells your AI agent how to do a piece of work. You copy it, paste it into your own agent, such as Claude Code or Codex, and it takes you through the job, with a page that explains it. The first one turns your agent into the crew for an AI micro drama: it maps the story with you, builds the cast and voices, makes each 90-second episode and posts it on your yes. Free, with no sign-up.",
+  },
+  {
     at: "2026-12-19T14:15:00-05:00",
     kind: "New",
     title: "Free bio generators for six platforms",
