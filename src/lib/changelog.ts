@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-20T19:42:00-05:00",
+    kind: "New",
+    title: "Post Social from your terminal",
+    body: "The command line tool is now on npm. Run npx postsocial login to sign in through your browser, then post, schedule, upload media, read analytics and answer comments and DMs from a terminal. Every command is the same action your AI agent gets, so a script, a server or an agent without MCP can do the same work. Results come back as JSON, and an API key works in place of the browser sign-in on a server. The commands are listed at postsocial.xyz/docs/cli.",
+  },
+  {
     at: "2026-12-20T05:15:00-05:00",
     kind: "Fixed",
     title: "Inbox and Contacts dates are in your own time zone",
