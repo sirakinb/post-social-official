@@ -1,7 +1,9 @@
 # postsocial
 
-Post, schedule and track social posts on Instagram, Facebook Pages, Threads, YouTube
-Shorts and TikTok from your terminal or AI agent, with [Post Social](https://www.postsocial.xyz).
+Post, schedule and track social posts on Instagram, Facebook Pages, Threads, TikTok,
+YouTube, LinkedIn, Bluesky and X from your terminal or AI agent, with
+[Post Social](https://www.postsocial.xyz). It also reads analytics, answers comments and
+DMs and sets up comment-to-DM automations. Needs Node.js 20 or newer.
 
 ```sh
 npx postsocial login                        # sign in through your browser
@@ -10,7 +12,7 @@ npx postsocial upload --file ./launch.mp4      # prints the media id when it's r
 npx postsocial create-post --caption "We're live!" \
   --media-ids <media id> \
   --destinations '[{"account_id":"<id>","options":{"media_type":"reel"}}]' \
-  --scheduled-at 2026-10-06T15:00:00Z
+  --scheduled-at 2027-01-15T15:00:00Z
 npx postsocial help                         # every command
 npx postsocial create-post --help           # every option for one command
 ```
@@ -23,7 +25,7 @@ npx postsocial create-post --help           # every option for one command
   (`ps_test_...`) can't publish, message anyone or change automations.
 - **Big files:** `upload` sends files straight to storage in parts, up to 20 GB with a card on file. It prints the media id as it starts; if the upload stops, carry on with `--resume <media id>` and only the missing parts are sent.
 
-Docs: https://www.postsocial.xyz/docs
+Docs: https://www.postsocial.xyz/docs/cli
 
 ## License
 

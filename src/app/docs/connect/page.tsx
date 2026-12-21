@@ -101,7 +101,7 @@ export default function ConnectPage() {
           <Code>{JSON.stringify({ mcpServers: { "post-social": { url: MCP_URL } } }, null, 2)}</Code>
         </Card>
         <Card id="cli" title="Scripts and the terminal">
-          <p>No AI app needed: the <Link href="/docs/cli" className="text-accent hover:underline">command line</Link> takes JSON in and gives JSON out, and the <Link href="/docs/api" className="text-accent hover:underline">REST API</Link> uses an API key.</p>
+          <p>No AI app needed: the <Link href="/docs/cli" className="text-accent hover:underline">command line</Link> (<code className="font-mono text-ink">npx postsocial login</code>) takes JSON in and gives JSON out, and the <Link href="/docs/api" className="text-accent hover:underline">REST API</Link> uses an API key.</p>
         </Card>
       </div>
 

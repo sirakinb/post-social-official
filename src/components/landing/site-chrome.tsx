@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { Waitlist } from "@/components/landing/waitlist";
-import { ALTERNATIVES } from "@/lib/alternatives";
-import { COMPARISONS } from "@/lib/comparisons";
+import { CONNECT_APPS } from "@/lib/connect-apps";
 import { BETA_LOGIN, BETA_SIGNUP, signupOpen } from "@/lib/insforge/auth-rules";
 import { cn } from "@/lib/utils";
 
@@ -60,11 +59,57 @@ export function SiteHeader({ onLanding = false }: { onLanding?: boolean }) {
   );
 }
 
+// The footer's four columns. Every link is a page or section that exists today; a column
+// grows here as the site does. "Works with" is the short list of /docs/connect (CONNECT_APPS).
+const FOOTER_COLUMNS: { title: string; links: { label: string; href: string; more?: boolean }[] }[] = [
+  {
+    title: "Product",
+    links: [
+      { label: "How it works", href: "/#how-it-works" },
+      { label: "Features", href: "/#features" },
+      { label: "Platforms", href: "/#platforms" },
+      { label: "Comment to DM", href: "/#automations" },
+      { label: "Pricing", href: "/pricing" },
+      { label: "Changelog", href: "/changelog" },
+    ],
+  },
+  {
+    title: "Works with",
+    links: [
+      ...["claude", "chatgpt", "muse", "grok"].map((id) => ({ label: CONNECT_APPS.find((app) => app.id === id)!.name, href: `/docs/connect#${id}` })),
+      { label: "All apps", href: "/docs/connect", more: true },
+    ],
+  },
+  {
+    title: "Developers",
+    links: [
+      { label: "Docs", href: "/docs" },
+      { label: "Quickstart", href: "/docs/quickstart" },
+      { label: "REST API", href: "/docs/api" },
+      { label: "Agent tools", href: "/docs/tools" },
+      { label: "Command line", href: "/docs/cli" },
+    ],
+  },
+  {
+    title: "Resources",
+    links: [
+      { label: "Blog", href: "/blog" },
+      { label: "Free tools", href: "/tools" },
+      { label: "Skills", href: "/skills" },
+      { label: "Affiliates", href: "/affiliates" },
+      { label: "Compare", href: "/compare" },
+      { label: "Alternatives", href: "/alternatives" },
+    ],
+  },
+];
+
+// Two bands: where things are (the brand and four columns), then the small print. Compare and
+// Alternatives are one link each, to their directory pages, which list every page.
 export function SiteFooter() {
   return (
     <footer className="border-t border-white/[0.07]">
-      <div className="mx-auto flex max-w-6xl flex-col gap-8 px-5 py-10 sm:px-8 md:flex-row md:items-start md:justify-between">
-        <div>
+      <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-10 px-5 py-12 sm:px-8 md:grid-cols-4 lg:grid-cols-[1.5fr_repeat(4,1fr)]">
+        <div className="col-span-2 md:col-span-4 lg:col-span-1">
           <div className="flex items-center gap-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element -- tiny static svg */}
             <img src="/post-social-icon.svg" alt="" className="size-6 rounded-[7px]" />
@@ -72,35 +117,27 @@ export function SiteFooter() {
           </div>
           <p className="mt-3 max-w-xs text-sm text-[#FAF6F0]/45">Social media management for AI-native creators and operators.</p>
         </div>
-        <nav aria-label="Compare" className="flex shrink-0 flex-col items-start gap-3 text-sm text-[#FAF6F0]/65">
-          <p className="font-medium text-[#FAF6F0]">Compare</p>
-          {COMPARISONS.slice(0, 4).map(({ href, title }) => (
-            <Link key={href} href={href} className="hover:text-[#FAF6F0]">{title}</Link>
-          ))}
-          <Link href="/compare" className="text-[#FFC48A] hover:underline">All comparisons <span aria-hidden="true">→</span></Link>
-        </nav>
-        <nav aria-label="Alternatives" className="flex shrink-0 flex-col items-start gap-3 text-sm text-[#FAF6F0]/65">
-          <p className="font-medium text-[#FAF6F0]">Alternatives</p>
-          {ALTERNATIVES.slice(0, 4).map(({ href, title }) => (
-            <Link key={href} href={href} className="hover:text-[#FAF6F0]">{title}</Link>
-          ))}
-          <Link href="/alternatives" className="text-[#FFC48A] hover:underline">All alternatives <span aria-hidden="true">→</span></Link>
-        </nav>
-        <nav aria-label="Legal" className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm text-[#FAF6F0]/55">
-          <Link href="/docs" className="hover:text-[#FAF6F0]">Docs</Link>
-          <Link href="/blog" className="hover:text-[#FAF6F0]">Blog</Link>
-          <Link href="/tools" className="hover:text-[#FAF6F0]">Free tools</Link>
-          <Link href="/skills" className="hover:text-[#FAF6F0]">Skills</Link>
-          <Link href="/affiliates" className="hover:text-[#FAF6F0]">Affiliates</Link>
-          <Link href="/privacy" className="hover:text-[#FAF6F0]">Privacy</Link>
-          <Link href="/terms" className="hover:text-[#FAF6F0]">Terms</Link>
-          <Link href="/data-deletion" className="hover:text-[#FAF6F0]">Data deletion</Link>
-        </nav>
+        {FOOTER_COLUMNS.map(({ title, links }) => (
+          <nav key={title} aria-label={title} className="flex flex-col items-start gap-3 text-sm text-[#FAF6F0]/65">
+            <p className="font-medium text-[#FAF6F0]">{title}</p>
+            {links.map(({ label, href, more }) => (
+              <Link key={href} href={href} className={more ? "text-[#FFC48A] hover:underline" : "hover:text-[#FAF6F0]"}>
+                {label}{more && <span aria-hidden="true"> →</span>}
+              </Link>
+            ))}
+          </nav>
+        ))}
       </div>
-      <p className="mx-auto flex max-w-6xl flex-wrap gap-x-4 gap-y-1 px-5 pb-8 text-xs text-[#FAF6F0]/35 sm:px-8">
-        <span>© 2026 Pentridge Media. All rights reserved.</span>
-        <Link href="/changelog" className="hover:text-[#FAF6F0]/70">Changelog</Link>
-      </p>
+      <div className="border-t border-white/[0.07]">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-6 text-xs text-[#FAF6F0]/40 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+          <span>© 2026 Pentridge Media. All rights reserved.</span>
+          <nav aria-label="Legal" className="flex flex-wrap gap-x-5 gap-y-1">
+            <Link href="/terms" className="hover:text-[#FAF6F0]/75">Terms</Link>
+            <Link href="/privacy" className="hover:text-[#FAF6F0]/75">Privacy</Link>
+            <Link href="/data-deletion" className="hover:text-[#FAF6F0]/75">Data deletion</Link>
+          </nav>
+        </div>
+      </div>
     </footer>
   );
 }

@@ -1,7 +1,7 @@
 {
   "name": "postsocial",
   "version": "0.1.0",
-  "description": "Post Social from your terminal and AI agents: post, schedule and track social posts across Instagram, Facebook, Threads, YouTube and TikTok. JSON in, JSON out.",
+  "description": "Post Social from your terminal and AI agents: post, schedule and track social posts across Instagram, Facebook Pages, Threads, TikTok, YouTube, LinkedIn, Bluesky and X. JSON in, JSON out.",
   "type": "module",
   "bin": {
     "postsocial": "dist/postsocial.mjs"
@@ -13,7 +13,8 @@
   "engines": {
     "node": ">=20"
   },
-  "homepage": "https://www.postsocial.xyz",
+  "homepage": "https://www.postsocial.xyz/docs/cli",
+  "repository": { "type": "git", "url": "git+https://github.com/sirakinb/post-social-official.git", "directory": "cli" },
   "license": "MIT",
-  "keywords": ["social media", "scheduling", "instagram", "tiktok", "youtube", "threads", "facebook", "mcp", "ai agents", "cli"]
+  "keywords": ["social media", "scheduling", "instagram", "tiktok", "youtube", "threads", "facebook", "linkedin", "bluesky", "x", "mcp", "ai agents", "cli"]
 }

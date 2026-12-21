@@ -9,9 +9,7 @@ vi.mock("../waitlist-action", () => ({ joinWaitlist: vi.fn() }));
 
 it("links every alternatives page from the directory, the footer and the sitemap", () => {
   render(<AlternativesPage />);
-  const footer = within(screen.getByRole("navigation", { name: "Alternatives" }));
-  expect(footer.getByRole("link", { name: "All alternatives" })).toHaveAttribute("href", "/alternatives");
-  expect(footer.getByRole("link", { name: "Postiz alternatives" })).toHaveAttribute("href", "/alternatives/postiz");
+  expect(within(screen.getByRole("navigation", { name: "Resources" })).getByRole("link", { name: "Alternatives" })).toHaveAttribute("href", "/alternatives");
   const links = within(screen.getByRole("main")).getAllByRole("link");
   expect(links.map((link) => link.getAttribute("href"))).toEqual(ALTERNATIVES.map(({ href }) => href));
   expect([...links[0].querySelectorAll("img[data-logo]")].map((img) => img.getAttribute("src"))).toEqual(["/icons/schedulers/postiz.svg"]);

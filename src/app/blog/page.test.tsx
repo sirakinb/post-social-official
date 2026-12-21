@@ -28,6 +28,6 @@ describe("BlogPage", () => {
 
   it("is linked from the site's footer", () => {
     render(<BlogPage />);
-    expect(within(screen.getByRole("navigation", { name: "Legal" })).getByRole("link", { name: "Blog" })).toHaveAttribute("href", "/blog");
+    expect(within(screen.getByRole("navigation", { name: "Resources" })).getByRole("link", { name: "Blog" })).toHaveAttribute("href", "/blog");
   });
 });

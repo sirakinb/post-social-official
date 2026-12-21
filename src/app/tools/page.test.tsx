@@ -22,7 +22,7 @@ describe("FreeToolsPage", () => {
 
   it("is linked from the footer of the public site, and is in the sitemap", () => {
     render(<FreeToolsPage />);
-    expect(within(screen.getByRole("navigation", { name: "Legal" })).getByRole("link", { name: "Free tools" })).toHaveAttribute("href", "/tools");
+    expect(within(screen.getByRole("navigation", { name: "Resources" })).getByRole("link", { name: "Free tools" })).toHaveAttribute("href", "/tools");
     expect(PUBLIC_PATHS).toContain("/tools");
   });
 

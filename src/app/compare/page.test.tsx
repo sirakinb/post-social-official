@@ -9,9 +9,7 @@ vi.mock("../waitlist-action", () => ({ joinWaitlist: vi.fn() }));
 
 it("links every comparison from the directory and exposes the directory in the footer", () => {
   render(<ComparePage />);
-  const footer = within(screen.getByRole("navigation", { name: "Compare" }));
-  expect(footer.getByRole("link", { name: "All comparisons" })).toHaveAttribute("href", "/compare");
-  expect(footer.getByRole("link", { name: "Post Social vs. Postiz" })).toHaveAttribute("href", "/compare/postiz");
+  expect(within(screen.getByRole("navigation", { name: "Resources" })).getByRole("link", { name: "Compare" })).toHaveAttribute("href", "/compare");
   const links = within(screen.getByRole("main")).getAllByRole("link");
   expect(links.map((link) => link.getAttribute("href"))).toEqual(COMPARISONS.map(({ href }) => href));
   expect([...links[0].querySelectorAll("img[data-logo]")].map((img) => img.getAttribute("src"))).toEqual(["/post-social-icon.svg", "/icons/schedulers/postiz.svg"]);
