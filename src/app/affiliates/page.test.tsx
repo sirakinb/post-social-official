@@ -34,6 +34,6 @@ describe("AffiliatesPage", () => {
 
   it("links to the affiliate page from the footer", () => {
     render(<AffiliatesPage />);
-    expect(within(screen.getByRole("navigation", { name: "Legal" })).getByRole("link", { name: "Affiliates" })).toHaveAttribute("href", "/affiliates");
+    expect(within(screen.getByRole("navigation", { name: "Resources" })).getByRole("link", { name: "Affiliates" })).toHaveAttribute("href", "/affiliates");
   });
 });

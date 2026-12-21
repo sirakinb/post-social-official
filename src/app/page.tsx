@@ -225,6 +225,10 @@ export default function LandingPage() {
                     {item}
                   </li>
                 ))}
+                <li className="flex gap-2.5">
+                  <Check />
+                  <span>Prefer a terminal? <Link href="/docs/cli" className="underline decoration-white/30 underline-offset-4 hover:decoration-white/70">The command line tool</Link> does the same with <code className="whitespace-nowrap font-mono text-[13px] text-[#FAF6F0]">npx postsocial</code>.</span>
+                </li>
               </ul>
             </div>
             <Screen

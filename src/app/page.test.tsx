@@ -133,13 +133,26 @@ describe("LandingPage", () => {
   it("links to sign in, docs and the legal pages", () => {
     render(<LandingPage />);
     expect(screen.getAllByRole("link", { name: "Sign in" })[0]).toHaveAttribute("href", "/beta/login");
-    const legal = screen.getByRole("navigation", { name: "Legal" });
-    for (const [name, href] of [["Docs", "/docs"], ["Privacy", "/privacy"], ["Terms", "/terms"], ["Data deletion", "/data-deletion"]]) {
-      expect(within(legal).getByRole("link", { name })).toHaveAttribute("href", href);
-    }
-    // Fine print beside the copyright, not among the legal links.
-    expect(within(legal).queryByRole("link", { name: "Changelog" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Changelog" })).toHaveAttribute("href", "/changelog");
+    // The small print sits by itself in the bottom bar.
+    const legal = within(screen.getByRole("navigation", { name: "Legal" })).getAllByRole("link");
+    expect(legal.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["Terms", "/terms"], ["Privacy", "/privacy"], ["Data deletion", "/data-deletion"]]);
+    expect(within(screen.getByRole("navigation", { name: "Developers" })).getByRole("link", { name: "Docs" })).toHaveAttribute("href", "/docs");
+  });
+
+  it("groups the footer into four named columns", () => {
+    render(<LandingPage />);
+    const footer = within(screen.getByRole("contentinfo"));
+    const column = (name: string) => within(footer.getByRole("navigation", { name })).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")]);
+    expect(footer.getAllByRole("navigation").map((nav) => nav.getAttribute("aria-label"))).toEqual(["Product", "Works with", "Developers", "Resources", "Legal"]);
+    expect(column("Product")).toEqual([["How it works", "/#how-it-works"], ["Features", "/#features"], ["Platforms", "/#platforms"], ["Comment to DM", "/#automations"], ["Pricing", "/pricing"], ["Changelog", "/changelog"]]);
+    // Each app leads to its own setup steps on the connect page.
+    expect(column("Works with")).toEqual([["Claude", "/docs/connect#claude"], ["ChatGPT", "/docs/connect#chatgpt"], ["Meta Muse", "/docs/connect#muse"], ["Grok", "/docs/connect#grok"], ["All apps →", "/docs/connect"]]);
+    expect(column("Developers")).toEqual([["Docs", "/docs"], ["Quickstart", "/docs/quickstart"], ["REST API", "/docs/api"], ["Agent tools", "/docs/tools"], ["Command line", "/docs/cli"]]);
+    expect(column("Resources")).toEqual([["Blog", "/blog"], ["Free tools", "/tools"], ["Skills", "/skills"], ["Affiliates", "/affiliates"], ["Compare", "/compare"], ["Alternatives", "/alternatives"]]);
+    // Single comparison pages are reached through their directory, not listed here.
+    expect(footer.queryByRole("link", { name: /Postiz/ })).toBeNull();
+    // Every section link has a section to land on.
+    for (const [, href] of column("Product").filter(([, href]) => href!.startsWith("/#"))) expect(document.getElementById(href!.slice(2))).not.toBeNull();
   });
 
   it("every waitlist button opens the form, and Escape closes it", () => {

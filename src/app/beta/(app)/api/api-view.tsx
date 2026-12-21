@@ -76,14 +76,14 @@ export function ApiView(props: { workspaceId: string; role: string; apps: AiApp[
     },
     hermes: { label: "Hermes", help: "Add this to ~/.hermes/config.yaml, then run /reload-mcp. Hermes prints a link to approve Post Social the first time.", code: `mcp_servers:\n  ${props.serverName}:\n    url: "${props.mcpUrl}"\n    auth: oauth` },
     openclaw: { label: "OpenClaw", help: "Run both lines; the second opens your browser to approve.", code: `openclaw mcp add ${props.serverName} --url ${props.mcpUrl} --transport streamable-http --auth oauth\nopenclaw mcp login ${props.serverName}` },
-    cli: { label: "CLI", help: "For scripts and terminals. JSON in, JSON out.", code: "npx postsocial login\nnpx postsocial list-social-accounts --pretty" },
+    cli: { label: "CLI", help: "No AI app needed. Run these in a terminal: the first opens your browser to sign in, the second lists your accounts. Everything your AI agent can do is a command here too, and results come back as JSON.", code: "npx postsocial login\nnpx postsocial list-social-accounts --pretty" },
   } as const;
 
   return (
     <div className="flex w-full max-w-[1100px] flex-col gap-7 px-4 sm:px-8 pb-14 pt-5">
       <div>
         <h1 className="m-0 text-lg font-medium">Connect your AI</h1>
-        <p className="mt-1 text-ps-muted">Connect Claude, ChatGPT, Codex, Grok and other AI apps, or your own code, and see who has access.</p>
+        <p className="mt-1 text-ps-muted">Connect Claude, ChatGPT, Codex, Grok and other AI apps, a terminal or your own code, and see who has access.</p>
       </div>
 
       {message && <p role={message.kind === "error" ? "alert" : "status"} className={cn("m-0 rounded-[10px] border px-3.5 py-2.5", message.kind === "error" ? "border-ps-failed/30 bg-ps-failed/[0.08] text-ps-failed-text" : "border-ps-line bg-ps-surface text-ps-muted")}>{message.text}</p>}
@@ -145,7 +145,7 @@ export function ApiView(props: { workspaceId: string; role: string; apps: AiApp[
                   ? <p className="m-0 text-xs text-ps-attention-text">Your Muse key is under API keys on this page. Copy it now; you won&apos;t see it again.</p>
                   : <button type="button" data-attr="create-muse-key" disabled={busy === "key"} onClick={onCreateMuseKey} className={cn(btn, "self-start")}>Create a key for Muse</button>
               )}
-              <span className="text-xs text-ps-subtle">Everything your AI does shows in Logs with its name. <a href="/docs" className="text-ps-plum-soft hover:text-ps-text">Full setup guide</a></span>
+              <span className="text-xs text-ps-subtle">Everything your AI does shows in Logs with its name. {client === "cli" ? <a href="/docs/cli" className="text-ps-plum-soft hover:text-ps-text">Every command</a> : <a href="/docs" className="text-ps-plum-soft hover:text-ps-text">Full setup guide</a>}</span>
             </div>
           </div>
         </section>
