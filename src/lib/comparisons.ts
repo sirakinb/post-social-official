@@ -9,4 +9,10 @@ export const COMPARISONS: { href: string; title: string; summary: string; logos:
     logos: ["Post Social", "Postiz"],
     summary: "Compare monthly costs for five and ten accounts, free access, supported networks, self-hosting, APIs and MCP.",
   },
+  {
+    href: "/compare/zernio",
+    title: "Post Social vs. Zernio",
+    logos: ["Post Social", "Zernio"],
+    summary: "Compare monthly costs for five, ten and twenty accounts, usage fees, supported networks, self-hosting, APIs and MCP.",
+  },
 ];
