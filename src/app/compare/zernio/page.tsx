@@ -4,10 +4,11 @@ import { BlogShell, JsonLd } from "@/components/blog/blog-parts";
 import { H2, Questions, Source, StartBand, pageJsonLd } from "@/components/compare/parts";
 import { Versus, type Row } from "@/components/compare/versus";
 import { SchedulerLogos } from "@/components/scheduler-logo";
+import { OUR_LIMITS } from "@/lib/buffer-facts";
 import { NETWORKS, ourPrice } from "@/lib/postiz-facts";
 import { AUTOMATION_PRICES, FREE_ACCOUNTS, X_PRICES, xPriceText } from "@/lib/pricing";
 import { SITE } from "@/lib/site";
-import { OUR_LIMITS, ZERNIO_CHECKED, ZERNIO_EXTRA_NETWORKS, ZERNIO_FREE_ACCOUNTS, ZERNIO_QUESTIONS, ZERNIO_SOURCES, ZERNIO_USAGE, zernioPrice } from "@/lib/zernio-facts";
+import { ZERNIO_CHECKED, ZERNIO_EXTRA_NETWORKS, ZERNIO_FREE_ACCOUNTS, ZERNIO_QUESTIONS, ZERNIO_SOURCES, ZERNIO_USAGE, zernioPrice } from "@/lib/zernio-facts";
 
 const PATH = "/compare/zernio";
 const NAME = "Post Social vs Zernio";

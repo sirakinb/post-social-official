@@ -50,9 +50,6 @@ export const ZERNIO_USAGE = {
   requestsPerMinutePaid: 600, // from 3 accounts
 } as const;
 
-// Post Social's limits, as listed on /docs/limits (src/app/docs/limits/page.tsx).
-export const OUR_LIMITS = { postsPerMonth: 3000, apiCallsPerDayFree: 5000, apiCallsPerDayPaid: 50000 } as const;
-
 // The networks Zernio publishes to that Post Social does not.
 export const ZERNIO_EXTRA_NETWORKS = "Pinterest, Google Business Profile, Telegram, Discord and Slack";
 
