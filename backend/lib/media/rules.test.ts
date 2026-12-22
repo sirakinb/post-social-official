@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_MEDIA_BYTES, STANDARD_FILE_BYTES, sizeLabel, importUrlProblem, isPrivateAddress, mediaTypeFor, mimeTypeFromName, planParts, safeFileName, storageKey, uploadProblem } from "./rules";
+import { MAX_MEDIA_BYTES, STANDARD_FILE_BYTES, sizeLabel, importUrlProblem, isPrivateAddress, linkMimeType, mediaTypeFor, mimeTypeFromName, planParts, safeFileName, storageKey, uploadProblem } from "./rules";
 
 describe("isPrivateAddress", () => {
   it.each([
@@ -126,5 +126,29 @@ describe("long file names (ReDoS)", () => {
   it("refuses names longer than 255 characters before anything else", () => {
     expect(uploadProblem({ fileName: `${"a".repeat(256)}.png`, mimeType: "image/png", sizeBytes: 10 })).toMatch(/at most 255 characters/);
     expect(uploadProblem({ fileName: `${"a".repeat(200)}.png`, mimeType: "image/png", sizeBytes: 10 })).toBeNull();
+  });
+});
+
+describe("linkMimeType", () => {
+  const github = "https://raw.githubusercontent.com/someone/videos/main/clip.mp4?token=ABC.DEF";
+
+  it("goes by the name when the website only says it is some file, as GitHub does for videos", () => {
+    expect(linkMimeType("application/octet-stream", "clip.mp4", github)).toBe("video/mp4");
+    expect(linkMimeType("binary/octet-stream; charset=binary", "IMG_0001.MOV", "https://example.com/1")).toBe("video/quicktime");
+    expect(linkMimeType("", "photo.png", "https://example.com/1")).toBe("image/png");
+  });
+
+  it("uses the link's own ending when the file was given a name without one", () => {
+    expect(linkMimeType("application/octet-stream", "Monday-video", github)).toBe("video/mp4");
+  });
+
+  it("believes a website that does say what the file is", () => {
+    expect(linkMimeType("video/webm", "clip.mp4", github)).toBe("video/webm");
+    expect(linkMimeType("text/html; charset=utf-8", "clip.mp4", github)).toBe("text/html");
+  });
+
+  it("stays unknown when nothing says what the file is", () => {
+    expect(mediaTypeFor(linkMimeType("application/octet-stream", "report.zip", "https://example.com/report.zip"))).toBeNull();
+    expect(mediaTypeFor(linkMimeType("", "imported-file", "https://example.com/"))).toBeNull();
   });
 });
