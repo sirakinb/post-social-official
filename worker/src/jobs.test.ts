@@ -179,6 +179,31 @@ describe("runNextJob", () => {
         expect(calls.some((c) => c.query.includes("SET status = 'ready'"))).toBe(true);
       });
 
+      it("brings in a video the website only calls some file, as GitHub does", async () => {
+        const { deps, calls } = start();
+        const storage = withStorage(deps);
+        const types: string[] = [];
+        deps.r2.createMultipartUpload = async (_key: string, type: string) => (types.push(type), "up1");
+        deps.relayImport = {
+          inspect: async () => ({ ...found, size: 5 * MB, content_type: "application/octet-stream" }),
+          parts: async (input) => ({ status: "copied", parts: input.parts.map((p) => ({ part_number: p.part_number, etag: '"e"' })) }),
+        };
+        await runNextJob(deps);
+        expect(failure(calls)).toBeUndefined();
+        expect(types).toEqual(["video/mp4"]);
+        expect(storage.completed).toHaveLength(1);
+        expect(calls.some((c) => c.query.includes("SET status = 'ready'"))).toBe(true);
+      });
+
+      it("still refuses a web page, before anything is stored", async () => {
+        const { deps, calls } = start();
+        const storage = withStorage(deps);
+        deps.relayImport = { inspect: async () => ({ ...found, content_type: "text/html; charset=utf-8" }), parts: async () => ({ status: "copied", parts: [] }) };
+        await runNextJob(deps);
+        expect(failure(calls)).toMatch(/^The link is not a supported video or image\./);
+        expect(storage.signed).toEqual([]);
+      });
+
       it("asks again for the parts a call didn't get to", async () => {
         const { deps } = start();
         const storage = withStorage(deps);
@@ -227,6 +252,45 @@ describe("runNextJob", () => {
         await runNextJob(deps);
         expect(storage.signed).toEqual([]);
         expect(failure(calls)).toBe("Files imported from a link can be at most 1 GB. Upload a larger file from the web app or the CLI instead.");
+      });
+    });
+
+    describe("without the relay, from a website that only calls it some file", () => {
+      const clip = { ok: true as const, mimeType: "video/mp4", mediaType: "video" as const, width: 1080, height: 1920, durationSeconds: 30 };
+      const github = "https://raw.githubusercontent.com/someone/videos/main/clip.mp4?token=ABC";
+
+      function downloading(probe: WorkerDeps["probe"]) {
+        const fake = fakeDeps(importJob, probe, { sourceUrl: github });
+        const sql = fake.deps.sql;
+        fake.deps.sql = (async (query: string, params: unknown[] = []) => {
+          const rows = await sql(query, params);
+          return query.includes("UPDATE public.media_assets SET mime_type") ? [{ id: "a1" }] : rows;
+        }) as WorkerDeps["sql"];
+        const types: string[] = [];
+        Object.assign(fake.deps.r2, {
+          createMultipartUpload: async (_key: string, type: string) => (types.push(type), "up1"),
+          uploadPart: async () => '"e1"',
+          completeMultipartUpload: async () => undefined,
+          abortMultipartUpload: async () => undefined,
+        });
+        fake.deps.download = async () => ({ response: new Response("bytes", { headers: { "content-type": "application/octet-stream" } }), close: async () => {} }) as unknown as Awaited<ReturnType<WorkerDeps["download"]>>;
+        return { ...fake, types };
+      }
+
+      it("brings in the video its name says it is", async () => {
+        const { deps, calls, types } = downloading(async () => clip);
+        await runNextJob(deps);
+        expect(failure(calls)).toBeUndefined();
+        expect(types).toEqual(["video/mp4"]);
+        expect(calls.some((c) => c.query.includes("SET status = 'ready'"))).toBe(true);
+      });
+
+      it("still fails, and removes, a file that only has a video's name", async () => {
+        const reason = "This file is not a supported video or image.";
+        const { deps, calls, deleted } = downloading(async () => ({ ok: false, reason }));
+        await runNextJob(deps);
+        expect(failure(calls)).toBe(reason);
+        expect(deleted).toEqual(["ws/media/a1/clip.mp4"]);
       });
     });
 
