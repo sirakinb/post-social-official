@@ -45,6 +45,18 @@ export function mimeTypeFromName(fileName: string): string {
   return BY_EXTENSION[fileName.split(".").pop()?.toLowerCase() ?? ""] ?? "";
 }
 
+// What a website says when it doesn't know what a file is. GitHub says it of every video.
+const GENERIC_TYPES = new Set(["", "application/octet-stream", "binary/octet-stream"]);
+
+// The type of a file behind a link: what the website says, or, when it only says "some
+// file", what the file's name or the link suggests. Once the file is in, it is checked for
+// what it really is either way. A website that names another type (a web page) is believed.
+export function linkMimeType(contentType: string, fileName: string, url: string): string {
+  const said = normalizeMimeType(contentType);
+  if (!GENERIC_TYPES.has(said)) return said;
+  return mimeTypeFromName(fileName) || mimeTypeFromName(new URL(url).pathname) || said;
+}
+
 export const UPLOAD_LINK_SECONDS = 60 * 60; // presigned part URLs live for an hour
 
 // R2 multipart rules: parts are 5 MiB to 5 GiB (the last may be smaller), at most 10,000.
