@@ -3,7 +3,7 @@ import type { R2 } from "../../backend/lib/media/r2";
 import type { Sql } from "../../backend/lib/media/service";
 import type { ProbeOutcome } from "../../backend/lib/media/probe-result";
 import { fileLimit, overFileLimit } from "../../backend/lib/media/file-limit";
-import { IMAGE_TOO_LARGE, IMPORT_TOO_LARGE, STANDARD_FILE_BYTES, UPLOAD_LINK_SECONDS, mediaTypeFor, normalizeMimeType, partLength, planParts, type MediaType } from "../../backend/lib/media/rules";
+import { IMAGE_TOO_LARGE, IMPORT_TOO_LARGE, STANDARD_FILE_BYTES, UPLOAD_LINK_SECONDS, linkMimeType, mediaTypeFor, partLength, planParts, type MediaType } from "../../backend/lib/media/rules";
 import type { RelayImport } from "./publish/relay";
 import { ImportError, type Download } from "./safe-fetch";
 
@@ -177,7 +177,7 @@ async function importViaRelay(deps: WorkerDeps, job: Job, asset: Asset): Promise
   const found = await relay.inspect(asset.source_url!).catch(() => null);
   if (!found || found.status !== "ok" || !found.ranges || !found.size) return false;
   const size = found.size;
-  const mimeType = normalizeMimeType(found.content_type);
+  const mimeType = linkMimeType(found.content_type, asset.file_name, asset.source_url!);
   const mediaType = mediaTypeFor(mimeType);
   if (!mediaType) throw new ImportError(UNSUPPORTED_LINK);
   const tooLarge = overFileLimit(await fileLimit(deps.sql, job.workspace_id), size);
@@ -243,7 +243,7 @@ async function runImport(deps: WorkerDeps, job: Job, asset: Asset) {
   try {
     download = await deps.download(asset.source_url, controller.signal);
     const { response } = download;
-    const mimeType = normalizeMimeType(response.headers.get("content-type") ?? "");
+    const mimeType = linkMimeType(response.headers.get("content-type") ?? "", asset.file_name, asset.source_url);
     const mediaType = mediaTypeFor(mimeType);
     if (!mediaType) {
       throw new ImportError(UNSUPPORTED_LINK);

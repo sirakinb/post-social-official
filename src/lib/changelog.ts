@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-22T13:05:00-05:00",
+    kind: "Fixed",
+    title: "Videos import from GitHub links",
+    body: "Bringing in a video from a link failed when the website didn't say the file was a video. GitHub does this with every video it hosts. When a website doesn't say, Post Social now goes by the file's name, then checks the file itself once it has arrived. This applies to the Media page and to your AI agent.",
+  },
+  {
     at: "2026-12-20T19:42:00-05:00",
     kind: "New",
     title: "Post Social from your terminal",
