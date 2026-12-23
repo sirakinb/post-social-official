@@ -9,6 +9,7 @@ import { PlatformCardIcon } from "@/components/platform-logos";
 import { Card, CardHeader } from "@/components/beta/ui";
 import { cn } from "@/lib/utils";
 import { InfoTip } from "@/components/beta/info-tip";
+import { LinkPending } from "@/components/beta/link-pending";
 import { CADENCE_LABELS, FORMAT_LABELS, PLATFORM_COLORS, POST_SORTS, TABS, count, listOf, localSlot, percent, resultsOf, signed, versus, viewLength, watchTime, type Tab } from "@/lib/beta/analytics-view";
 import { ChartTip, FollowerLine, WeekBars, useScrub, type WeekBar } from "./charts";
 import type { Dashboard } from "../../../../../backend/lib/analytics-dashboard";
@@ -39,7 +40,7 @@ function useEarlierRange(days: number, start: string | undefined, end: string | 
 }
 const localTime = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 // What an engagement rate is, said the same way wherever it's explained.
-const RATE = "A post's engagement rate is its likes, comments, shares, reposts and saves divided by the followers its account had when it went out. For several posts together it is their engagements added up, divided by the followers they went out to, so a post on a big account counts for more than one on a small account.";
+const RATE = "A post's engagement rate is its likes, comments, shares, reposts, quotes and saves divided by the followers its account had when it went out. For several posts together it is their engagements added up, divided by the followers they went out to, so a post on a big account counts for more than one on a small account.";
 // The platforms whose accounts count only the posts made in Post Social: their other posts
 // aren't read (LinkedIn shares no list of a profile's posts with apps; X is read only for
 // workspaces with a card).
@@ -49,6 +50,7 @@ const madeHereNote = (accounts: Account[]) => {
   const platforms = madeHereOnly(accounts);
   return platforms.length ? ` On ${listOf(platforms)}, only posts made in Post Social are counted.` : "";
 };
+const posted = (n: number) => `${count(n)} post${n === 1 ? "" : "s"}`;
 const handleOf = (handle: string | null) => (handle ? `@${handle.replace(/^@/, "")}` : null);
 
 // The period a card's numbers cover, on the right of its header: still in view after scrolling
@@ -56,6 +58,24 @@ const handleOf = (handle: string | null) => (handle ? `@${handle.replace(/^@/, "
 function Period({ days }: { days: number }) {
   return <span className="flex-none text-[11px] text-ps-subtle">Last {days} days</span>;
 }
+
+// A table's column title with its explanation behind the same "i" as everything else on the
+// page, so a phone can open it too (a title attribute only answers to a mouse).
+function Column({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <th scope="col" aria-label={label} className="px-3 py-2 text-right font-medium">
+      <span className="inline-flex items-center gap-1 whitespace-nowrap">
+        {label}
+        <InfoTip label={`${label} column`} align="right">{children}</InfoTip>
+      </span>
+    </th>
+  );
+}
+
+// Accounts in a sentence, the first few of them, by platform and handle: people often use the
+// same name and handle everywhere.
+const accountNames = (list: Account[]) =>
+  listOf([...list.slice(0, 3).map((a) => `${a.platform_name} (${handleOf(a.handle) ?? a.name})`), ...(list.length > 3 ? [`${list.length - 3} more`] : [])]);
 
 // An account as it's named everywhere on the page: logo, name and handle, so two accounts
 // with the same name can be told apart.
@@ -90,6 +110,7 @@ export function AnalyticsView(props: {
   const inBrowser = useInBrowser();
   const range = useRange(data.days, data.period_start, data.period_end);
   const manageIn = props.manageIn ?? null;
+  const picked = data.platforms.find((p) => p.platform === query.platform);
   const href = (next: Record<string, string | null>) => {
     const q = new URLSearchParams(query);
     for (const [key, value] of Object.entries(next)) {
@@ -107,9 +128,10 @@ export function AnalyticsView(props: {
             key={t.id}
             href={href({ tab: t.id === "overview" ? null : t.id })}
             aria-current={t.id === tab ? "page" : undefined}
-            className={cn("-mb-px border-b-2 pb-2.5", t.id === tab ? "border-ps-plum font-medium text-ps-text" : "border-transparent text-ps-muted hover:text-ps-text")}
+            className={cn("relative -mb-px border-b-2 pb-2.5", t.id === tab ? "border-ps-plum font-medium text-ps-text" : "border-transparent text-ps-muted hover:text-ps-text")}
           >
             {t.label}
+            <LinkPending />
           </Link>
         ))}
       </nav>
@@ -130,10 +152,25 @@ export function AnalyticsView(props: {
       </p>
 
       <div className="mt-4 flex flex-col gap-4">
-        {tab === "overview" && <Overview data={data} topPosts={props.topPosts} showSources={showSources} manageIn={manageIn} handles={handles} />}
-        {tab === "posts" && <PostsTab total={props.postCount} posts={props.posts} sort={query.sort ?? "newest"} href={href} showSources={showSources} manageIn={manageIn} handles={handles} days={data.days} except={madeHereNote(data.accounts)} />}
-        {tab === "growth" && <Growth data={data} />}
-        {tab === "best-times" && <BestTimes data={data} onePlatform={Boolean(query.platform) || data.platforms.length < 2} />}
+        {/* No accounts and no posts: every tab says why, and what to do about it. */}
+        {data.accounts.length === 0 && props.postCount === 0 ? (
+          <Card>
+            <Empty>
+              {picked ? (
+                <>No {picked.platform_name} account connected. <Link href={href({ platform: null })} className="text-ps-plum-soft hover:text-ps-text">Show all platforms</Link> or <Link href="/beta/accounts" className="text-ps-plum-soft hover:text-ps-text">connect one</Link>.</>
+              ) : (
+                <>No accounts with stats yet. <Link href="/beta/accounts" className="text-ps-plum-soft hover:text-ps-text">Connect an account</Link> and post: numbers appear a few minutes after a post goes live.</>
+              )}
+            </Empty>
+          </Card>
+        ) : (
+          <>
+            {tab === "overview" && <Overview data={data} topPosts={props.topPosts} showSources={showSources} manageIn={manageIn} handles={handles} />}
+            {tab === "posts" && <PostsTab total={props.postCount} posts={props.posts} sort={query.sort ?? "newest"} href={href} showSources={showSources} manageIn={manageIn} handles={handles} days={data.days} except={madeHereNote(data.accounts)} />}
+            {tab === "growth" && <Growth data={data} />}
+            {tab === "best-times" && <BestTimes data={data} onePlatform={Boolean(query.platform) || data.platforms.length < 2} />}
+          </>
+        )}
       </div>
 
       {data.updated_at && (
@@ -147,8 +184,9 @@ export function AnalyticsView(props: {
 
 function FilterChip({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
   return (
-    <Link href={href} aria-current={active ? "page" : undefined} className={cn("inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs", active ? "border-ps-line-strong bg-ps-segment text-ps-text" : "border-ps-line text-ps-muted hover:text-ps-text")}>
+    <Link href={href} aria-current={active ? "page" : undefined} className={cn("relative inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs", active ? "border-ps-line-strong bg-ps-segment text-ps-text" : "border-ps-line text-ps-muted hover:text-ps-text")}>
       {children}
+      <LinkPending className="inset-x-3" />
     </Link>
   );
 }
@@ -168,6 +206,8 @@ function Overview({ data, topPosts, showSources, manageIn, handles }: { data: An
   // started being counted inside it.
   const counted = data.accounts.filter((a) => a.followers !== null);
   const tracked = counted.some((a) => a.change_in_period !== null || a.change_since_start !== null);
+  // Accounts with no count are left out of the total, so the tile says how many it covers.
+  const uncounted = data.accounts.filter((a) => a.followers === null);
   const allNew = counted.length > 0 && counted.every((a) => a.change_in_period === null);
   const followerNote = !tracked || s.follower_change === null
     ? `Today, across ${counted.length === 1 ? "1 account" : `${counted.length} accounts`}`
@@ -196,13 +236,13 @@ function Overview({ data, topPosts, showSources, manageIn, handles }: { data: An
   };
   const stillCounting = c ? " The newest posts are still collecting engagement, so a short period can read a little low." : "";
 
-  const tiles: Array<{ label: string; value: string; note: string; info: string; moved?: ReturnType<typeof moved> }> = [];
-  if (s.engagement_rate !== null) tiles.push({ label: "Engagement rate", value: percent(s.engagement_rate), note: `Across posts from ${span}`, info: `${RATE} This covers the posts published in ${span}.${basis("engagement_rate")}${stillCounting}`, moved: moved("engagement_rate") });
-  tiles.push({ label: "Engagements", value: count(s.engagements), note: `On posts from ${span}`, info: `Likes, comments, shares, reposts and saves on posts published in ${span}, counted up to now.${basis("engagements")}${stillCounting}`, moved: moved("engagements") });
-  if (s.followers !== null) tiles.push({ label: "Followers", value: count(s.followers), note: followerNote, info: `Followers on your connected accounts today, added up. The change is how many were gained or lost in ${span}. An account connected during that time counts from its first day.` });
+  const tiles: Array<{ label: string; value: string; note: string; covers?: string; info: string; moved?: ReturnType<typeof moved> }> = [];
+  if (s.engagement_rate !== null) tiles.push({ label: "Engagement rate", value: percent(s.engagement_rate), note: `From ${s.rated_posts < s.posts ? `${count(s.rated_posts)} of ${posted(s.posts)}` : posted(s.posts)} in ${span}`, info: `${RATE} This covers the posts published in ${span}.${s.rated_posts < s.posts ? " Posts with no numbers yet, or on an account with no follower count, have no rate and are left out." : ""}${basis("engagement_rate")}${stillCounting}`, moved: moved("engagement_rate") });
+  tiles.push({ label: "Engagements", value: count(s.engagements), note: `On posts from ${span}`, info: `Likes, comments, shares, reposts, quotes and saves on posts published in ${span}, counted up to now.${basis("engagements")}${stillCounting}`, moved: moved("engagements") });
+  if (s.followers !== null) tiles.push({ label: "Followers", value: count(s.followers), note: followerNote, covers: uncounted.length ? `Covers ${counted.length} of ${data.accounts.length} accounts` : undefined, info: `Followers on your connected accounts today, added up.${uncounted.length ? ` Left out, because there is no count for ${uncounted.length === 1 ? "it" : "them"}: ${accountNames(uncounted)}.` : ""} The change is how many were gained or lost in ${span}. An account connected during that time counts from its first day.` });
   tiles.push({ label: "Posts", value: count(s.posts), note: `Published in ${span}`, info: `Every post on your connected accounts in this time, including posts made outside Post Social.${madeHereNote(data.accounts)}${basis("posts")}`, moved: moved("posts") });
   if (s.views !== null) tiles.push({ label: "Views", value: count(s.views), note: `On posts from ${span}`, info: `Views of posts published in ${span}, on the platforms that report views.${basis("views")}${stillCounting}`, moved: moved("views") });
-  if (s.reach !== null) tiles.push({ label: "Reach", value: count(s.reach), note: "People who saw each post, added up", info: `How many people saw each post, added up across posts. Someone who saw two posts is counted twice.${basis("reach")}`, moved: moved("reach") });
+  if (s.reach !== null) tiles.push({ label: "Reach", value: count(s.reach), note: `On posts from ${span}`, info: `How many people saw each post published in ${span}, added up across posts. Someone who saw two posts is counted twice.${basis("reach")}`, moved: moved("reach") });
 
   // Which accounts a comparison leaves out, or why there is none.
   // Two different reasons, and only one of them is fixed by waiting.
@@ -219,16 +259,6 @@ function Overview({ data, topPosts, showSources, manageIn, handles }: { data: An
       ? `No comparison with ${before} yet: no account's numbers go back that far.`
       : null;
 
-  if (s.posts === 0 && !data.accounts.length) {
-    return (
-      <Card>
-        <Empty>
-          No accounts with stats yet. <Link href="/beta/accounts" className="text-ps-plum-soft hover:text-ps-text">Connect an account</Link> and post: numbers appear a few minutes after a post goes live.
-        </Empty>
-      </Card>
-    );
-  }
-
   return (
     <>
       <div className={cn("grid gap-3 sm:grid-cols-2", tiles.length > 5 ? "lg:grid-cols-6" : "lg:grid-cols-5")}>
@@ -241,6 +271,7 @@ function Overview({ data, topPosts, showSources, manageIn, handles }: { data: An
             <p className="mt-1 text-2xl font-semibold tabular-nums text-ps-text">{t.value}</p>
             {t.moved && <p className={cn("mt-1 text-[11px]", t.moved.tone === "up" ? "text-ps-live-text" : t.moved.tone === "down" ? "text-ps-failed-text" : "text-ps-muted")}>{t.moved.text}</p>}
             <p className="mt-1 text-[11px] text-ps-subtle">{t.note}</p>
+            {t.covers && <p className="mt-0.5 text-[11px] text-ps-subtle">{t.covers}</p>}
           </Card>
         ))}
       </div>
@@ -264,8 +295,8 @@ function Overview({ data, topPosts, showSources, manageIn, handles }: { data: An
 
       {data.accounts.some((a) => a.insights) && (
         <Card>
-          <CardHeader title="Account activity" info={`What each platform counted for the whole account in ${span}: everything it posted, including posts made outside Post Social. Reach is people per day on average, because the same person can be reached on several days.`} action={<Period days={data.days} />} />
-          <AccountActivity accounts={data.accounts.filter((a) => a.insights)} days={data.days} notListed={[...new Set(data.accounts.filter((a) => !a.insights && !data.accounts.some((b) => b.platform === a.platform && b.insights)).map((a) => a.platform_name))]} />
+          <CardHeader title="Account activity" info={`What each platform counted for the whole account in ${span}: everything that happened on it in those days, on posts of any age, including posts made outside Post Social. Reach is people per day on average, because the same person can be reached on several days.`} action={<Period days={data.days} />} />
+          <AccountActivity accounts={data.accounts.filter((a) => a.insights)} days={data.days} start={data.period_start} end={data.period_end} missing={data.accounts.filter((a) => !a.insights)} />
         </Card>
       )}
 
@@ -403,15 +434,15 @@ export function AccountTable({ accounts, showSources, days = 30, today }: { acco
   const old = (asOf: string | null) => Boolean(today && asOf && Date.parse(today) - Date.parse(asOf) > 2 * 86_400_000);
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[640px] text-[13px]">
+      <table className="w-full min-w-[740px] text-[13px]">
         <thead>
           <tr className="text-left text-xs text-ps-subtle">
             <th className="px-4 py-2 font-medium">Account</th>
-            <th className="px-3 py-2 text-right font-medium" title="How many follow the account today">Followers</th>
-            <th className="px-3 py-2 text-right font-medium" title={`Followers gained or lost in the last ${days} days, or since counting started when that is more recent`}>Follower change</th>
-            <th className="px-3 py-2 text-right font-medium" title={`Posts published in the last ${days} days`}>Posts</th>
-            <th className="px-3 py-2 text-right font-medium" title="Likes, comments, shares and saves on those posts">Engagements</th>
-            <th className="px-3 py-2 text-right font-medium" title="Engagements divided by followers, averaged over those posts">Engagement rate</th>
+            <Column label="Followers">The latest count: today&apos;s, unless a date is shown under it.</Column>
+            <Column label="Follower change">Followers gained or lost in the last {days} days, or since counting started when that is more recent.</Column>
+            <Column label="Posts">Posts published in the last {days} days.</Column>
+            <Column label="Engagements">Likes, comments, shares, reposts, quotes and saves on those posts, counted up to now.</Column>
+            <Column label="Engagement rate">Those engagements divided by the followers the posts went out to.</Column>
             {showSources && <th className="px-3 py-2 text-right font-medium">Data</th>}
           </tr>
         </thead>
@@ -442,7 +473,10 @@ export function AccountTable({ accounts, showSources, days = 30, today }: { acco
                   {a.only_made_here && <span className="block text-[11px] text-ps-subtle">made in Post Social</span>}
                 </td>
                 <td className="px-3 py-2.5 text-right tabular-nums text-ps-text">{count(a.engagements)}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums text-ps-text">{a.engagement_rate !== null ? percent(a.engagement_rate) : ""}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-ps-text">
+                  {a.engagement_rate !== null ? percent(a.engagement_rate) : ""}
+                  {a.engagement_rate !== null && a.rated_posts < a.posts && <span className="block text-[11px] text-ps-subtle">from {count(a.rated_posts)} of {posted(a.posts)}</span>}
+                </td>
                 {showSources && <td className="px-3 py-2.5 text-right text-[11px] text-ps-muted">{a.source ? SOURCE_LABELS[a.source as keyof typeof SOURCE_LABELS] : ""}</td>}
               </tr>
             );
@@ -461,42 +495,63 @@ export function AccountTable({ accounts, showSources, days = 30, today }: { acco
 // What each account did as a whole over the period, from the platform's own account numbers:
 // views and interactions added up, reach as a daily average, profile visits, and for YouTube
 // how long its videos were watched and the subscribers it gained.
-function AccountActivity({ accounts, days, notListed = [] }: { accounts: Account[]; days: number; notListed?: string[] }) {
+// Only Instagram, Facebook, Threads and YouTube give an account's own numbers to apps. An
+// account on one of them with none is waiting for its first ones, which is a different thing.
+const GIVES_ACCOUNT_NUMBERS: Platform[] = ["instagram", "facebook", "threads", "youtube"];
+
+// Which days an account's numbers cover, when that isn't the whole period. Yesterday is the
+// newest day any platform has finished counting.
+function countedDays(insights: NonNullable<Account["insights"]>, start: string, end: string) {
+  const at = (iso: string) => Date.parse(iso) / 86_400_000;
+  const late = at(end) - at(insights.until) > 1;
+  if (insights.since > start) return late ? `Counted ${day(insights.since)} to ${day(insights.until)}` : `Counted since ${day(insights.since)}`;
+  if (late) return `Counted up to ${day(insights.until)}`;
+  const span = at(insights.until) - at(insights.since) + 1;
+  return insights.days < span ? `${insights.days} of ${span} days counted` : null;
+}
+
+function AccountActivity({ accounts, days, start, end, missing }: { accounts: Account[]; days: number; start: string; end: string; missing: Account[] }) {
+  const notListed = [...new Set(missing.filter((a) => !GIVES_ACCOUNT_NUMBERS.includes(a.platform)).map((a) => a.platform_name))];
+  const waiting = missing.filter((a) => GIVES_ACCOUNT_NUMBERS.includes(a.platform));
   const shown = (key: "views" | "reach_per_day" | "profile_views" | "interactions" | "watch_minutes" | "subscribers_gained") => accounts.some((a) => a.insights?.[key] !== null && a.insights?.[key] !== undefined);
   const columns = ([
     { key: "views", label: "Views", title: "Times the account's posts and profile were seen" },
     { key: "reach_per_day", label: "Reach per day", title: "People reached on an average day" },
     { key: "profile_views", label: "Profile visits", title: "Visits to the account's profile" },
-    { key: "interactions", label: "Interactions", title: "Likes, comments, shares, saves and replies on everything the account posted" },
+    { key: "interactions", label: "Interactions", title: "Likes, comments, shares, saves and replies in these days, on posts of any age. Engagements counts only the posts published in these days, up to now, so the two differ." },
     { key: "watch_minutes", label: "Watch time", title: "How long the channel's videos were watched (YouTube)" },
     { key: "subscribers_gained", label: "New subscribers", title: "Subscribers the channel gained (YouTube). The ones it lost are not taken off." },
   ] as const).filter((c) => shown(c.key));
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[560px] text-[13px]">
+      <table className="w-full min-w-[680px] text-[13px]">
         <thead>
           <tr className="text-left text-xs text-ps-subtle">
             <th className="px-4 py-2 font-medium">Account</th>
-            {columns.map((c) => <th key={c.key} className="px-3 py-2 text-right font-medium" title={c.title}>{c.label}</th>)}
+            {columns.map((c) => <Column key={c.key} label={c.label}>{c.title}</Column>)}
           </tr>
         </thead>
         <tbody className="divide-y divide-ps-fg/[0.06]">
-          {accounts.map((a) => (
+          {accounts.map((a) => {
+            const covered = a.insights ? countedDays(a.insights, start, end) : null;
+            return (
             <tr key={a.id}>
               <td className="px-4 py-2.5">
-                <AccountLabel account={a} note={a.insights && a.insights.days < days ? <span className="block text-[11px] text-ps-subtle">Counted since {day(a.insights.since)}</span> : null} />
+                <AccountLabel account={a} note={covered ? <span className="block text-[11px] text-ps-subtle">{covered}</span> : null} />
               </td>
               {columns.map((c) => {
                 const value = a.insights?.[c.key];
                 return <td key={c.key} className="px-3 py-2.5 text-right tabular-nums text-ps-text">{value !== null && value !== undefined ? (c.key === "watch_minutes" ? watchTime(value) : count(value)) : ""}</td>;
               })}
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
       <p className="px-4 pb-3 pt-1 text-[11px] text-ps-subtle">
-        Everything the account posted, including posts made outside Post Social. Counted by each platform.
+        Everything that happened on the account in the last {days} days, on posts of any age, as each platform counts it.
         {notListed.length > 0 && <> Not listed: {listOf(notListed)}. Post Social gets no whole-account numbers from {notListed.length === 1 ? "it" : "them"}.</>}
+        {waiting.length > 0 && <> Nothing received yet for {accountNames(waiting)}.</>}
       </p>
     </div>
   );
@@ -517,7 +572,7 @@ function AudienceCard({ account: a }: { account: Account }) {
   const parts = AUDIENCE_PARTS.filter((p) => a.audience?.[p.key]?.length);
   return (
     <li className={cn("bg-ps-surface p-4", ALONE_IN_ROW.lg)}>
-      <AccountLabel account={a} />
+      <AccountLabel account={a} note={<span className="block text-[11px] text-ps-subtle">{a.platform === "youtube" ? "Viewers, last 90 days" : "Followers, as of now"}</span>} />
       <div className="mt-3 grid gap-4 sm:grid-cols-2">
         {parts.map((p) => {
           const list = a.audience![p.key]!.slice(0, 5);
@@ -558,7 +613,7 @@ function PostsTab({ total, posts, sort, href, showSources, manageIn, handles, da
           <nav aria-label="Sort" className="flex items-center gap-3 text-xs">
             <span className="text-ps-subtle">Sort by</span>
             {POST_SORTS.map((s) => (
-              <Link key={s.id} href={href({ sort: s.id === "newest" ? null : s.id })} aria-current={s.id === sort ? "page" : undefined} className={s.id === sort ? "font-medium text-ps-plum-soft" : "text-ps-muted hover:text-ps-text"}>{s.label}</Link>
+              <Link key={s.id} href={href({ sort: s.id === "newest" ? null : s.id })} aria-current={s.id === sort ? "page" : undefined} className={s.id === sort ? "relative font-medium text-ps-plum-soft" : "relative text-ps-muted hover:text-ps-text"}>{s.label}<LinkPending className="-bottom-1" /></Link>
             ))}
           </nav>
         }
@@ -654,7 +709,7 @@ function Growth({ data }: { data: AnalyticsData }) {
       </Card>
       {data.accounts.some((a) => a.audience) && (
         <Card>
-          <CardHeader title="Audience" info="Who follows each account, as the platform reports it now. It does not change with the period. Instagram and Threads share this for accounts with at least 100 followers. For a YouTube channel it is who watches, and where its views come from." action={<span className="flex-none text-[11px] text-ps-subtle">As of now</span>} />
+          <CardHeader title="Audience" info="Who follows each account, as the platform reports it now. It does not change with the period. Instagram and Threads share this for accounts with at least 100 followers. For a YouTube channel it is who watched in the last 90 days, and where those views came from." />
           <ul className="grid gap-px bg-ps-fg/[0.06] lg:grid-cols-2">
             {data.accounts.filter((a) => a.audience).map((a) => <AudienceCard key={a.id} account={a} />)}
           </ul>
@@ -662,7 +717,7 @@ function Growth({ data }: { data: AnalyticsData }) {
       )}
       {data.build_up && (
         <Card>
-          <CardHeader title="How engagement builds up after posting" info="How quickly your posts collect their engagement. 55% at day 1 means a typical post has, one day after going out, 55% of all the engagement it gets in its first 30 days. It is worked out from posts that are at least 30 days old, so it does not change with the period." action={<span className="flex-none text-[11px] text-ps-subtle">Posts 30 days or older</span>} />
+          <CardHeader title="How engagement builds up after posting" info="How quickly your posts collect their engagement. Day 1 is the day a post goes out (in UTC), so 55% at day 1 means that by the end of that day a typical post has 55% of all the engagement it gets in its first 30 days. It is worked out from posts made in Post Social at least 30 days ago, so it does not change with the period." action={<span className="flex-none text-[11px] text-ps-subtle">Posts 30 days or older</span>} />
           <BuildUp curve={data.build_up} />
         </Card>
       )}
@@ -681,7 +736,7 @@ function GrowthCard({ account: a, days, today }: { account: Account; days: numbe
       {a.history.length > 1 && <FollowerLine name={a.handle ? `${a.name} (${handleOf(a.handle)})` : a.name} color={PLATFORM_COLORS[a.platform]} points={a.history} today={today} />}
       <p className="mt-2 text-[11px] text-ps-subtle">
         {change !== null ? <span className={change > 0 ? "text-ps-live-text" : change < 0 ? "text-ps-failed-text" : ""}>{signed(change)} </span> : null}
-        {a.change_in_period !== null ? `in the last ${days} days` : change !== null && a.tracking_since ? `since ${day(a.tracking_since)}, when counting started` : "Counting started today"}
+        {a.change_in_period !== null ? `in the last ${days} days` : change !== null && a.tracking_since ? `since ${day(a.tracking_since)}, when counting started` : a.tracking_since && a.tracking_since !== today ? `Counted once, on ${day(a.tracking_since)}` : "Counting started today"}
         {a.change_7_days !== null && a.change_in_period !== null && days > 7 ? ` · ${signed(a.change_7_days)} in the last 7 days` : ""}
       </p>
     </li>
@@ -705,12 +760,12 @@ function BuildUp({ curve }: { curve: NonNullable<AnalyticsData["build_up"]> }) {
         ))}
         {active !== null && (
           <ChartTip x={(active + 0.5) / curve.length} bottom="calc(100% - 1rem)" wide>
-            <p className="font-medium text-ps-text">{curve[active].day === 1 ? "1 day" : `${curve[active].day} days`} after posting</p>
-            <p className="mt-0.5">A typical post has {percent(curve[active].share)} of the engagement it gets in its first 30 days.</p>
+            <p className="font-medium text-ps-text">{curve[active].day === 1 ? "By the end of the day it went out" : `By the end of day ${curve[active].day}`}</p>
+            <p className="mt-0.5">A typical post has {percent(curve[active].share)} of the engagement it gets in its first 30 days. From {posted(curve[active].posts)}.</p>
           </ChartTip>
         )}
       </div>
-      <p className="mt-3 text-[11px] text-ps-subtle">Share of a post&apos;s 30-day engagements it has reached by each day, from your posts with a full 30 days of numbers.</p>
+      <p className="mt-3 text-[11px] text-ps-subtle">Share of a post&apos;s 30-day engagements it has reached by each day. Day 1 is the day it went out. From {posted(curve[curve.length - 1].posts)} made in Post Social with a full 30 days of numbers.</p>
     </div>
   );
 }
@@ -722,7 +777,6 @@ const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satu
 const SLOTS = ["12–3 AM", "3–6 AM", "6–9 AM", "9 AM–12 PM", "12–3 PM", "3–6 PM", "6–9 PM", "9 PM–12 AM"];
 // A slot needs this many posts before it can be called the best: one lucky post isn't a pattern.
 const ENOUGH_POSTS = 3;
-const posted = (n: number) => `${count(n)} post${n === 1 ? "" : "s"}`;
 // The viewer's time zone as people say it ("EST"); empty while the page renders on the server.
 function useZone() {
   return useSyncExternalStore(noSubscribe, () => new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value ?? "", () => "");
