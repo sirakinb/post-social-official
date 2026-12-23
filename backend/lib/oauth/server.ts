@@ -204,8 +204,12 @@ export const METADATA_HOSTS = [
 ];
 
 // Allowed by exact address, for sites that also serve other people's files or servers.
-// Glama's hosted MCP servers live on its own domain, so only its sign-in file is accepted.
-export const METADATA_IDS = ["https://glama.ai/api/app/mcp/oauth/client-metadata.json"];
+// Glama's hosted MCP servers live on its own domain, so only its two sign-in files are
+// accepted: the app's (connectors and health checks) and the MCP Inspector's.
+export const METADATA_IDS = [
+  "https://glama.ai/api/app/mcp/oauth/client-metadata.json",
+  "https://glama.ai/mcp/inspector/oauth/client-metadata.json",
+];
 
 // A plain https address with a path, on one of those domains (or a subdomain of one), or one of
 // the exact addresses above.
