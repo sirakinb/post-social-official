@@ -7,6 +7,7 @@
 // statements as it can: on InsForge every statement is a round trip.
 import { ApiError, isAgentCaller, membership, requireUuid, type Caller, type Sql } from "../access";
 import { YOUTUBE_MANAGE_SCOPE } from "../connections/youtube-access";
+import { isReadOnly } from "../oauth/server";
 import { askSignupSource } from "../signup-source";
 
 // Sent, scheduled or on its way: everything except drafts, cancelled and failed posts.
@@ -290,20 +291,26 @@ export async function activityPage(
   return { events, destinations, people };
 }
 
+type GrantRow = { id: string; label: string; user_id: string; last_used_at: string | null; created_at: string; actors: Array<{ display_name: string }>; scopes: string[] | null; role: string | null };
+
 // The API page: keys that still work, and the AI apps people here have signed in to.
 export async function apiPage(sql: Sql, caller: Caller, input: { workspace_id?: unknown }) {
   const workspaceId = await memberOf(sql, caller, input);
-  const [row] = await sql<{ keys: unknown[]; grants: unknown[] }>(
+  const [row] = await sql<{ keys: unknown[]; grants: GrantRow[] }>(
     `SELECT
        (SELECT coalesce(json_agg(k ORDER BY k.created_at DESC), '[]') FROM (
           SELECT id, name, key_prefix, mode, last_used_at, created_at FROM public.api_keys WHERE workspace_id = $1 AND revoked_at IS NULL) k) AS keys,
        (SELECT coalesce(json_agg(g ORDER BY g.created_at DESC), '[]') FROM (
-          SELECT g.id, g.label, g.user_id, g.last_used_at, g.created_at,
+          SELECT g.id, g.label, g.user_id, g.last_used_at, g.created_at, g.scopes,
+                 (SELECT m.role FROM public.workspace_members m WHERE m.workspace_id = g.workspace_id AND m.user_id = g.user_id) AS role,
                  (SELECT coalesce(json_agg(json_build_object('display_name', a.display_name)), '[]') FROM public.actors a WHERE a.oauth_grant_id = g.id) AS actors
           FROM public.oauth_grants g WHERE g.workspace_id = $1 AND g.revoked_at IS NULL) g) AS grants`,
     [workspaceId],
   );
-  return { keys: row?.keys ?? [], grants: row?.grants ?? [] };
+  // read_only is what the app can really do: the person chose Read only, or they are a
+  // reviewer here, whose apps can only read whatever was chosen.
+  const grants = (row?.grants ?? []).map(({ scopes, role, ...grant }) => ({ ...grant, read_only: isReadOnly(scopes) || role === "reviewer" }));
+  return { keys: row?.keys ?? [], grants };
 }
 
 // The actions above by name, for the route that serves them, and which of them only read.
