@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { Code, PageHeader } from "@/components/docs/parts";
+import { SITE } from "@/lib/site";
 
 export const metadata = {
+  alternates: { canonical: `${SITE}/docs/cli` },
   title: "Docs: command line · Post Social",
   description: "Use Post Social from a terminal, script or agent without MCP. JSON in, JSON out.",
 };

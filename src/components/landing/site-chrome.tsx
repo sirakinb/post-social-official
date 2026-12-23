@@ -94,6 +94,7 @@ const FOOTER_COLUMNS: { title: string; links: { label: string; href: string; mor
     title: "Resources",
     links: [
       { label: "Blog", href: "/blog" },
+      { label: "Connect guides", href: "/connect" },
       { label: "Free tools", href: "/tools" },
       { label: "Skills", href: "/skills" },
       { label: "Affiliates", href: "/affiliates" },

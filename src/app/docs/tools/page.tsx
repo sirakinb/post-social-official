@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { PageHeader, Section } from "@/components/docs/parts";
 import { documentedOperations } from "@/lib/api-docs";
+import { SITE } from "@/lib/site";
 
 export const metadata = {
+  alternates: { canonical: `${SITE}/docs/tools` },
   title: "Docs: tools · Post Social",
   description: "Every action available over MCP, REST and the command line.",
 };

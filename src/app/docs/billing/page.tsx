@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { AUTOMATION_PRICES, FREE_ACCOUNTS, MONTHLY_CREDIT, PRICE_BANDS, X_PRICES, automationStartDay, monthlyBill, xPriceText } from "@/lib/pricing";
+import { SITE } from "@/lib/site";
 
 export const metadata = {
+  alternates: { canonical: `${SITE}/docs/billing` },
   title: "Docs: pricing and billing · Post Social",
   description: "How Post Social bills: your first 2 accounts are free, then usage-based pricing per connected account, with X posts at cost plus a little and a monthly cap.",
 };

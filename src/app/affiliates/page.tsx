@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { Label, SiteFooter, SiteHeader } from "@/components/landing/site-chrome";
 import { Fraunces, GeistPixelGrid } from "../fonts";
+import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
+  alternates: { canonical: `${SITE}/affiliates` },
   title: "Affiliate program · Post Social",
   description: "Earn 20% of what the customers you refer pay Post Social, every month for 24 months.",
 };
