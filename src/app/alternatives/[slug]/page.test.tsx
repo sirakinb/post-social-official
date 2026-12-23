@@ -5,6 +5,7 @@ import { ALTERNATIVES_CONTENT } from "@/content/alternatives";
 import { BLOTATO_PLANS, blotatoBill, blotatoCheaperFrom } from "@/content/alternatives/blotato";
 import { MANYCHAT_PLANS, forPeople } from "@/content/alternatives/manychat";
 import { ALTERNATIVES } from "@/lib/alternatives";
+import { COMPARISONS } from "@/lib/comparisons";
 import { monthlyBill } from "@/lib/pricing";
 import { PUBLIC_PATHS } from "@/lib/public-pages";
 import AlternativesToPage, { generateMetadata, generateStaticParams } from "./page";
@@ -58,6 +59,13 @@ describe.each(ALTERNATIVES_CONTENT.map((content) => [content.tool, content] as c
     // Any dollar amount about the tool being left says where it was read.
     for (const fact of [...content.reasons, ...content.good, ...content.stay]) if (/\$\d/.test(fact.text)) expect(fact.source, fact.text).toBeTruthy();
     expect(JSON.stringify(content)).not.toMatch(/this one is ours|we make post social|—/i);
+  });
+
+  it("links the side-by-side page when there is one", async () => {
+    render(await AlternativesToPage(props(content.slug)));
+    const href = `/compare/${content.slug}`;
+    const link = within(screen.getByRole("main")).queryByRole("link", { name: `Post Social and ${tool} side by side` });
+    expect(link?.getAttribute("href")).toBe(COMPARISONS.some((page) => page.href === href) ? href : undefined);
   });
 
   it("tells search engines its name and main address", async () => {
