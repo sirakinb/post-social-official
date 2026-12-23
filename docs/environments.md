@@ -640,7 +640,9 @@ wrong or expired.
    `integrations/plugin-repo/skills/post-social/SKILL.md` (the test fails on a tool name that
    no longer exists; another holds the copy in `integrations/antigravity/` to the same
    text), run `npm run plugin:repo`, and copy the same skill into the Claude plugin's repo
-   by hand.
+   by hand. ClawHub's copy (`integrations/clawhub/post-social/`) carries the same text after
+   its own connect steps, held to it by `src/lib/clawhub-skill.test.ts`; publish it with the
+   command in `integrations/listings/submissions.md`.
 4. Raise `version` in the manifest for any change people will receive.
 5. Nothing is submitted, published or pushed without Aki's go.
 
