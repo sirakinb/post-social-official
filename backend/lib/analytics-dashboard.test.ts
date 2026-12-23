@@ -299,12 +299,12 @@ describe("buildUpCurve", () => {
     ];
     const curve = buildUpCurve([{ destination_id: "old", published_at: published }, { destination_id: "young", published_at: published }], history);
     expect(curve).toEqual([
-      { day: 1, share: 0.5 },
-      { day: 2, share: 0.7 },
-      { day: 3, share: 0.8 },
-      { day: 7, share: 0.9 },
-      { day: 14, share: 0.95 },
-      { day: 30, share: 1 },
+      { day: 1, share: 0.5, posts: 1 },
+      { day: 2, share: 0.7, posts: 1 },
+      { day: 3, share: 0.8, posts: 1 },
+      { day: 7, share: 0.9, posts: 1 },
+      { day: 14, share: 0.95, posts: 1 },
+      { day: 30, share: 1, posts: 1 },
     ]);
   });
 
@@ -374,6 +374,14 @@ describe("whole-account analytics", () => {
     expect(dash.posts.find((p) => p.destination_id === "outside:video")).toMatchObject({ outside: true, watch_minutes: 640, avg_view_seconds: 43, avg_view_percent: 61.5 });
   });
 
+  it("says how many posts a rate covers: one without numbers has none", () => {
+    const dash = buildDashboard({ now: NOW, days: 30, accounts, followers, history: [], refreshesUsed: 0, posts: [post("read", { likes: 10 }), post("unread", { likes: undefined, comments: undefined })] });
+    const none = dash.posts.filter((p) => p.engagement_rate === null).length;
+    expect(dash.summary.posts).toBe(2);
+    expect(dash.summary.rated_posts).toBe(2 - none);
+    expect(dash.accounts.find((a) => a.id === "ig")).toMatchObject({ posts: 2, rated_posts: 2 - none });
+  });
+
   it("totals an account's own numbers and averages its reach per day", () => {
     expect(accountInsights([])).toBeNull();
     expect(accountInsights([insight("2026-10-14", {})])).toBeNull();
@@ -388,6 +396,7 @@ describe("whole-account analytics", () => {
       subscribers_gained: null,
       subscribers_lost: null,
       since: "2026-10-14",
+      until: "2026-10-15",
     });
     // A YouTube channel: what YouTube Analytics counts each day, added up over the period.
     expect(accountInsights([insight("2026-10-15", { views: 100, watch_minutes: "240", subscribers_gained: 5, subscribers_lost: 1 }), insight("2026-10-14", { watch_minutes: 60, subscribers_gained: 2 })])).toMatchObject({

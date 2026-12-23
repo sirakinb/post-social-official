@@ -53,6 +53,18 @@ describe("stats sweep sources", () => {
     expect(followers.params).toEqual(["a1", "w1", 900]);
   });
 
+  it("doesn't save a public 0 over an account that had followers", async () => {
+    const db = fakeSql("instagram", { platform_request_id: "ig1", live_url: "https://instagram.com/p/1" });
+    const sql = (async (query: string, params: unknown[]) => (query.startsWith("SELECT followers") ? [{ followers: "63" }] : db.sql(query, params))) as typeof db.sql;
+    await runMetricsSweep({ ...deps(db, {
+      publicPlatforms: ["instagram"],
+      publicApiKey: "k",
+      publicReaders: { instagram: async () => publicResult({ likes: 10, followers: 0 }) },
+    }), sql });
+    expect(saved(db.writes)).toBeTruthy(); // the post's own numbers are still kept
+    expect(db.writes.find((x) => x.query.includes("INSERT INTO public.account_follower_days"))).toBeUndefined();
+  });
+
   it("learns a YouTube channel's handle from its post's page, replacing only the placeholder", async () => {
     const db = fakeSql("youtube", { platform_request_id: "v1", live_url: "https://www.youtube.com/shorts/v1" });
     await runMetricsSweep(deps(db, {

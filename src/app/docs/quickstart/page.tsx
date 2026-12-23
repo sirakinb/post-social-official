@@ -86,15 +86,15 @@ export default function QuickstartPage() {
         </Step>
 
         <Step id="ai" number={2} title="Connect Claude, ChatGPT or any AI agent">
-          <p>Every AI app uses the same address: <code className="font-mono text-ink">{MCP_URL}</code>. You sign in to Post Social and approve the app, so there is no key to copy. Here is how in Claude and ChatGPT:</p>
+          <p>Claude and ChatGPT both list Post Social. You find it there, sign in to Post Social and approve the app, so there is no key to copy:</p>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="rounded-xl border border-border bg-surface p-5">
               <h3 className="text-base font-semibold text-ink">Claude</h3>
-              <p className="mt-2">Settings → Connectors → Add custom connector. Name it Post Social and paste the address above. Claude opens Post Social; sign in and press Allow.</p>
+              <p className="mt-2">Open <a href="https://claude.ai/customize/connectors" className="text-accent hover:underline">claude.ai/customize/connectors</a> (Customize → Connectors in the desktop app). Search for Post Social and choose Connect to Claude, or Add. Claude opens Post Social; sign in and press Allow.</p>
             </div>
             <div className="rounded-xl border border-border bg-surface p-5">
               <h3 className="text-base font-semibold text-ink">ChatGPT</h3>
-              <p className="mt-2">Settings → Apps &amp; Connectors → Advanced settings → turn on Developer mode. Then Create a connector with the address above and sign in when asked.</p>
+              <p className="mt-2">Open <a href="https://chatgpt.com/plugins" className="text-accent hover:underline">chatgpt.com/plugins</a> (Plugins in the sidebar). Search for Post Social, install it, and choose Connect if ChatGPT asks. Sign in to Post Social and press Allow, then start a new chat.</p>
             </div>
           </div>
           <Figure
@@ -105,7 +105,7 @@ export default function QuickstartPage() {
           >
             Post Social asks you to allow Claude. The screen lists what Claude can do (such as publishing and scheduling when you ask) and what it can&apos;t (approving posts, connecting accounts, creating API keys). Press Allow Claude to finish.
           </Figure>
-          <p>Using Claude Code, Codex, Cursor, Grok or another AI agent? <Link href="/docs/connect" className="text-accent hover:underline">Connect an AI</Link> has steps for every app.</p>
+          <p>Every other AI app uses this address: <code className="font-mono text-ink">{MCP_URL}</code>. Using Claude Code, Codex, Cursor, Grok or another AI agent? <Link href="/docs/connect" className="text-accent hover:underline">Connect an AI</Link> has steps for every app.</p>
           <p>To check it worked, ask your AI: <span className="text-ink">&ldquo;Which social accounts do I have connected in Post Social?&rdquo;</span> It should list the account from step 1.</p>
         </Step>
 

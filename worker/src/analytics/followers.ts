@@ -92,6 +92,8 @@ export async function runFollowerSweep(deps: FollowerDeps): Promise<number> {
       // Can't be looked up yet (nothing was read): try again on the next sweep, since what's
       // missing (such as a YouTube channel's handle) can be learned at any time.
       if (followers === null) continue;
+      // Not saved: read again in a few hours, like any read that failed.
+      if (!official && (await doubtfulZero(deps.sql, account.id, followers))) throw new Error("The public profile said 0 followers for an account that had some at its last count.");
       await deps.sql(
         `INSERT INTO public.account_follower_days (connected_account_id, workspace_id, day, followers, source)
          VALUES ($1, $2, (now() AT TIME ZONE 'UTC')::date, $3, $4)
@@ -106,6 +108,20 @@ export async function runFollowerSweep(deps: FollowerDeps): Promise<number> {
     }
   }
   return saved;
+}
+
+// Whether a public count of 0 is a failed lookup rather than a real one: now and then a
+// profile lookup answers 0 for an account that has followers (TikTok, PEN-130), which drew a
+// drop to nothing on its chart. A new account's 0 is real, and so can be one that had only a
+// handful, so only an account that had a few at its last count is doubted.
+const DOUBT_FROM = 5;
+export async function doubtfulZero(sql: Sql, accountId: string, followers: number) {
+  if (followers !== 0) return false;
+  const [last] = await sql<{ followers: number | string }>(
+    `SELECT followers FROM public.account_follower_days WHERE connected_account_id = $1 ORDER BY day DESC LIMIT 1`,
+    [accountId],
+  );
+  return Number(last?.followers ?? 0) >= DOUBT_FROM;
 }
 
 export async function blueskyFollowers(http: typeof fetch, did: string): Promise<number | null> {

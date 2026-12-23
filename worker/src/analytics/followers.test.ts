@@ -4,7 +4,7 @@ import { linkedinCountable, runFollowerSweep } from "./followers";
 
 type Account = { id: string; workspace_id: string; platform: string; handle: string | null; external_account_id: string; display_name?: string; scopes?: string[] };
 
-function fakeSql(accounts: Account[]) {
+function fakeSql(accounts: Account[], lastCount?: number) {
   const saved: unknown[][] = [];
   let asked: unknown[] = [];
   let lastQuery = "";
@@ -16,6 +16,7 @@ function fakeSql(accounts: Account[]) {
       lastParams = params;
       return accounts;
     }
+    if (query.startsWith("SELECT followers")) return lastCount === undefined ? [] : [{ followers: String(lastCount) }];
     saved.push(params);
     return [];
   }) as Sql;
@@ -87,6 +88,29 @@ describe("daily follower counts", () => {
     await run();
     expect(reads).toBe(2);
     expect(db.saved).toEqual([]);
+  });
+
+  it("doesn't save a public 0 for an account that had followers, and reads it again later", async () => {
+    const db = fakeSql([{ id: "acct-zero", workspace_id: "w", platform: "tiktok", handle: "maker", external_account_id: "1" }], 63);
+    let now = Date.parse("2026-12-11T00:00:00Z");
+    let answer = 0;
+    const logged: string[] = [];
+    const run = () => runFollowerSweep({ sql: db.sql, platforms: [], publicPlatforms: ["tiktok"], publicApiKey: "k", now: () => now, readPublic: async () => answer, log: (message) => logged.push(message) });
+    expect(await run()).toBe(0);
+    expect(db.saved).toEqual([]);
+    expect(logged).toEqual(["followers error"]);
+    now += 7 * 3600_000;
+    answer = 63;
+    expect(await run()).toBe(1);
+    expect(db.saved).toEqual([["acct-zero", "w", 63, "public"]]);
+  });
+
+  it("saves a real 0: a new account's, or one that had only a handful", async () => {
+    for (const [id, last] of [["acct-new", undefined], ["acct-still-zero", 0], ["acct-handful", 2]] as const) {
+      const db = fakeSql([{ id, workspace_id: "w", platform: "tiktok", handle: "maker", external_account_id: "1" }], last);
+      await runFollowerSweep({ sql: db.sql, platforms: [], publicPlatforms: ["tiktok"], publicApiKey: "k", readPublic: async () => 0 });
+      expect(db.saved, id).toEqual([[id, "w", 0, "public"]]);
+    }
   });
 
   it("keeps trying an account that can't be looked up yet, so a YouTube channel learned from a post is counted on the next sweep", async () => {
