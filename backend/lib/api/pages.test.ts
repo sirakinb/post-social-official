@@ -150,6 +150,14 @@ describe("what the web app's pages read", () => {
     }
   });
 
+  it("says which connected apps can only read: Read only was chosen, or a reviewer approved them", async () => {
+    const grant = (id: string, scopes: string[], role: string | null) => ({ id, label: `${id}, Studio`, user_id: person.userId, scopes, role });
+    const { sql } = database([{ keys: [], grants: [grant("full", ["posts"], "owner"), grant("read", ["posts.read"], "owner"), grant("reviewer", ["posts"], "reviewer"), grant("old", [], "editor")] }]);
+    const { grants } = await apiPage(sql, person, { workspace_id: WORKSPACE });
+    expect(grants.map((g) => [g.id, g.read_only])).toEqual([["full", false], ["read", true], ["reviewer", true], ["old", false]]);
+    expect(grants[0]).toEqual({ id: "full", label: "full, Studio", user_id: person.userId, read_only: false });
+  });
+
   it("names its actions, so the route can give reads their own allowance", () => {
     expect(Object.keys(pageActions).sort()).toEqual(["accounts_page", "activity_page", "api_page", "app_frame", "calendar_page", "composer_page", "drafts_page", "inbox_accounts", "media_by_ids", "media_page", "my_workspaces"]);
     expect(isPageRead("app_frame")).toBe(true);
