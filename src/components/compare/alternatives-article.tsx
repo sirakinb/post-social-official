@@ -2,6 +2,7 @@ import Link from "next/link";
 import { BlogShell, JsonLd, Rich } from "@/components/blog/blog-parts";
 import { BULLETS, H2, Questions, Source, StartBand, pageJsonLd, type Question } from "@/components/compare/parts";
 import { SchedulerLogo, SchedulerLogos, type Scheduler } from "@/components/scheduler-logo";
+import { COMPARISONS } from "@/lib/comparisons";
 
 // The layout of an alternatives page (/alternatives/<slug>), filled from one content file in
 // src/content/alternatives. The order is the one /alternatives/postiz set: the tool the reader
@@ -48,6 +49,7 @@ function Bullets({ facts }: { facts: Fact[] }) {
 export function AlternativesArticle({ content }: { content: AlternativesContent }) {
   const { tool, short, alternatives } = content;
   const path = alternativesPath(content.slug);
+  const comparison = COMPARISONS.find(({ href }) => href === `/compare/${content.slug}`);
   return (
     <BlogShell>
       <main className="mx-auto max-w-4xl px-5 py-16 leading-relaxed sm:px-8">
@@ -114,6 +116,7 @@ export function AlternativesArticle({ content }: { content: AlternativesContent 
             </section>
           ))}
         </div>
+        {comparison && <p className="mt-6">See <Link href={comparison.href} className="underline">Post Social and {tool} side by side</Link>.</p>}
 
         <h2 id="move" className={`${H2} scroll-mt-8`}>How to move from {tool} to Post Social</h2>
         <ol className="mt-4 list-decimal space-y-2.5 pl-5 marker:text-[#FFC48A]/80">
