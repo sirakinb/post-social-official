@@ -318,6 +318,9 @@ export function buildDashboard(input: {
       posts: mine.length,
       engagements: mine.reduce((t, p) => t + p.engagements, 0),
       engagement_rate: rateOf(mine),
+      // How many of those posts the rate covers: one with no numbers, or no follower count to
+      // divide by, has no rate.
+      rated_posts: rated(mine).length,
       source: list.at(-1)?.source ?? (mine[0]?.source ?? null),
       history: list.filter((point) => point.day >= isoDay(since)).map((point) => ({ day: point.day, followers: point.followers })),
       insights: accountInsights((input.insights ?? []).filter((d) => d.connected_account_id === a.id && d.day >= isoDay(since))),
@@ -421,6 +424,7 @@ export function buildDashboard(input: {
     refreshes_left: Math.max(0, REFRESHES_PER_DAY - input.refreshesUsed),
     summary: {
       engagement_rate: totals.engagement_rate,
+      rated_posts: rated(posts).length, // the posts that rate covers
       engagements: totals.engagements,
       followers: accounts.some((a) => a.followers !== null) ? followersTotal : null,
       follower_change: accounts.some((a) => a.followers !== null) ? followerChange : null,
@@ -453,7 +457,7 @@ export function buildDashboard(input: {
 }
 
 // How engagement builds up: for posts with 30 days of history, the share of their 30-day
-// engagements reached N days after posting. null until there are such posts.
+// engagements reached by day N, and how many posts that is from. null until there are such posts.
 export function buildUpCurve(posts: Array<{ destination_id: string; published_at: string }>, history: DayRow[]) {
   const byPost = new Map<string, DayRow[]>();
   for (const h of history) byPost.set(h.destination_id, [...(byPost.get(h.destination_id) ?? []), h]);
@@ -461,7 +465,8 @@ export function buildUpCurve(posts: Array<{ destination_id: string; published_at
   for (const p of posts) {
     const rows = (byPost.get(p.destination_id) ?? []).sort((a, b) => a.day.localeCompare(b.day));
     const start = Date.parse(p.published_at.slice(0, 10));
-    // The last saved total on or before day N (day 1 is the day it went out).
+    // The last saved total on or before day N. Day 1 is the UTC day it went out, so it holds
+    // anything from a few minutes to 24 hours.
     const at = (n: number) => {
       let value: number | undefined;
       for (const r of rows) if (Date.parse(r.day) - start <= (n - 1) * DAY) value = engagementsOf(statsOf(r));
@@ -474,7 +479,7 @@ export function buildUpCurve(posts: Array<{ destination_id: string; published_at
       if (value !== undefined) shares[i].push(Math.min(1, value / final));
     });
   }
-  return shares.every((list) => list.length) ? BUILD_UP_DAYS.map((n, i) => ({ day: n, share: round(mean(shares[i])!, 3) })) : null;
+  return shares.every((list) => list.length) ? BUILD_UP_DAYS.map((n, i) => ({ day: n, share: round(mean(shares[i])!, 3), posts: shares[i].length })) : null;
 }
 
 // An account's own numbers over the period: totals of what the platform counted each day,
@@ -498,7 +503,10 @@ export function accountInsights(days: InsightRow[]) {
     watch_minutes: total("watch_minutes"),
     subscribers_gained: total("subscribers_gained"),
     subscribers_lost: total("subscribers_lost"),
-    since: [...days].sort((a, b) => a.day.localeCompare(b.day))[0].day,
+    // The first and last day counted: a platform that reports late (YouTube, by 2 to 3 days)
+    // is missing the newest days, not the oldest.
+    since: days.reduce((first, d) => (d.day < first ? d.day : first), days[0].day),
+    until: days.reduce((last, d) => (d.day > last ? d.day : last), days[0].day),
   };
   return [result.views, result.profile_views, result.interactions, result.engaged, result.reach_per_day, result.watch_minutes, result.subscribers_gained, result.subscribers_lost].some((v) => v !== null) ? result : null;
 }

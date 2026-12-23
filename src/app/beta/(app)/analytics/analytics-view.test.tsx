@@ -289,7 +289,8 @@ describe("a page that explains itself", () => {
     expect(within(small).getByText("+3")).toBeInTheDocument();
     expect(within(small).getByText("since Oct 14")).toBeInTheDocument();
     expect(screen.getByText("+43 in the last 7 days")).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "Follower change" })).toHaveAttribute("title", expect.stringContaining("last 7 days"));
+    fireEvent.click(screen.getByRole("button", { name: "About Follower change column" }));
+    expect(screen.getByRole("tooltip").textContent).toContain("last 7 days");
   });
 
   it("lists the biggest account first", () => {
@@ -632,5 +633,81 @@ describe("a small account can't swing the engagement rate", () => {
     const data: AnalyticsData = { ...built, period: "last_30_days", platforms: [{ platform: "instagram", platform_name: "Instagram" }, { platform: "tiktok", platform_name: "TikTok" }] };
     render(<AnalyticsView data={{ ...data, posts: [] }} postCount={5} tab="best-times" query={{ tab: "best-times" }} posts={[]} topPosts={[]} showSources={false} />);
     expect(screen.getByText(/Your best slot so far is/).textContent).toMatch(/at 0\.8% engagement rate from 5 posts/);
+  });
+});
+
+// Wording that has to match the numbers beside it (PEN-112).
+describe("what each number covers", () => {
+  const DAYS = 30;
+  const insight = (id: string, day: string) => ({ connected_account_id: id, day, views: 10, reach: 5, profile_views: 1, interactions: 2, engaged: null });
+  const everyDay = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => new Date(NOW - (from - i) * DAY).toISOString().slice(0, 10));
+  const built = buildDashboard({
+    now: NOW, days: DAYS, refreshesUsed: 0, history: [],
+    accounts: [
+      { id: "ig", platform: "instagram", display_name: "Whole", handle: "whole", avatar_url: null },
+      { id: "new", platform: "instagram", display_name: "Newer", handle: "newer", avatar_url: null },
+      { id: "yt", platform: "youtube", display_name: "Channel", handle: "channel", avatar_url: null },
+      { id: "th", platform: "threads", display_name: "Just connected", handle: "fresh", avatar_url: null },
+      { id: "tt", platform: "tiktok", display_name: "Clips", handle: "clips", avatar_url: null },
+    ],
+    followers: [
+      { connected_account_id: "ig", day: "2026-10-16", followers: 1000, source: "official" },
+      { connected_account_id: "yt", day: "2026-10-12", followers: 40, source: "official" },
+    ],
+    posts: [
+      row("rated", { likes: 40, reach: 90, source: "official" }),
+      row("unrated", { platform: "tiktok", connected_account_id: "tt", account: "Clips", likes: 3, reach: 10, source: "official" }),
+    ],
+    insights: [...everyDay(30, 1).map((d) => insight("ig", d)), ...everyDay(5, 1).map((d) => insight("new", d)), ...everyDay(30, 3).map((d) => insight("yt", d))],
+    audiences: [
+      { connected_account_id: "ig", breakdowns: { country: [{ label: "US", value: 3 }] }, fetched_at: "2026-10-15T00:00:00Z" },
+      { connected_account_id: "yt", breakdowns: { country: [{ label: "US", value: 3 }] }, fetched_at: "2026-10-15T00:00:00Z" },
+    ],
+  });
+  const data: AnalyticsData = { ...built, build_up: [{ day: 1, share: 0.5, posts: 12 }, { day: 30, share: 1, posts: 12 }], period: "last_30_days", platforms: [{ platform: "instagram", platform_name: "Instagram" }, { platform: "bluesky", platform_name: "Bluesky" }] };
+  const show = (tab: Tab, d = data, query: Record<string, string> = {}) => render(<AnalyticsView data={{ ...d, posts: [] }} postCount={d.posts.length} tab={tab} query={query} posts={d.posts} topPosts={d.posts} showSources={false} />);
+
+  it("the headline rate, followers and reach each say what they are from", () => {
+    show("overview");
+    expect(screen.getByText("From 1 of 2 posts in the last 30 days")).toBeInTheDocument();
+    expect(screen.getByText("Covers 2 of 5 accounts")).toBeInTheDocument();
+    const reach = screen.getByText("Reach").closest("section")!;
+    expect(within(reach).getByText("On posts from the last 30 days")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "About Followers" }));
+    expect(screen.getByRole("tooltip").textContent).toContain("there is no count for them: Instagram (@newer), Threads (@fresh) and TikTok (@clips).");
+  });
+
+  it("account activity says which days are missing, and tells waiting apart from never", () => {
+    show("overview");
+    const card = screen.getByText("Account activity").closest("section")!;
+    const line = (name: string) => within(card).getByText(name).closest("tr")!.textContent;
+    expect(line("Whole")).not.toMatch(/ounted/);
+    expect(line("Newer")).toContain("Counted since Oct 11");
+    expect(line("Channel")).toContain("Counted up to Oct 13");
+    expect(card.textContent).toContain("Not listed: TikTok. Post Social gets no whole-account numbers from it.");
+    expect(card.textContent).toContain("Nothing received yet for Threads (@fresh).");
+    fireEvent.click(within(card).getByRole("button", { name: "About Interactions column" }));
+    expect(screen.getByRole("tooltip").textContent).toContain("on posts of any age");
+  });
+
+  it("the audience and the build-up say what they are from, and an old single count says its day", () => {
+    show("growth");
+    expect(screen.getByText("Followers, as of now")).toBeInTheDocument();
+    expect(screen.getByText("Viewers, last 90 days")).toBeInTheDocument();
+    expect(screen.getByText(/Day 1 is the day it went out\. From 12 posts made in Post Social/)).toBeInTheDocument();
+    expect(screen.getByText("Counted once, on Oct 12")).toBeInTheDocument();
+    expect(screen.getByText("Counting started today")).toBeInTheDocument();
+  });
+
+  it("a platform with nothing connected says so, on every tab, with a way back", () => {
+    const none: AnalyticsData = { ...buildDashboard({ now: NOW, days: DAYS, refreshesUsed: 0, history: [], accounts: [], followers: [], posts: [] }), period: "last_30_days", platforms: data.platforms };
+    for (const tab of ["overview", "posts", "growth", "best-times"] as const) {
+      show(tab, none, { tab, platform: "bluesky" });
+      expect(screen.getByText(/No Bluesky account connected\./), tab).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Show all platforms" })).toHaveAttribute("href", `/beta/analytics?tab=${tab}`);
+      cleanup();
+    }
+    show("growth", none);
+    expect(screen.getByText(/No accounts with stats yet/)).toBeInTheDocument();
   });
 });

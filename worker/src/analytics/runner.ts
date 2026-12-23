@@ -4,6 +4,7 @@ import { parseJson } from "../json";
 import type { Sql } from "../../../backend/lib/access";
 import { DISPLAY_NAMES as PLATFORM_NAMES, officialPlatformsFor, type Platform, type Settings, type StatsPreview } from "../../../backend/lib/connections/platforms";
 import { accountToken } from "../credentials";
+import { doubtfulZero } from "./followers";
 import { FETCHERS, type Counters, type FetchContext, type MetricsResult } from "./platforms";
 import { PUBLIC_POST_FIELDS, PUBLIC_POST_READERS, realHandle, type PublicContext, type PublicPostResult } from "./public";
 
@@ -286,7 +287,7 @@ async function fetchOne(deps: MetricsDeps, row: Claimed, now: () => number) {
   }
   // Public post pages also show the author's follower count: saved as today's count when
   // nothing better was saved today (LinkedIn's only source).
-  if (followers !== undefined) {
+  if (followers !== undefined && !(await doubtfulZero(deps.sql, row.connected_account_id, followers))) {
     await deps.sql(
       `INSERT INTO public.account_follower_days (connected_account_id, workspace_id, day, followers, source)
        VALUES ($1, $2, (now() AT TIME ZONE 'UTC')::date, $3, 'public') ON CONFLICT (connected_account_id, day) DO NOTHING`,

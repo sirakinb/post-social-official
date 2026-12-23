@@ -17,7 +17,7 @@ export default function ConnectPage() {
   return (
     <div>
       <PageHeader label="Post Social / Docs / Connect your AI" title="Connect an AI">
-        <p>Everything uses one address: <code className="font-mono text-ink">{MCP_URL}</code>. Most apps send you to Post Social to sign in and approve them, so there is no key to copy. The same steps are on the Connect your AI page in Post Social.</p>
+        <p>Claude and ChatGPT list Post Social, so there you search for it and sign in. Every other app uses one address: <code className="font-mono text-ink">{MCP_URL}</code>. Most apps send you to Post Social to sign in and approve them, so there is no key to copy. The same steps are on the Connect your AI page in Post Social.</p>
       </PageHeader>
 
       <nav aria-label="Apps on this page" className="mt-8 rounded-xl border border-border bg-surface p-5">
@@ -40,12 +40,15 @@ export default function ConnectPage() {
 
       <div className="mt-4 grid grid-cols-1 gap-4">
         <Card id="claude" title="Claude (claude.ai and the desktop app)">
-          <p>Settings → Connectors → Add custom connector. Name it Post Social and paste the address above. Claude opens Post Social; sign in and press Allow.</p>
+          <p>Open <a href="https://claude.ai/customize/connectors" className="text-accent hover:underline">claude.ai/customize/connectors</a>, or Customize → Connectors in the desktop app. Choose Discover if you see it, search for Post Social, and choose Connect to Claude (or Add). Claude opens Post Social; sign in and press Allow.</p>
+          <p>On a Team or Enterprise plan, an owner adds it once first under Organization settings → Connectors. Then each person connects their own account.</p>
+          <p>If you can&apos;t find it there, add it by hand: on the same page choose Add → Add custom connector and paste the address above.</p>
           <p>A connector added in Claude also works in Claude Code when Claude Code is signed in with the same Claude plan.</p>
         </Card>
         <Card id="chatgpt" title="ChatGPT">
-          <p>Settings → Apps &amp; Connectors → Advanced settings → turn on Developer mode. Then Create a connector with the address above and sign in when asked.</p>
-          <p>ChatGPT connectors don&apos;t carry over to Codex, so set Codex up separately.</p>
+          <p>Choose Plugins in the sidebar, or open <a href="https://chatgpt.com/plugins" className="text-accent hover:underline">chatgpt.com/plugins</a>. Search for Post Social, install it, and choose Connect if ChatGPT asks. Sign in to Post Social and press Allow. Then start a new chat and ask for what you want, or type @ to pick Post Social.</p>
+          <p>In a Business, Enterprise or Edu workspace, an admin may have to allow it first.</p>
+          <p>If you can&apos;t find it there, add it by hand where your plan allows it: on the same page press +, choose Add custom MCP server, paste the address above and choose Create as a plugin.</p>
         </Card>
         <Card id="grok" title="Grok">
           <p>On grok.com, open Settings → Connect Apps → Add a custom connector (Grok&apos;s own guide calls it New Connector → Custom). Give it a name such as post-social, paste the address above and press Add MCP. Grok opens Post Social in a pop-up window; sign in and press Allow. Grok then lists Post Social&apos;s tools and uses them when you ask.</p>
@@ -64,7 +67,8 @@ export default function ConnectPage() {
           <Code>{`claude mcp add --transport http post-social ${MCP_URL} --header "Authorization: Bearer ps_live_..."`}</Code>
         </Card>
         <Card id="codex" title="Codex">
-          <p>For the Codex CLI, the IDE extension and the ChatGPT desktop app. Run both lines; the second opens your browser to approve:</p>
+          <p>Codex and ChatGPT share one plugin directory. In the ChatGPT desktop app, install Post Social under Plugins and it works in both. In the Codex CLI, run <code className="font-mono text-ink">codex</code>, enter <code className="font-mono text-ink">/plugins</code>, install Post Social and start a new session.</p>
+          <p>The IDE extension doesn&apos;t take plugins. For that, or to add Post Social without the directory, run both lines; the second opens your browser to approve:</p>
           <Code>{`codex mcp add post-social --url ${MCP_URL}\ncodex mcp login post-social`}</Code>
         </Card>
         <Card id="cursor" title="Cursor">

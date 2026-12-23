@@ -63,10 +63,10 @@ export function ApiView(props: { workspaceId: string; role: string; apps: AiApp[
 
   // One tab per AI app. Most sign in with OAuth (no key); Muse takes an API key from below.
   const snippets = {
-    claude: { label: "Claude", help: "In Claude (web or desktop), open Settings → Connectors → Add custom connector and paste this address. Claude sends you here to approve it. A connector added in Claude also works in Claude Code when Claude Code is signed in with the same Claude plan.", code: props.mcpUrl },
-    chatgpt: { label: "ChatGPT", help: "In ChatGPT, turn on Developer mode (Settings → Apps & Connectors → Advanced), create a connector with this address, and sign in. ChatGPT connectors don't carry over to Codex, so set Codex up separately.", code: props.mcpUrl },
+    claude: { label: "Claude", link: { href: "https://claude.ai/customize/connectors", label: "Open Claude's connectors" }, help: "Post Social is in Claude's directory. Open Customize → Connectors, search for Post Social and choose Connect to Claude (or Add). Claude sends you here to approve it. On a Team or Enterprise plan, an owner adds it first. Not there? Choose Add → Add custom connector and paste this address. A connector added in Claude also works in Claude Code when Claude Code is signed in with the same Claude plan.", code: props.mcpUrl },
+    chatgpt: { label: "ChatGPT", link: { href: "https://chatgpt.com/plugins", label: "Open ChatGPT's plugins" }, help: "Post Social is in ChatGPT's plugin directory. Open Plugins, search for Post Social, install it, and choose Connect if ChatGPT asks. ChatGPT sends you here to approve it. In a work or school workspace, an admin may have to allow it first. Not there? On the same page press +, choose Add custom MCP server and paste this address.", code: props.mcpUrl },
     code: { label: "Claude Code", help: "Only needed if Claude Code isn't signed in with your Claude plan (for example with an API key). Run this, then type /mcp and choose Authenticate.", code: `claude mcp add --transport http ${props.serverName} ${props.mcpUrl}` },
-    codex: { label: "Codex", help: "For the Codex CLI, IDE extension and ChatGPT desktop app. Run both lines; the second opens your browser to approve.", code: `codex mcp add ${props.serverName} --url ${props.mcpUrl}\ncodex mcp login ${props.serverName}` },
+    codex: { label: "Codex", help: "In the Codex CLI, enter /plugins and install Post Social. In the ChatGPT desktop app, install it under Plugins. For the IDE extension, or to add it without the directory, run both lines; the second opens your browser to approve.", code: `codex mcp add ${props.serverName} --url ${props.mcpUrl}\ncodex mcp login ${props.serverName}` },
     cursor: { label: "Cursor", help: "Add this to ~/.cursor/mcp.json (or .cursor/mcp.json in a project), then press Connect next to Post Social in Cursor's MCP settings.", code: JSON.stringify({ mcpServers: { [props.serverName]: { url: props.mcpUrl } } }, null, 2) },
     grok: { label: "Grok", help: "On grok.com, open Settings → Connect Apps → Add a custom connector (Grok's own guide calls it New Connector → Custom), paste the address, press Add MCP, then sign in in the pop-up window. On a Grok Business or Enterprise team, an admin adds it first in console.x.ai → Grok Business → Connectors → Add Connector → Other. For Grok Build in the terminal, run this and press i in /mcps to sign in.", code: `grok mcp add --transport http ${props.serverName} ${props.mcpUrl}` },
     muse: {
@@ -78,6 +78,9 @@ export function ApiView(props: { workspaceId: string; role: string; apps: AiApp[
     openclaw: { label: "OpenClaw", help: "Run both lines; the second opens your browser to approve.", code: `openclaw mcp add ${props.serverName} --url ${props.mcpUrl} --transport streamable-http --auth oauth\nopenclaw mcp login ${props.serverName}` },
     cli: { label: "CLI", help: "No AI app needed. Run these in a terminal: the first opens your browser to sign in, the second lists your accounts. Everything your AI agent can do is a command here too, and results come back as JSON.", code: "npx postsocial login\nnpx postsocial list-social-accounts --pretty" },
   } as const;
+  // The app's own directory, where it lists Post Social.
+  const chosen = snippets[client];
+  const listing = "link" in chosen ? chosen.link : null;
 
   return (
     <div className="flex w-full max-w-[1100px] flex-col gap-7 px-4 sm:px-8 pb-14 pt-5">
@@ -134,6 +137,7 @@ export function ApiView(props: { workspaceId: string; role: string; apps: AiApp[
             </div>
             <div className="flex flex-col gap-2.5 p-4">
               <p className="m-0 leading-relaxed text-ps-muted">{snippets[client].help}</p>
+              {listing && <a href={listing.href} target="_blank" rel="noreferrer" data-attr="open-ai-directory" className={cn(btn, "inline-flex items-center self-start")}>{listing.label}</a>}
               <div className="relative">
                 <pre className="m-0 whitespace-pre-wrap break-all rounded-lg border border-ps-fg/[0.08] bg-ps-ground py-3 pl-3.5 pr-11 font-mono text-xs leading-relaxed">{snippets[client].code}</pre>
                 <button type="button" aria-label="Copy" onClick={() => navigator.clipboard.writeText(snippets[client].code)} className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-md border border-ps-fg/10 bg-ps-surface text-ps-muted hover:text-ps-text">
