@@ -105,6 +105,31 @@ describe("apps whose id is a web address", () => {
     expect(isMetadataClientId("https://notantigravity.google/x.json")).toBe(false);
   });
 
+  // The file Glama serves at this address (read 2026-12-23).
+  const GLAMA = "https://glama.ai/api/app/mcp/oauth/client-metadata.json";
+  const glamaDoc = {
+    client_id: GLAMA,
+    client_name: "Glama",
+    client_uri: "https://glama.ai/",
+    grant_types: ["authorization_code", "refresh_token"],
+    redirect_uris: ["https://glama.ai/api/app/mcp/oauth/callback"],
+    response_types: ["code"],
+    token_endpoint_auth_method: "none",
+  };
+
+  it("accepts Glama's own sign-in file, and nothing else on its domain", async () => {
+    expect(isMetadataClientId(GLAMA)).toBe(true);
+    expect(await readClientMetadata(GLAMA, serve(glamaDoc))).toEqual({
+      name: "Glama",
+      redirectUris: ["https://glama.ai/api/app/mcp/oauth/callback"],
+      clientUri: "https://glama.ai/",
+    });
+    // Glama hosts other people's MCP servers, so the domain as a whole is not trusted.
+    expect(isMetadataClientId("https://glama.ai/endpoints/someone/client.json")).toBe(false);
+    expect(isMetadataClientId("https://someone.glama.ai/api/app/mcp/oauth/client-metadata.json")).toBe(false);
+    expect(isMetadataClientId(`${GLAMA}?x=1`)).toBe(false);
+  });
+
   it("reads the app's name and return addresses from its file", async () => {
     expect(await readClientMetadata(GROK, serve(grokDoc))).toEqual({
       name: "Grok",
