@@ -2,6 +2,7 @@ import { Code, PageHeader } from "@/components/docs/parts";
 import { API_URL, SITE } from "@/lib/api-docs";
 
 export const metadata = {
+  alternates: { canonical: `${SITE}/docs/api` },
   title: "Docs: REST API · Post Social",
   description: "Base address, authentication, errors and an example request for the Post Social REST API.",
 };

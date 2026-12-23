@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { PageHeader, Section } from "@/components/docs/parts";
+import { SITE } from "@/lib/site";
 
 export const metadata = {
+  alternates: { canonical: `${SITE}/docs/troubleshooting` },
   title: "Docs: troubleshooting and error reference · Post Social",
   description: "Plain-language reasons a post or account fails, what each one means and how to fix it, plus the API error codes.",
 };

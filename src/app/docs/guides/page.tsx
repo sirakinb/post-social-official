@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { ComingSoon, PageHeader } from "@/components/docs/parts";
+import { SITE } from "@/lib/site";
 
 export const metadata = {
+  alternates: { canonical: `${SITE}/docs/guides` },
   title: "Docs: recipes · Post Social",
   description: "Ready-to-use prompts for common jobs.",
 };

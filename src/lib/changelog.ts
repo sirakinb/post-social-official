@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-22T21:05:00-05:00",
+    kind: "New",
+    title: "Guides for connecting Claude and ChatGPT to Instagram and TikTok",
+    body: "Four new guides under Connect guides show how to connect Claude or ChatGPT to Instagram and TikTok, what to ask once it works, and what it can't do. If you are choosing between tools, there are also new lists of ManyChat, Buffer, Metricool and Blotato alternatives with prices.",
+  },
+  {
     at: "2026-12-22T21:00:00-05:00",
     kind: "Improved",
     title: "Find Post Social inside Claude and ChatGPT",

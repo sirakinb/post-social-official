@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { PageHeader, Section } from "@/components/docs/parts";
 import { AUTOMATION_PRICES } from "@/lib/pricing";
+import { SITE } from "@/lib/site";
 
 export const metadata = {
+  alternates: { canonical: `${SITE}/docs/automations` },
   title: "Docs: automations · Post Social",
   description: "Send a DM to people who comment a keyword, DM you one, reply to your story or mention you in theirs. Check they follow you, collect their email, and send it to beehiiv or Mailchimp.",
 };

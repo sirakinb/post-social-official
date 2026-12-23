@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Brand } from "@/components/brand";
+import { SITE } from "@/lib/site";
 
-export const metadata: Metadata = { title: "Data Deletion · Post Social" };
+export const metadata: Metadata = { alternates: { canonical: `${SITE}/data-deletion` }, title: "Data Deletion · Post Social" };
 
 const link = "text-accent hover:text-accent-hover underline";
 

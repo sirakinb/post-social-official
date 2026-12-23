@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { PageHeader } from "@/components/docs/parts";
 import { LegacyAnchors } from "./legacy-anchors";
+import { SITE } from "@/lib/site";
 
 export const metadata = {
+  alternates: { canonical: `${SITE}/docs` },
   title: "Docs · Post Social",
   description: "Connect Claude, ChatGPT, Codex, Grok or any AI agent, or your own code, to Post Social to publish and schedule social posts.",
 };

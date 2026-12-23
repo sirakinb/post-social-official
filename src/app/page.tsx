@@ -6,8 +6,12 @@ import { ParticleWordmark } from "@/components/landing/particle-wordmark";
 import { Label, PrimaryCta, SiteFooter, SiteHeader } from "@/components/landing/site-chrome";
 import { PlatformCardIcon } from "@/components/platform-logos";
 import { BETA_LOGIN, signupOpen } from "@/lib/insforge/auth-rules";
+import { SITE } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import { Fraunces, GeistPixelGrid } from "./fonts";
+
+// Title, description and share card come from the layout. This adds the page's main address.
+export const metadata = { alternates: { canonical: SITE } };
 
 // The landing. It opens at dusk (lanterns leaving the lake the way posts leave for every
 // platform) with the product video, then keeps to a few short sections: posting from your AI agent,
