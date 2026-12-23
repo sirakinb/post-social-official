@@ -117,12 +117,28 @@ describe("apps whose id is a web address", () => {
     token_endpoint_auth_method: "none",
   };
 
-  it("accepts Glama's own sign-in file, and nothing else on its domain", async () => {
+  // Glama's MCP Inspector signs in with a file of its own.
+  const GLAMA_INSPECTOR = "https://glama.ai/mcp/inspector/oauth/client-metadata.json";
+  const glamaInspectorDoc = {
+    ...glamaDoc,
+    client_id: GLAMA_INSPECTOR,
+    client_name: "Glama MCP Inspector",
+    client_uri: "https://glama.ai/mcp/inspector",
+    redirect_uris: ["https://glama.ai/mcp/inspector/oauth/callback"],
+  };
+
+  it("accepts Glama's two sign-in files, and nothing else on its domain", async () => {
     expect(isMetadataClientId(GLAMA)).toBe(true);
     expect(await readClientMetadata(GLAMA, serve(glamaDoc))).toEqual({
       name: "Glama",
       redirectUris: ["https://glama.ai/api/app/mcp/oauth/callback"],
       clientUri: "https://glama.ai/",
+    });
+    expect(isMetadataClientId(GLAMA_INSPECTOR)).toBe(true);
+    expect(await readClientMetadata(GLAMA_INSPECTOR, serve(glamaInspectorDoc))).toEqual({
+      name: "Glama MCP Inspector",
+      redirectUris: ["https://glama.ai/mcp/inspector/oauth/callback"],
+      clientUri: "https://glama.ai/mcp/inspector",
     });
     // Glama hosts other people's MCP servers, so the domain as a whole is not trusted.
     expect(isMetadataClientId("https://glama.ai/endpoints/someone/client.json")).toBe(false);
