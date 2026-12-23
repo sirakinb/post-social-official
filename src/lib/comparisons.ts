@@ -21,4 +21,10 @@ export const COMPARISONS: { href: string; title: string; summary: string; logos:
     logos: ["Post Social", "Buffer"],
     summary: "Compare monthly costs from two to twenty-five accounts, the free plans, supported networks, self-hosting, APIs and MCP.",
   },
+  {
+    href: "/compare/metricool",
+    title: "Post Social vs. Metricool",
+    logos: ["Post Social", "Metricool"],
+    summary: "Compare monthly costs by account and by brand, the free plans, X and automation add-ons, supported networks, self-hosting, APIs and MCP.",
+  },
 ];
