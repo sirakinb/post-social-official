@@ -5,6 +5,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { callerForKey } from "../lib/api/keys";
+import { apiPage } from "../lib/api/pages";
 import { callerForAccessToken } from "../lib/oauth/server";
 import { provisionWorkspace } from "../lib/signup";
 import { createApiHandler } from "../functions/api/handler";
@@ -62,9 +63,9 @@ describe.skipIf(!pgTestsEnabled)("OAuth sign-in for AI apps on plain Postgres (U
     response_type: "code", client_id: clientId, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: "S256", state, resource: `${ISSUER}/mcp`,
   });
   // Signs in as `who`, approves the app for their workspace, and returns the code.
-  const approve = async (who: Person, challenge: string) => {
+  const approve = async (who: Person, challenge: string, readOnly = false) => {
     signedIn = { id: who.userId, email: "x@postsocial.test", name: "Person" };
-    const decided = await send("POST", "/oauth/consent", { action: "decide", params: authParams(challenge), workspace_id: who.workspaceId, approve: true }, { Authorization: "Bearer session" });
+    const decided = await send("POST", "/oauth/consent", { action: "decide", params: authParams(challenge), workspace_id: who.workspaceId, approve: true, read_only: readOnly }, { Authorization: "Bearer session" });
     const back = new URL(decided.body.redirect);
     expect(back.origin + back.pathname).toBe(REDIRECT);
     expect(back.searchParams.get("state")).toBe("s1");
@@ -73,6 +74,11 @@ describe.skipIf(!pgTestsEnabled)("OAuth sign-in for AI apps on plain Postgres (U
   };
   const exchange = (code: string, verifier: string) =>
     send("POST", "/oauth/token", { grant_type: "authorization_code", code, code_verifier: verifier, client_id: clientId, redirect_uri: REDIRECT, resource: `${ISSUER}/mcp` }, {}, true);
+  // Whether the Connect your AI page shows this person's connection as read only.
+  const shownReadOnly = async (who: Person) => {
+    const { grants } = await apiPage(sql, { userId: owner.userId, displayName: "Owner", entryPoint: "ui" }, { workspace_id: owner.workspaceId });
+    return grants.filter((g) => g.user_id === who.userId).map((g) => g.read_only);
+  };
   const mcp = (token: string, method: string, params?: unknown) => send("POST", "/mcp", { jsonrpc: "2.0", id: 1, method, params }, { Authorization: `Bearer ${token}` });
 
   beforeAll(async () => {
@@ -199,6 +205,15 @@ describe.skipIf(!pgTestsEnabled)("OAuth sign-in for AI apps on plain Postgres (U
     expect((await mcp(second.body.access_token, "ping")).status).toBe(200);
   });
 
+  it("the web app shows a connection as read only when the person chose that, and not after they widen it", async () => {
+    const narrow = pkce();
+    await exchange(await approve(owner, narrow.challenge, true), narrow.verifier);
+    expect(await shownReadOnly(owner)).toEqual([true]);
+    const wide = pkce();
+    await exchange(await approve(owner, wide.challenge), wide.verifier);
+    expect(await shownReadOnly(owner)).toEqual([false]);
+  });
+
   it("an app approved by a reviewer can only read, and stops working when they leave", async () => {
     const { verifier, challenge } = pkce();
     const tokens = await exchange(await approve({ ...reviewerUser, workspaceId: owner.workspaceId }, challenge), verifier);
@@ -206,6 +221,7 @@ describe.skipIf(!pgTestsEnabled)("OAuth sign-in for AI apps on plain Postgres (U
     expect(read.body.result.isError).toBe(false);
     const write = await mcp(tokens.body.access_token, "tools/call", { name: "import_media", arguments: { url: "https://example.com/a.jpg" } });
     expect(write.body.result).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/can only read/) }] });
+    expect(await shownReadOnly(reviewerUser)).toEqual([true]);
     await sql(`DELETE FROM public.workspace_members WHERE workspace_id = $1 AND user_id = $2`, [owner.workspaceId, reviewerUser.userId]);
     expect((await mcp(tokens.body.access_token, "ping")).status).toBe(401);
   });

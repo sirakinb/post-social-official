@@ -4,10 +4,11 @@ import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { ActorMark } from "@/components/beta/marks";
 import { ago, subscribe } from "@/lib/beta/ago";
+import { appAccess } from "@/lib/beta/app-access";
 import { cn } from "@/lib/utils";
 import { createKey, revokeGrant, revokeKey } from "../keys/actions";
 
-export type AiApp = { id: string; name: string; label: string; mine: boolean; lastUsedAt: string | null; createdAt: string };
+export type AiApp = { id: string; name: string; label: string; mine: boolean; readOnly: boolean; lastUsedAt: string | null; createdAt: string };
 export type ApiKey = { id: string; name: string; prefix: string; mode: "live" | "test"; lastUsedAt: string | null; createdAt: string };
 
 const btn = "inline-flex h-[30px] items-center rounded-lg border border-ps-fg/[0.12] px-3 text-xs hover:border-ps-fg/25 disabled:opacity-50";
@@ -99,18 +100,14 @@ export function ApiView(props: { workspaceId: string; role: string; apps: AiApp[
             <div key={a.id} className="border-b border-ps-fg/[0.05] last:border-b-0">
               <button type="button" aria-expanded={openApp === a.id} onClick={() => setOpenApp(openApp === a.id ? null : a.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left">
                 <ActorMark kind="oauth_grant" name={a.name} size={28} />
-                <span className="flex-1">{a.name}<span className="mt-0.5 block text-xs text-ps-subtle">Connected {ago(a.createdAt, now)} · last used {ago(a.lastUsedAt, now)}</span></span>
+                <span className="flex-1">{a.name}<span className="mt-0.5 block text-xs text-ps-subtle">{a.readOnly && "Read only · "}Connected {ago(a.createdAt, now)} · last used {ago(a.lastUsedAt, now)}</span></span>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6E6784" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className={cn("transition-transform", openApp === a.id && "rotate-90")}><path d="m9 6 6 6-6 6" /></svg>
               </button>
               {openApp === a.id && (
                 <div className="flex flex-wrap gap-6 px-4 pb-4 pl-[60px]">
                   <ul className="m-0 flex-[1_1_260px] list-none space-y-1.5 p-0 text-ps-muted">
-                    <li>✓ See your accounts, media and posts</li>
-                    <li>✓ Upload media and write posts</li>
-                    <li>✓ Publish and schedule when you ask it to</li>
-                    <li>✓ Organize profiles, delete drafts and media, set TikTok delivery</li>
-                    <li>✓ Send you a link to connect an account</li>
-                    <li className="text-ps-subtle">✕ Sign in to your accounts, billing or members</li>
+                    {appAccess(a.readOnly).can.map((t) => <li key={t}>✓ {t}</li>)}
+                    {appAccess(a.readOnly).cannot.map((t) => <li key={t} className="text-ps-subtle">✕ {t}</li>)}
                   </ul>
                   {(a.mine || canManageKeys) && (
                     confirming === a.id ? (

@@ -2,20 +2,8 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { appAccess } from "@/lib/beta/app-access";
 import { decide, type AuthorizeParams } from "./actions";
-
-const CAN_DO = [
-  "See your connected accounts, media, posts and stats",
-  "Upload media and write drafts",
-  "Publish and schedule posts when you ask it to",
-  "Edit, cancel or delete posts, media and profiles",
-  "Disconnect a social account",
-  "Read and reply to comments and DMs, and set up comment-to-DM automations",
-  "Change your monthly limits for X posts and automated DMs",
-];
-const CANNOT_DO = ["Connect a social account (only you can, by signing in on the platform)", "Approve posts that are waiting for you", "Create API keys, add a card or invite people"];
-const CAN_READ = ["See your connected accounts, media, posts and stats", "Read comments, DMs and automations", "See your plan, usage and billing totals"];
-const CANNOT_CHANGE = ["Publish, schedule, edit or delete anything", "Reply to comments or send DMs", "Change accounts, limits or settings"];
 
 function AccessList(props: { title: string; items: string[] }) {
   return (
@@ -33,6 +21,7 @@ export function ConsentForm(props: { params: AuthorizeParams; clientName: string
   const [workspaceId, setWorkspaceId] = useState(props.workspaces[0]?.id ?? "");
   const [access, setAccess] = useState<"full" | "read">(props.readOnlyAsked ? "read" : "full");
   const readOnly = access === "read";
+  const { can, cannot } = appAccess(readOnly);
   const [busy, setBusy] = useState<"approve" | "deny" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const chosen = props.workspaces.find((w) => w.id === workspaceId);
@@ -61,8 +50,8 @@ export function ConsentForm(props: { params: AuthorizeParams; clientName: string
         </label>
       )}
       <div className="mt-4 grid gap-4 text-sm">
-        <AccessList title={`${props.clientName} will be able to`} items={readOnly ? CAN_READ : CAN_DO} />
-        <AccessList title="It won't be able to" items={readOnly ? CANNOT_CHANGE : CANNOT_DO} />
+        <AccessList title={`${props.clientName} will be able to`} items={can} />
+        <AccessList title="It won't be able to" items={cannot} />
       </div>
       <p className="mt-4 text-xs text-ink-subtle">Everything it does is labelled “{props.clientName}” in your activity. Disconnect it any time on the Connect your AI page.</p>
       {props.workspaces.length > 1 && (
