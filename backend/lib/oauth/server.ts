@@ -203,8 +203,14 @@ export const METADATA_HOSTS = [
   "antigravity.google",
 ];
 
-// A plain https address with a path, on one of those domains (or a subdomain of one).
+// Allowed by exact address, for sites that also serve other people's files or servers.
+// Glama's hosted MCP servers live on its own domain, so only its sign-in file is accepted.
+export const METADATA_IDS = ["https://glama.ai/api/app/mcp/oauth/client-metadata.json"];
+
+// A plain https address with a path, on one of those domains (or a subdomain of one), or one of
+// the exact addresses above.
 export function isMetadataClientId(id: string) {
+  if (METADATA_IDS.includes(id)) return true;
   if (id.length > 500 || !id.startsWith("https://")) return false;
   let url: URL;
   try {
