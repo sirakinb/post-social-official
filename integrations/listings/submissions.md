@@ -57,8 +57,8 @@ Listing: https://glama.ai/mcp/connectors/xyz.postsocial/post-social
 - Claimed under the Pentridge work login by a TXT record at `_glama-claim.postsocial.xyz` (Cloudflare). Keep the record for good: Glama checks it every day and drops the claim about seven days after it disappears. The file route does not work, because postsocial.xyz redirects to www.
 - Health checks run about once an hour with a test profile (Admin, then Test Profile). They list the tools and never run one.
 - The test profile belongs to a Post Social account used only for this: no social accounts, no card. It uses a test API key, which cannot publish or message anyone.
-- Glama signs in with the client file https://glama.ai/api/app/mcp/oauth/client-metadata.json. Our server refused it until PEN-141, which allows that exact address (`METADATA_IDS` in `backend/lib/oauth/server.ts`).
-- After PEN-141 is on prod: switch the test profile to OAuth 2.0, sign in as the test account, choose **Read only**, then revoke the test key. A sign-in lasts 60 days from its last refresh, so the hourly checks keep it alive.
+- Glama signs people in with two client files: https://glama.ai/api/app/mcp/oauth/client-metadata.json for the app and https://glama.ai/mcp/inspector/oauth/client-metadata.json for the MCP Inspector. Our server allows those two exact addresses (`METADATA_IDS` in `backend/lib/oauth/server.ts`, PEN-141).
+- Keep the test profile on the test key. Glama builds the public tool list from this check, and a Read only sign-in would cut the listing from 63 tools to 28. Changing the authentication type in the form drops the saved key at once.
 
 ## 3. ClawHub (PEN-138)
 
