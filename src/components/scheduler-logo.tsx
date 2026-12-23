@@ -11,6 +11,13 @@ const LOGOS = {
   Mixpost: "/icons/schedulers/mixpost.svg",
   Later: "/icons/schedulers/later.png",
   Hootsuite: "/icons/schedulers/hootsuite.png",
+  ManyChat: "/icons/schedulers/manychat.png",
+  Blotato: "/icons/schedulers/blotato.png",
+  Publer: "/icons/schedulers/publer.png",
+  LinkDM: "/icons/schedulers/linkdm.png",
+  CreatorFlow: "/icons/schedulers/creatorflow.png",
+  "Inrō": "/icons/schedulers/inro.png",
+  Chatfuel: "/icons/schedulers/chatfuel.png",
 } as const;
 
 export type Scheduler = keyof typeof LOGOS;

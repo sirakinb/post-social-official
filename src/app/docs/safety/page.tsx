@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { PageHeader, Section } from "@/components/docs/parts";
+import { SITE } from "@/lib/site";
 
 export const metadata = {
+  alternates: { canonical: `${SITE}/docs/safety` },
   title: "Docs: permissions and safety · Post Social",
   description: "What an AI can do on its own and how to disconnect it.",
 };

@@ -2,8 +2,10 @@ import Link from "next/link";
 import { Brand } from "@/components/brand";
 import { CHANGELOG, type ChangelogKind } from "@/lib/changelog";
 import { cn } from "@/lib/utils";
+import { SITE } from "@/lib/site";
 
 export const metadata = {
+  alternates: { canonical: `${SITE}/changelog` },
   title: "Changelog — Post Social",
   description: "What's new and improved in Post Social, with the date and time each change went live.",
 };

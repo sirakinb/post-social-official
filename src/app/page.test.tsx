@@ -148,7 +148,7 @@ describe("LandingPage", () => {
     // Each app leads to its own setup steps on the connect page.
     expect(column("Works with")).toEqual([["Claude", "/docs/connect#claude"], ["ChatGPT", "/docs/connect#chatgpt"], ["Meta Muse", "/docs/connect#muse"], ["Grok", "/docs/connect#grok"], ["All apps →", "/docs/connect"]]);
     expect(column("Developers")).toEqual([["Docs", "/docs"], ["Quickstart", "/docs/quickstart"], ["REST API", "/docs/api"], ["Agent tools", "/docs/tools"], ["Command line", "/docs/cli"]]);
-    expect(column("Resources")).toEqual([["Blog", "/blog"], ["Free tools", "/tools"], ["Skills", "/skills"], ["Affiliates", "/affiliates"], ["Compare", "/compare"], ["Alternatives", "/alternatives"]]);
+    expect(column("Resources")).toEqual([["Blog", "/blog"], ["Connect guides", "/connect"], ["Free tools", "/tools"], ["Skills", "/skills"], ["Affiliates", "/affiliates"], ["Compare", "/compare"], ["Alternatives", "/alternatives"]]);
     // Single comparison pages are reached through their directory, not listed here.
     expect(footer.queryByRole("link", { name: /Postiz/ })).toBeNull();
     // Every section link has a section to land on.

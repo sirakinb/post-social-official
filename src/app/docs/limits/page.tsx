@@ -1,6 +1,8 @@
 import { ComingSoon, PageHeader, Section } from "@/components/docs/parts";
+import { SITE } from "@/lib/site";
 
 export const metadata = {
+  alternates: { canonical: `${SITE}/docs/limits` },
   title: "Docs: rate limits and status · Post Social",
   description: "How many requests Post Social accepts, the daily and monthly plan limits, and what happens when you reach one.",
 };

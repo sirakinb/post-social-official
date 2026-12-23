@@ -2,11 +2,13 @@ import Link from "next/link";
 import { Card, Code, PageHeader, Section } from "@/components/docs/parts";
 import { MCP_URL } from "@/lib/api-docs";
 import { CONNECT_APPS, CONNECT_APP_NAMES, CONNECT_GROUPS } from "@/lib/connect-apps";
+import { SITE } from "@/lib/site";
 
 // The plugin that Gemini CLI and Rakazo install (source: integrations/plugin-repo).
 const PLUGIN_REPO = "https://github.com/sirakinb/post-social-plugin";
 
 export const metadata = {
+  alternates: { canonical: `${SITE}/docs/connect` },
   title: "Docs: connect your AI · Post Social",
   description: `Connect ${CONNECT_APP_NAMES.join(", ")} or your own code to Post Social to publish and schedule social posts.`,
 };
@@ -17,7 +19,7 @@ export default function ConnectPage() {
   return (
     <div>
       <PageHeader label="Post Social / Docs / Connect your AI" title="Connect an AI">
-        <p>Claude and ChatGPT list Post Social, so there you search for it and sign in. Every other app uses one address: <code className="font-mono text-ink">{MCP_URL}</code>. Most apps send you to Post Social to sign in and approve them, so there is no key to copy. The same steps are on the Connect your AI page in Post Social.</p>
+        <p>Claude and ChatGPT list Post Social, so there you search for it and sign in. Every other app uses one address: <code className="font-mono text-ink">{MCP_URL}</code>. Most apps send you to Post Social to sign in and approve them, so there is no key to copy. The same steps are on the Connect your AI page in Post Social. For things to ask once it is set up, see the guides for <Link href="/connect/claude-instagram" className="text-accent hover:underline">Claude and Instagram</Link>, <Link href="/connect/chatgpt-instagram" className="text-accent hover:underline">ChatGPT and Instagram</Link>, <Link href="/connect/claude-tiktok" className="text-accent hover:underline">Claude and TikTok</Link> and <Link href="/connect/chatgpt-tiktok" className="text-accent hover:underline">ChatGPT and TikTok</Link>.</p>
       </PageHeader>
 
       <nav aria-label="Apps on this page" className="mt-8 rounded-xl border border-border bg-surface p-5">

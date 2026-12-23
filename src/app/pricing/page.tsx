@@ -3,8 +3,10 @@ import { PricingCalculator } from "@/components/landing/pricing-calculator";
 import { Label, PrimaryCta, SiteFooter, SiteHeader } from "@/components/landing/site-chrome";
 import { AUTOMATION_PRICES, automationStartDay } from "@/lib/pricing";
 import { Fraunces, GeistPixelGrid } from "../fonts";
+import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
+  alternates: { canonical: `${SITE}/pricing` },
   title: "Pricing · Post Social",
   description: "Start free. Your first 2 accounts are free, then you pay per connected account. Comment-to-DM automations are free for the first 100 people a month. X posts are a few cents each with a card.",
 };

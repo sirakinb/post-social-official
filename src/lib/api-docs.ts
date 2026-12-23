@@ -1,5 +1,8 @@
 // What the docs page and /llms.txt say about the API, built from the same operations list
 // the REST API and MCP server use, so the docs always match the server.
+import { ALTERNATIVES } from "@/lib/alternatives";
+import { COMPARISONS } from "@/lib/comparisons";
+import { CONNECT_DESCRIPTION, CONNECT_GUIDES, CONNECT_PATH, CONNECT_TITLE, connectName, connectPath } from "@/lib/connect-guides";
 import { accessLevel, availableOperations, VIDEO_COVERS_HELP } from "../../backend/lib/api/operations";
 import type { Platform } from "../../backend/lib/connections/platforms";
 
@@ -78,6 +81,11 @@ export function llmsText() {
     "",
     "## Blog",
     ...BLOG_POSTS.map((post) => `- [${post.title}](${SITE}${blogPath(post.slug)}): ${post.description}`),
+    "",
+    "## Guides and comparisons",
+    `- [${CONNECT_TITLE}](${SITE}${CONNECT_PATH}): ${CONNECT_DESCRIPTION}`,
+    ...CONNECT_GUIDES.map((guide) => `- [${connectName(guide)}](${SITE}${connectPath(guide.slug)}): ${guide.description}`),
+    ...[...ALTERNATIVES, ...COMPARISONS].map((page) => `- [${page.title}](${SITE}${page.href}): ${page.summary}`),
     "",
     "## Free tools (no account needed)",
     `- [${TOOLS_TITLE}](${SITE}${TOOLS_PATH}): ${TOOLS_DESCRIPTION}`,

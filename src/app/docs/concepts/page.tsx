@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { PageHeader, Section } from "@/components/docs/parts";
+import { SITE } from "@/lib/site";
 
 export const metadata = {
+  alternates: { canonical: `${SITE}/docs/concepts` },
   title: "Docs: concepts · Post Social",
   description: "Workspaces, profiles, accounts, post states and API keys in plain language.",
 };
