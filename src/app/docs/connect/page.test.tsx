@@ -27,6 +27,22 @@ describe("ConnectPage", () => {
     expect(cards).toEqual(CONNECT_APPS.map((app) => app.id));
   });
 
+  // Checked on 2026-12-22 against claude.com/docs/connectors/getting-started and
+  // help.openai.com/en/articles/20001256-plugins-in-chatgpt (Developer mode is no longer needed).
+  it("sends Claude, ChatGPT and Codex users to the directories first, with the by-hand way after", () => {
+    render(<ConnectPage />);
+    const claude = card("Claude (claude.ai and the desktop app)");
+    expect(within(claude).getByRole("link", { name: "claude.ai/customize/connectors" })).toHaveAttribute("href", "https://claude.ai/customize/connectors");
+    expect(claude).toHaveTextContent("search for Post Social, and choose Connect to Claude (or Add)");
+    expect(claude).toHaveTextContent("Add → Add custom connector");
+    const chatgpt = card("ChatGPT");
+    expect(within(chatgpt).getByRole("link", { name: "chatgpt.com/plugins" })).toHaveAttribute("href", "https://chatgpt.com/plugins");
+    expect(chatgpt).toHaveTextContent("Search for Post Social, install it");
+    expect(chatgpt).toHaveTextContent("Add custom MCP server");
+    expect(card("Codex")).toHaveTextContent("enter /plugins, install Post Social");
+    expect(document.body.textContent).not.toMatch(/Developer mode/i);
+  });
+
   // Checked against rakazo.com/docs/integrations.md, /docs/build-a-plugin.md and
   // /docs/routines.md on 2026-12-10: the steps are the ones Rakazo gives for installing any
   // plugin from its repo. Post Social's own page, rakazo.com/integrations/post-social, was

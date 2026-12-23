@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PERIODS, POST_SORTS, TABS, canSeeSources, sortPosts, type Tab } from "@/lib/beta/analytics-view";
+import { LinkPending } from "@/components/beta/link-pending";
 import { callServer, loadViewer } from "@/lib/beta/workspace";
 import { cn } from "@/lib/utils";
 import { analyticsEnabled } from "../stats-switch";
@@ -55,7 +56,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         <div className="flex flex-wrap items-center gap-2">
           <nav aria-label="Period" className="flex gap-1 rounded-lg border border-ps-line bg-ps-surface p-1 text-xs">
             {PERIODS.map((p) => (
-              <Link key={p.id} href={periodLink(p.id)} aria-current={p.id === period ? "page" : undefined} className={cn("rounded-md px-2.5 py-1", p.id === period ? "bg-ps-segment text-ps-text" : "text-ps-muted hover:text-ps-text")}>{p.label}</Link>
+              <Link key={p.id} href={periodLink(p.id)} aria-current={p.id === period ? "page" : undefined} className={cn("relative rounded-md px-2.5 py-1", p.id === period ? "bg-ps-segment text-ps-text" : "text-ps-muted hover:text-ps-text")}>{p.label}<LinkPending className="inset-x-2" /></Link>
             ))}
           </nav>
           {data && data.accounts.length > 0 && <RefreshButton workspaceId={workspace.id} left={data.refreshes_left} />}

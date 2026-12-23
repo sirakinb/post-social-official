@@ -1186,6 +1186,29 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
     }
   }, 60_000);
 
+  // A public lookup's false 0 (PEN-130, migration 20261222190000_false-zero-followers.sql).
+  it("the false-zero migration removes only a 0 with followers on both sides of it", async () => {
+    const ws = people.ada.workspaceId;
+    const [account] = await sql<{ id: string }>(
+      `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, capabilities) VALUES ($1, 'tiktok', $2, 'maker', 'Maker', '{}') RETURNING id`,
+      [ws, `zero-${suffix}`],
+    );
+    try {
+      // New at 0, then counted; one false 0; then a real fall to 0 that stays, and an official 0.
+      const days: Array<[string, number, string]> = [
+        ["2026-11-01", 0, "public"], ["2026-11-02", 0, "public"], ["2026-11-03", 11, "public"],
+        ["2026-12-10", 63, "public"], ["2026-12-11", 0, "public"], ["2026-12-12", 63, "public"],
+        ["2026-12-13", 0, "official"], ["2026-12-14", 63, "public"], ["2026-12-15", 0, "public"], ["2026-12-16", 0, "public"],
+      ];
+      for (const [day, followers, source] of days) await sql(`INSERT INTO public.account_follower_days (connected_account_id, workspace_id, day, followers, source) VALUES ($1, $2, $3, $4, $5)`, [account.id, ws, day, followers, source]);
+      await sql(readFileSync(new URL("../../migrations/20261222190000_false-zero-followers.sql", import.meta.url), "utf8"), []);
+      const left = await sql<{ day: string }>(`SELECT to_char(day, 'YYYY-MM-DD') AS day FROM public.account_follower_days WHERE connected_account_id = $1 ORDER BY day`, [account.id]);
+      expect(left.map((r) => r.day)).toEqual(days.map(([day]) => day).filter((day) => day !== "2026-12-11"));
+    } finally {
+      await sql(`DELETE FROM public.connected_accounts WHERE id = $1`, [account.id]);
+    }
+  }, 60_000);
+
   // An X account's own posts (PEN-36): only for workspaces that pay, counting every post X
   // charged for against the account's monthly limit, and never saving one of ours twice.
   it("an X account's posts made elsewhere are imported for a paying workspace, within its monthly reads", async () => {

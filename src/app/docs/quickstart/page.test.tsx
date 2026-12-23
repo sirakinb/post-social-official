@@ -17,6 +17,13 @@ describe("QuickstartPage", () => {
     expect(screen.getAllByText("https://www.postsocial.xyz/mcp").length).toBeGreaterThan(0);
   });
 
+  it("connects Claude and ChatGPT from their own directories", () => {
+    render(<QuickstartPage />);
+    expect(screen.getByRole("link", { name: "claude.ai/customize/connectors" })).toHaveAttribute("href", "https://claude.ai/customize/connectors");
+    expect(screen.getByRole("link", { name: "chatgpt.com/plugins" })).toHaveAttribute("href", "https://chatgpt.com/plugins");
+    expect(document.body.textContent).not.toMatch(/Developer mode/i);
+  });
+
   it("plays the one-minute walkthrough, with captions", () => {
     render(<QuickstartPage />);
     const video = document.querySelector("video") as HTMLVideoElement;

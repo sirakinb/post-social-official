@@ -14,6 +14,24 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-22T21:00:00-05:00",
+    kind: "Improved",
+    title: "Find Post Social inside Claude and ChatGPT",
+    body: "Post Social is now listed in Claude's connectors and ChatGPT's plugins. Search for it there and sign in: no address to paste and no Developer mode. The setup steps on the Connect your AI page and in the docs now start from those listings.",
+  },
+  {
+    at: "2026-12-22T20:55:00-05:00",
+    kind: "Improved",
+    title: "Analytics says exactly what each number covers",
+    body: "The engagement rate now says how many posts it is based on, Followers says when an account isn't counted yet, and Account activity says which days it covers. Column titles have an info symbol you can tap on a phone, and info text stays on the screen. Pressing a period, tab or platform now shows that it is loading.",
+  },
+  {
+    at: "2026-12-22T20:50:00-05:00",
+    kind: "Fixed",
+    title: "No more false drop to 0 followers on TikTok",
+    body: "Now and then a TikTok follower count came back as 0 for an account that has followers, and the chart showed a drop to nothing for that day. Post Social now leaves out a reading like that and asks again a few hours later. The wrong days already saved are gone.",
+  },
+  {
     at: "2026-12-22T13:05:00-05:00",
     kind: "Fixed",
     title: "Videos import from GitHub links",
