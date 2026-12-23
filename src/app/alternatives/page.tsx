@@ -7,8 +7,8 @@ import { ALTERNATIVES } from "@/lib/alternatives";
 import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Alternatives to other social media schedulers · Post Social",
-  description: "Short lists of schedulers to consider instead of the one you use now, with prices taken from each tool's own pricing page.",
+  title: "Alternatives to ManyChat, Buffer, Metricool, Blotato and Postiz · Post Social",
+  description: "Short lists of tools to consider instead of the one you use now, with prices taken from each tool's own pricing page.",
   alternates: { canonical: `${SITE}/alternatives`, types: { "text/markdown": `${SITE}/markdown/alternatives` } },
 };
 
@@ -19,7 +19,7 @@ export default function AlternativesPage() {
         <Label>Alternatives</Label>
         <h1 className="lp-h2 mt-3">Looking for <span className="lp-display lp-ink">something else?</span></h1>
         <p className="mt-4 max-w-xl leading-relaxed text-[#FAF6F0]/65">
-          Pick the scheduler you use now to see what else is worth trying, what each one is best for and what it costs.
+          Pick the tool you use now to see what else is worth trying, what each one is best for and what it costs.
         </p>
         <ul className="mt-10 grid gap-4">
           {ALTERNATIVES.map(({ href, title, summary, logos }) => (

@@ -1,8 +1,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import { MCP_URL } from "@/lib/api-docs";
+import { SITE } from "@/lib/site";
 
 export const metadata = {
+  alternates: { canonical: `${SITE}/docs/quickstart` },
   title: "Docs: quickstart · Post Social",
   description: "Connect your first social account, connect Claude, ChatGPT or another AI agent, send your first post by asking in plain language, and check that it went out.",
 };

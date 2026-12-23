@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { PageHeader, Section } from "@/components/docs/parts";
+import { SITE } from "@/lib/site";
 
 export const metadata = {
+  alternates: { canonical: `${SITE}/docs/platforms` },
   title: "Docs: platforms · Post Social",
   description: "The eight platforms Post Social publishes to, what each can post and the limits Post Social checks before sending.",
 };
