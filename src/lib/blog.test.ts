@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { availableOperations } from "../../backend/lib/api/operations";
 import { llmsText, MCP_URL } from "./api-docs";
 import { BLOG_FEED_PATH, BLOG_POSTS, blogFeed, blogJsonLd, blogPath, blogPost, inline, plain, postJsonLd, postTexts, readingMinutes, wordCount, type BlogPost } from "./blog";
+import { CONNECT_APPS } from "./connect-apps";
 import { PUBLIC_PATHS } from "./public-pages";
 import { SITE } from "./site";
 
@@ -186,5 +187,29 @@ describe("the MCP Registry post", () => {
 
   it("asks the registry for the listing by its own name", () => {
     expect(codes).toContain(`curl "https://registry.modelcontextprotocol.io/v0.1/servers/${encodeURIComponent(listing.name)}/versions/latest"`);
+  });
+});
+
+describe("the post on where to find Post Social", () => {
+  const post = blogPost("where-to-find-post-social")!;
+  const codes = post.sections.flatMap((section) => section.blocks).flatMap((block) => ("code" in block ? [block.code] : []));
+
+  it("points into the connect guide only at apps that have steps there", () => {
+    const anchors = links(post).filter((href) => href.startsWith("/docs/connect#")).map((href) => href.split("#")[1]);
+    expect(anchors).toEqual(["claude", "chatgpt", "codex", "gemini-cli", "rakazo", "openclaw"]);
+    const known = CONNECT_APPS.map((app) => app.id);
+    for (const id of anchors) expect(known).toContain(id);
+  });
+
+  it("gives the real address and the same install command as the connect guide", () => {
+    expect(codes).toContain(MCP_URL);
+    const guide = readFileSync(path.resolve(__dirname, "../app/docs/connect/page.tsx"), "utf8");
+    const repo = guide.match(/PLUGIN_REPO = "([^"]+)"/)![1];
+    expect(codes).toContain(`gemini extensions install ${repo}`);
+  });
+
+  it("names the ClawHub skill as it is published", () => {
+    const skill = readFileSync(path.resolve(__dirname, "../../integrations/clawhub/post-social/SKILL.md"), "utf8");
+    expect(codes).toContain(`npx clawhub@latest install ${skill.match(/^name: (.+)$/m)![1]}`);
   });
 });
