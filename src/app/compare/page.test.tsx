@@ -15,5 +15,7 @@ it("links every comparison from the directory and exposes the directory in the f
   expect([...links[0].querySelectorAll("img[data-logo]")].map((img) => img.getAttribute("src"))).toEqual(["/post-social-icon.svg", "/icons/schedulers/postiz.svg"]);
   const zernio = links.find((link) => link.getAttribute("href") === "/compare/zernio")!;
   expect([...zernio.querySelectorAll("img[data-logo]")].map((img) => img.getAttribute("src"))).toEqual(["/post-social-icon.svg", "/icons/schedulers/zernio.png"]);
+  const publer = links.find((link) => link.getAttribute("href") === "/compare/publer")!;
+  expect([...publer.querySelectorAll("img[data-logo]")].map((img) => img.getAttribute("src"))).toEqual(["/post-social-icon.svg", "/icons/schedulers/publer.png"]);
   expect(PUBLIC_PATHS).toEqual(expect.arrayContaining(["/compare", ...COMPARISONS.map(({ href }) => href)]));
 });

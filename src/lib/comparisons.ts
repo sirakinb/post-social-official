@@ -30,5 +30,9 @@ export const COMPARISONS: { href: string; title: string; summary: string; logos:
     title: "Post Social vs. Blotato",
     logos: ["Post Social", "Blotato"],
     summary: "Compare monthly costs from two to fifty accounts, a free tier against a 7-day trial, automation fees, supported networks, self-hosting, APIs and MCP.",
+    href: "/compare/publer",
+    title: "Post Social vs. Publer",
+    logos: ["Post Social", "Publer"],
+    summary: "Compare monthly costs from two to twenty-five accounts on both Publer plans, the free plans, supported networks, self-hosting, APIs and MCP.",
   },
 ];
