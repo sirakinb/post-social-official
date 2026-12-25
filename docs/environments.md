@@ -600,8 +600,9 @@ wrong or expired.
 - `integrations/plugin-repo/` is the source of a second public repo,
   `sirakinb/post-social-plugin`, for every marketplace that reads a Git repo other than
   Claude's: today Grok Build and Cursor (one manifest, `.cursor-plugin/plugin.json`, plus
-  `mcp.json` and the `post-social` skill) and the Gemini CLI extension gallery
-  (`gemini-extension.json`, which names the server itself and loads the same skill). The
+  `mcp.json` and the `post-social` skill), the Gemini CLI extension gallery
+  (`gemini-extension.json`, which names the server itself and loads the same skill) and the
+  Hermes Marketplace (`plugin.json`, with the same `mcp.json` and skill). The
   public repo is only ever written by `npm run plugin:repo -- /path/to/post-social-plugin`,
   which copies the folder and the logo in and stops; review the diff there, commit and push. It refuses to write into the Claude
   plugin's repo. `src/lib/plugin-repo.test.ts` holds the folder to the marketplace's
@@ -613,7 +614,11 @@ wrong or expired.
   with `gemini-extension.json` at the root and the GitHub topic `gemini-cli-extension`, and
   re-reads it daily, so a push is all an update needs. Keep its `version` level with the
   other manifest (a test holds them). `gemini extensions validate <checkout>` checks it
-  where a current Gemini CLI is installed.
+  where a current Gemini CLI is installed. The Hermes Marketplace pins one commit of the
+  public repo in `plugin-catalog/post-social.yaml` of `NousResearch/hermes-agent`, so a push
+  changes nothing there: open a new pull request with the new commit and version. Never
+  force-push the public repo, because a pinned commit that disappears is delisted.
+  `hermes plugins validate <checkout>` checks it.
 - `server.json` at the repo root is our listing on the official MCP Registry
   (https://registry.modelcontextprotocol.io), which other directories copy from. Its name,
   `xyz.postsocial/post-social`, is ours because of a TXT record on `postsocial.xyz`

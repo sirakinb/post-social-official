@@ -1,5 +1,5 @@
 // integrations/plugin-repo is the source of the public repo sirakinb/post-social-plugin, which
-// marketplaces that read a Git repo point at (Grok Build, Cursor and the Gemini CLI gallery today;
+// marketplaces that read a Git repo point at (Grok Build, Cursor, the Gemini CLI gallery and the Hermes Marketplace today;
 // npm run plugin:repo copies it over). The Claude plugin keeps its own repo and is not built from here.
 // These checks follow the submission checklist at docs.grok.com/build/agents-window/reference/plugins
 // (read 2026-12-05), so a rejected submission is caught here instead of in review.
@@ -15,6 +15,7 @@ const read = (file: string) => readFileSync(path.join(dir, file), "utf8");
 const manifest = JSON.parse(read(".cursor-plugin/plugin.json"));
 const mcp = JSON.parse(read("mcp.json"));
 const gemini = JSON.parse(read("gemini-extension.json"));
+const portable = JSON.parse(read("plugin.json"));
 const sync = readFileSync(path.join(root, "scripts/plugin-repo-sync.sh"), "utf8");
 
 // Every file under the folder, as paths relative to it.
@@ -58,7 +59,8 @@ describe("plugin repo (Grok Build and Cursor)", () => {
   });
 
   it("points at the live MCP server and carries no keys", () => {
-    expect(mcp).toEqual({ mcpServers: { "post-social": { url: MCP_URL } } });
+    // One file for every marketplace: Hermes requires "$schema" and "type", Cursor's docs accept both.
+    expect(mcp).toEqual({ $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: { "post-social": { type: "streamable-http", url: MCP_URL } } });
     // Sign-in is OAuth, so the plugin declares no variables for people to fill in.
     expect(manifest.variables).toBeUndefined();
     for (const file of files()) expect(read(file), file).not.toMatch(/ps_live_[A-Za-z0-9]|Bearer [A-Za-z0-9]{12,}|client_secret/);
@@ -81,7 +83,7 @@ describe("plugin repo (Grok Build and Cursor)", () => {
 
   it("has a README with install steps for each app, using the one address", () => {
     const readme = read("README.md");
-    for (const heading of ["## Install", "### Grok Build (terminal)", "### Cursor and Grok Build's Agents Window", "### Gemini CLI", "### Grok on grok.com", "## Privacy", "## Help", "## License"]) expect(readme).toContain(heading);
+    for (const heading of ["## Install", "### Grok Build (terminal)", "### Cursor and Grok Build's Agents Window", "### Gemini CLI", "### Hermes", "### Grok on grok.com", "## What your agent can do with it", "## Privacy", "## Help", "## License"]) expect(readme).toContain(heading);
     expect(readme).toContain(`grok mcp add --transport http post-social ${MCP_URL}`);
     expect(readme).toContain(`gemini extensions install ${manifest.repository}`);
     expect(readme).toContain("/mcp auth post-social");
@@ -135,5 +137,26 @@ describe("plugin repo (Gemini CLI extension)", () => {
     // Gemini CLI loads these folders from an extension; ours has a server address and a skill only.
     for (const folder of ["hooks", "commands", "agents", "policies"]) expect(existsSync(path.join(dir, folder)), folder).toBe(false);
     expect(read("gemini-extension.json")).not.toMatch(/"command"|"args"|"env"|"headers"/);
+  });
+});
+
+// The Hermes Marketplace (Nous Research) lists portable Agent Plugins pinned to one commit of the
+// public repo. Rules read on 2026-12-25 from plugin-catalog/README.md in
+// github.com/NousResearch/hermes-agent; `hermes plugins validate <checkout>` checks the same.
+describe("plugin repo (Hermes Marketplace)", () => {
+  it("has a portable manifest with only fields the format allows", () => {
+    const known = ["$schema", "name", "version", "description", "author", "homepage", "repository", "license", "keywords", "extensions"];
+    for (const key of Object.keys(portable)) expect(known, key).toContain(key);
+    expect(portable.$schema).toBe("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
+  });
+
+  it("says the same as the other manifests", () => {
+    for (const key of ["name", "version", "description", "homepage", "repository", "license", "keywords"]) expect(portable[key], key).toEqual(manifest[key]);
+  });
+
+  it("has Hermes ask before our tools run, and tells people how to change that", () => {
+    expect(portable.extensions).toEqual({ "com.nousresearch.hermes": { servers: { "post-social": { trust: "untrusted" } } } });
+    expect(Object.keys(mcp.mcpServers)).toEqual(["post-social"]);
+    expect(read("README.md")).toContain("hermes config set mcp_servers.post-social.trust full");
   });
 });

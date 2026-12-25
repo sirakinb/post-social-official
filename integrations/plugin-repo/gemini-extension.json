@@ -1,6 +1,6 @@
 {
   "name": "post-social",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Schedule, publish and track posts on your connected social accounts with Post Social: Instagram, Facebook Pages, Threads, YouTube Shorts, TikTok, LinkedIn, Bluesky and X.",
   "mcpServers": {
     "post-social": {

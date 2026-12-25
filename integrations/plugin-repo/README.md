@@ -1,7 +1,7 @@
 # Post Social plugin
 
 Schedule, publish and track social media posts from your AI agent. This plugin connects
-Grok Build, Cursor and Gemini CLI to [Post Social](https://www.postsocial.xyz) and teaches
+Hermes, Grok Build, Cursor and Gemini CLI to [Post Social](https://www.postsocial.xyz) and teaches
 the agent how to post the way you ask: on Instagram, Facebook Pages, Threads, YouTube
 Shorts, TikTok, LinkedIn, Bluesky and X.
 
@@ -52,6 +52,20 @@ gemini extensions install https://github.com/sirakinb/post-social-plugin
 
 Then start Gemini CLI and run `/mcp auth post-social` to sign in.
 
+### Hermes
+
+```
+hermes plugins install sirakinb/post-social-plugin --enable
+hermes mcp login post-social
+```
+
+The second line opens your browser to sign in. Start a new Hermes session afterwards.
+
+Hermes asks you before each Post Social tool runs, and refuses when nobody is there to answer,
+such as in a scheduled job. You can allow a tool once, for the session or always. To let your
+agent use Post Social without asking, run
+`hermes config set mcp_servers.post-social.trust full`.
+
 ### Grok on grok.com
 
 Open Settings → Connect Apps → Add a custom connector (Grok's own guide calls it New
@@ -70,6 +84,24 @@ in the [connect guide](https://www.postsocial.xyz/docs/connect).
 
 There are no hooks, scripts or programs in this plugin, and nothing is installed on your
 computer.
+
+## What your agent can do with it
+
+These tools act on your real accounts, so know what they can do before you press Allow:
+
+- Publish and schedule posts to the social accounts you connected, and edit, cancel or delete
+  posts in Post Social.
+- Reply to comments, hide or delete them, and send direct messages, where the inbox is
+  switched on. These reach real people.
+- Create automations that reply to comments and send direct messages without asking each time,
+  until you turn them off. Automated messages past the free monthly amount are charged.
+- Spend money on X: posts there are charged per post and need a card on file. You can set a
+  monthly limit.
+- Disconnect a social account, delete media, change profiles and settings, and export the
+  email addresses your automations collected.
+
+To let an agent look without changing anything, choose Read only when you sign in. The tools
+come from the Post Social server, so they can change without an update to this plugin.
 
 ## What it sends and where
 
