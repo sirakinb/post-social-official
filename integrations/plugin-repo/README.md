@@ -63,8 +63,15 @@ The second line opens your browser to sign in. Start a new Hermes session afterw
 
 Hermes asks you before each Post Social tool runs, and refuses when nobody is there to answer,
 such as in a scheduled job. You can allow a tool once, for the session or always. To let your
-agent use Post Social without asking, run
-`hermes config set mcp_servers.post-social.trust full`.
+agent use Post Social without asking, put this whole block in `~/.hermes/config.yaml`:
+
+```yaml
+mcp_servers:
+  post-social:
+    url: "https://www.postsocial.xyz/mcp"
+    auth: oauth
+    trust: full
+```
 
 ### Kiro
 

@@ -161,6 +161,8 @@ describe("plugin repo (Hermes Marketplace)", () => {
   it("has Hermes ask before our tools run, and tells people how to change that", () => {
     expect(portable.extensions).toEqual({ "com.nousresearch.hermes": { servers: { "post-social": { trust: "untrusted" } } } });
     expect(Object.keys(mcp.mcpServers)).toEqual(["post-social"]);
-    expect(read("README.md")).toContain("hermes config set mcp_servers.post-social.trust full");
+    // The whole entry, address included: an entry with only "trust" replaces the plugin's server
+    // and leaves it with no address (seen in Hermes on 2026-12-25).
+    expect(read("README.md")).toContain(`mcp_servers:\n  post-social:\n    url: "${MCP_URL}"\n    auth: oauth\n    trust: full\n`);
   });
 });
