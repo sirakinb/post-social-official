@@ -83,10 +83,14 @@ describe("plugin repo (Grok Build and Cursor)", () => {
 
   it("has a README with install steps for each app, using the one address", () => {
     const readme = read("README.md");
-    for (const heading of ["## Install", "### Grok Build (terminal)", "### Cursor and Grok Build's Agents Window", "### Gemini CLI", "### Hermes", "### Grok on grok.com", "## What your agent can do with it", "## Privacy", "## Help", "## License"]) expect(readme).toContain(heading);
+    for (const heading of ["## Install", "### Grok Build (terminal)", "### Cursor and Grok Build's Agents Window", "### Gemini CLI", "### Hermes", "### Kiro", "### Grok on grok.com", "## What your agent can do with it", "## Privacy", "## Help", "## License"]) expect(readme).toContain(heading);
     expect(readme).toContain(`grok mcp add --transport http post-social ${MCP_URL}`);
     expect(readme).toContain(`gemini extensions install ${manifest.repository}`);
     expect(readme).toContain("/mcp auth post-social");
+    // Kiro's one-click link carries the server settings as encoded JSON (kiro.dev/docs/mcp/share).
+    const kiro = new URL(readme.match(/https:\/\/kiro\.dev\/launch\/mcp\/add[^)]+/)![0]);
+    expect(kiro.searchParams.get("name")).toBe("post-social");
+    expect(JSON.parse(kiro.searchParams.get("config")!)).toEqual({ url: MCP_URL });
     // Links to our site lead to pages that exist.
     for (const [, url] of readme.matchAll(/\]\((https:\/\/www\.postsocial\.xyz[^)]*)\)/g)) {
       const route = new URL(url).pathname.replace(/^\//, "");

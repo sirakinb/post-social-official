@@ -66,6 +66,12 @@ such as in a scheduled job. You can allow a tool once, for the session or always
 agent use Post Social without asking, run
 `hermes config set mcp_servers.post-social.trust full`.
 
+### Kiro
+
+[![Add to Kiro](https://kiro.dev/images/add-to-kiro.svg)](https://kiro.dev/launch/mcp/add?name=post-social&config=%7B%22url%22%3A%22https%3A%2F%2Fwww.postsocial.xyz%2Fmcp%22%7D)
+
+Press the button, confirm in Kiro, and sign in to Post Social when it asks.
+
 ### Grok on grok.com
 
 Open Settings → Connect Apps → Add a custom connector (Grok's own guide calls it New
