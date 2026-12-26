@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import React from "react";
+import { FREE_ACCOUNTS } from "@/lib/pricing";
 import LandingPage from "./page";
 
 vi.mock("next/image", () => ({
@@ -15,6 +16,39 @@ vi.mock("@/components/landing/particle-wordmark", () => ({
 vi.mock("./waitlist-action", () => ({ joinWaitlist: vi.fn(async () => ({ ok: true })) }));
 
 describe("LandingPage", () => {
+  it("tells search engines who makes Post Social, what the app is and what its questions are", () => {
+    render(<LandingPage />);
+    const script = document.querySelector('script[type="application/ld+json"]') as HTMLScriptElement;
+    const data = JSON.parse(script.textContent ?? "") as { "@context": string; "@graph": Record<string, unknown>[] };
+    expect(data["@context"]).toBe("https://schema.org");
+    type Node = Record<string, unknown> & { "@id": string; logo: { url: string }; sameAs: string[]; offers: object; mainEntity: { name: string; acceptedAnswer: { text: string } }[] };
+    const one = (type: string) => data["@graph"].find((item) => item["@type"] === type) as Node;
+    expect(data["@graph"].map((item) => item["@type"])).toEqual(["Organization", "WebSite", "SoftwareApplication", "FAQPage"]);
+
+    const organization = one("Organization");
+    expect(organization).toMatchObject({ name: "Post Social", alternateName: "PostSocial", url: "https://www.postsocial.xyz" });
+    expect(organization.logo.url).toBe("https://www.postsocial.xyz/post-social-icon-1024.png");
+    // Only places that are ours: the public repository and the npm package.
+    expect(organization.sameAs).toEqual(["https://github.com/sirakinb/post-social-official", "https://www.npmjs.com/package/postsocial"]);
+
+    expect(one("WebSite")).toMatchObject({ name: "Post Social", url: "https://www.postsocial.xyz", publisher: { "@id": organization["@id"] } });
+
+    const app = one("SoftwareApplication");
+    expect(app).toMatchObject({ name: "Post Social", applicationCategory: "BusinessApplication", operatingSystem: "Web" });
+    expect(app.offers).toMatchObject({ "@type": "Offer", price: "0", priceCurrency: "USD", description: `Your first ${FREE_ACCOUNTS} connected accounts are free.` });
+    // No ratings or reviews until there are real ones.
+    expect(JSON.stringify(data)).not.toMatch(/aggregateRating|reviewCount|ratingValue|"review"/);
+
+    // Every question on the page, word for word.
+    const faq = document.getElementById("faq") as HTMLElement;
+    const questions = one("FAQPage").mainEntity;
+    expect(questions).toHaveLength(faq.querySelectorAll("details").length);
+    for (const question of questions) {
+      expect(within(faq).getByText(question.name)).toBeInTheDocument();
+      expect(within(faq).getByText(question.acceptedAnswer.text)).toBeInTheDocument();
+    }
+  });
+
   it("keeps the headline, with the two words set in the display face", () => {
     render(<LandingPage />);
     const h1 = screen.getByRole("heading", { level: 1, name: /Social media management for AI-native creators and operators/i });
@@ -148,7 +182,7 @@ describe("LandingPage", () => {
     // Each app leads to its own setup steps on the connect page.
     expect(column("Works with")).toEqual([["Claude", "/docs/connect#claude"], ["ChatGPT", "/docs/connect#chatgpt"], ["Meta Muse", "/docs/connect#muse"], ["Grok", "/docs/connect#grok"], ["All apps →", "/docs/connect"]]);
     expect(column("Developers")).toEqual([["Docs", "/docs"], ["Quickstart", "/docs/quickstart"], ["REST API", "/docs/api"], ["Agent tools", "/docs/tools"], ["Command line", "/docs/cli"]]);
-    expect(column("Resources")).toEqual([["Blog", "/blog"], ["Connect guides", "/connect"], ["Free tools", "/tools"], ["Skills", "/skills"], ["Affiliates", "/affiliates"], ["Compare", "/compare"], ["Alternatives", "/alternatives"]]);
+    expect(column("Resources")).toEqual([["Blog", "/blog"], ["Connect guides", "/connect"], ["MCP servers", "/mcp-servers"], ["Free tools", "/tools"], ["Skills", "/skills"], ["Affiliates", "/affiliates"], ["Compare", "/compare"], ["Alternatives", "/alternatives"]]);
     // Single comparison pages are reached through their directory, not listed here.
     expect(footer.queryByRole("link", { name: /Postiz/ })).toBeNull();
     // Every section link has a section to land on.

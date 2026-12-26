@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BlogShell, JsonLd, Rich } from "@/components/blog/blog-parts";
 import { BULLETS, H2, Questions, Source, StartBand, pageJsonLd, type Question } from "@/components/compare/parts";
+import { RelatedPages, alternativesRelated } from "@/components/related-pages";
 import { SchedulerLogo, SchedulerLogos, type Scheduler } from "@/components/scheduler-logo";
 import { COMPARISONS } from "@/lib/comparisons";
 
@@ -127,6 +128,7 @@ export function AlternativesArticle({ content }: { content: AlternativesContent 
         {content.stay.map((fact) => <p key={fact.text} className="mt-3"><Sourced fact={fact} /></p>)}
 
         <Questions items={content.questions} />
+        <RelatedPages links={alternativesRelated(path)} />
         <StartBand heading="Try Post Social with your AI agent">It takes a few minutes to connect an account and schedule your first post.</StartBand>
       </main>
     </BlogShell>

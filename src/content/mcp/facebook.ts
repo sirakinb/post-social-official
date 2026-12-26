@@ -1,0 +1,55 @@
+import type { McpPage } from "@/lib/mcp-pages";
+import { ACCOUNTS_COST, AGENT_COST, AUTOMATION_COST, UPDATED, UPLOAD } from "./shared";
+
+export const facebook: McpPage = {
+  slug: "facebook",
+  network: "Facebook",
+  updated: UPDATED,
+  title: "Facebook MCP server: post to Pages and answer comments",
+  description: "Post Social's MCP server lets an AI agent post text, links, images, Reels and videos to a Facebook Page, and read and answer its comments and DMs.",
+  answer: "Post Social's MCP server lets an AI agent publish and schedule posts on a Facebook Page: text, links, images, Reels and videos. It also reads and answers the Page's comments and DMs, and sets up automations that send a DM when someone comments a keyword. It works with Pages, not personal profiles.",
+  tools: [
+    { name: "list_social_accounts", does: "Lists the Pages you connected. Each Page is its own account, so you name the one you mean." },
+    { name: "create_post", does: "Publishes or schedules a text post, a link post, an image, a Reel or a video on a Page, or saves a draft. A video can have a title, and a Reel can carry Facebook's AI info label." },
+    { name: "validate_post", does: "Checks the post type and the files against Facebook's limits before anything is saved." },
+    { name: "list_comments", does: "Lists comments on the Page's posts, newest first, and which ones are still waiting for an answer." },
+    { name: "reply_to_comment", does: "Posts a public reply under a comment, as the Page." },
+    { name: "hide_comment", does: "Hides a comment on the Page from everyone except its writer, or shows it again." },
+    { name: "dm_commenter", does: "Sends someone who commented on the Page one DM about that comment, within 7 days." },
+    { name: "list_conversations", does: "Lists the Page's DM conversations and says which ones can still be answered." },
+    { name: "send_message", does: "Answers a DM to the Page, within 24 hours of the person's last message." },
+    { name: "create_automation", does: "Sets up an automation that starts from a comment or from a DM with a keyword. It can ask for the person's email before it sends your links." },
+    { name: "list_analytics", does: "Lists the Page's posts with the views, likes, comments and shares Facebook reports, plus watch time for Reels and videos where it gives one." },
+  ],
+  limits: [
+    "Post types: text, link, image, Reel or video, posted to a Page.",
+    "Reels: MP4, vertical 9:16, 3 to 90 seconds.",
+    "Videos: MP4 or MOV.",
+    "Text and link posts cannot include media.",
+    "Connecting: choose at least one Page when Facebook asks.",
+  ],
+  cannot: [
+    "Post to a personal Facebook profile. It connects Pages only.",
+    "Check that someone follows the Page before an automation sends a link. Facebook doesn't tell apps who follows a Page.",
+    "Start an automation from a story reply or a story mention. Those work on Instagram only.",
+    "Answer a DM more than 24 hours after the person's last message, or write first to someone who hasn't contacted the Page.",
+    "Set a cover image for a Facebook Reel or video.",
+    "Run or manage ads.",
+    UPLOAD,
+  ],
+  prompts: [
+    { say: "Post this link to my Page tomorrow at 10 am with two sentences on why it matters: https://example.com/spring-menu", then: "The agent writes the two sentences and schedules a link post. A link post carries no image or video of its own." },
+    { say: "Schedule this vertical clip as a Reel on my Page for Saturday at noon.", then: "It checks the clip is vertical and between 3 and 90 seconds, then schedules it as a Reel." },
+    { say: "Show me today's comments on the Page that nobody has answered, and draft a reply for each.", then: "It lists the unanswered comments with a reply for each. A reply goes out only when you approve it." },
+    { say: "When someone comments MENU on any post on my Page, ask for their email and then DM them this link.", then: "It sets up one automation for every post on the Page, with an email question in front of the link." },
+  ],
+  cost: `${ACCOUNTS_COST} Each Page counts as one account. ${AUTOMATION_COST} ${AGENT_COST}`,
+  questions: [
+    { q: "Is there an MCP server for Facebook?", a: "Post Social runs one MCP server, at https://www.postsocial.xyz/mcp, that works with Facebook Pages and seven other networks. On Facebook it posts text, links, images, Reels and videos to a Page and reads and answers the Page's comments and DMs." },
+    { q: "Can it post to my personal Facebook profile?", a: "No. Post Social connects Facebook Pages, not personal profiles. When you sign in with Facebook you choose which Pages to connect." },
+    { q: "Can an AI agent reply to comments and messages on my Page?", a: "Yes. It can reply under a comment, hide a comment, send a commenter one DM within 7 days, and answer a DM within 24 hours of the person's last message." },
+    { q: "Which Page does it post to if I manage several?", a: "Each Page you connect is its own account in Post Social. Name the Page in your request and the agent picks that one. It can also send the same post to more than one Page." },
+    { q: "Can it post a Facebook Reel?", a: "Yes. A Reel is an MP4 video, vertical 9:16, between 3 and 90 seconds. Longer videos post as regular Page videos." },
+  ],
+  guides: [],
+};

@@ -10,6 +10,7 @@ import type { FreeTool } from "@/lib/free-tools";
 // and how ("Adding a website link to your profile", linked in that answer).
 export const tiktokBioGenerator: FreeTool = {
   slug: "tiktok-bio-generator",
+  updated: "2026-12-25",
   platform: "TikTok",
   field: "bio",
   limit: 80,

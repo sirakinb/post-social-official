@@ -42,6 +42,8 @@ export type SkillPage = {
   /** ISO 8601 with offset. */
   publishedAt: string;
   updatedAt?: string;
+  /** The day the page last changed, YYYY-MM-DD, for the sitemap. Set it when you change the page. */
+  updated: string;
   /** The page's body, in the blog's blocks. Each heading is the question a reader would ask. */
   sections: BlogSection[];
   /** Exactly four questions, each taken from a real search. */

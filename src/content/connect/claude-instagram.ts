@@ -5,6 +5,7 @@ export const claudeInstagram: ConnectGuide = {
   slug: "claude-instagram",
   app: "Claude",
   network: "Instagram",
+  updated: "2026-12-22",
   title: "Connect Claude to Instagram: post, reply and read your stats",
   description: "Connect Claude to your Instagram account in a few minutes. Schedule Reels and carousels, answer comments and DMs, and ask which posts worked.",
   answer: "Add the Post Social connector to Claude and sign in with your Instagram account once. After that you can ask Claude to schedule a Reel, show you new comments, answer a DM or tell you which post did best. There is no code and no key to copy.",
