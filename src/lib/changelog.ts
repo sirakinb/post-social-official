@@ -26,7 +26,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     body: "Opening Analytics directly in Safari raised an error in the background and drew part of the page twice, because Safari writes a date and time a little differently from our server. The time your numbers were last read is now written once, by your browser. No numbers were affected.",
   },
   {
-    at: "2026-12-25T16:00:00-05:00",
+    at: "2026-12-25T20:50:00-05:00",
     kind: "Fixed",
     title: "Hermes can sign in again",
     body: "A recent Hermes update changed how it signs in, and Post Social turned it away with \"This app is not registered\". Connecting from Hermes works again. If you saw that message, run the sign-in once more.",
