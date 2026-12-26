@@ -173,9 +173,11 @@ export function AnalyticsView(props: {
         )}
       </div>
 
+      {/* The person's own time, so only the browser writes it. Not even a UTC time is safe to draw
+          on the server: Safari writes "Dec 25 at 11:52 PM" where the server writes "Dec 25, 11:52 PM". */}
       {data.updated_at && (
         <p className="mt-4 text-[11px] text-ps-subtle">
-          Numbers last read {inBrowser ? `${localTime(data.updated_at)}, your time` : `${new Date(data.updated_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" })} UTC`}.
+          Numbers last read{inBrowser && ` ${localTime(data.updated_at)}, your time.`}
         </p>
       )}
     </>
