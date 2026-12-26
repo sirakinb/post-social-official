@@ -1,26 +1,21 @@
-import Link from "next/link";
-import { ComingSoon, PageHeader } from "@/components/docs/parts";
+import { PageHeader } from "@/components/docs/parts";
+import { RecipeBook } from "@/components/docs/recipe-book";
 import { SITE } from "@/lib/site";
 
-// Nothing to read here yet, so search engines are asked to leave it out (and it is not in the
-// sitemap) until the recipes are written. Links on the page are still followed.
 export const metadata = {
   alternates: { canonical: `${SITE}/docs/guides` },
-  title: "Docs: recipes · Post Social",
-  description: "Ready-to-use prompts for common jobs.",
-  robots: { index: false, follow: true },
+  title: "Social media prompts for Claude and ChatGPT | Post Social",
+  description: "Copy-and-paste prompts for Claude and ChatGPT that publish and schedule posts, answer comments and messages, set up automatic replies and read your analytics with Post Social.",
 };
 
+// The recipes: prompts a reader copies into their own AI assistant (src/lib/recipes.ts). The
+// page only copies text. The prompts arrive in the page from the server, so a link to one
+// recipe, search engines and /markdown/docs/guides all carry them.
 export default function GuidesPage() {
   return (
     <div>
       <PageHeader label="Post Social / Docs / Guides and recipes" title="Recipes" />
-      <div className="mt-6">
-        <ComingSoon>
-          <p>This page will hold prompts you can paste into Claude or ChatGPT, such as scheduling a week of posts or sending one video to every platform. Each one will be tried against the real tools before it is listed.</p>
-          <p>For now, <Link href="/docs/quickstart" className="text-accent hover:underline">the quickstart</Link> has a first prompt to try.</p>
-        </ComingSoon>
-      </div>
+      <RecipeBook />
     </div>
   );
 }

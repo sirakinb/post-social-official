@@ -43,7 +43,7 @@ export const DOCS_NAV: DocsGroup[] = [
     title: "Guides and recipes",
     pages: [
       { title: "Automations", href: "/docs/automations", description: "DM people who comment or DM you a keyword, reply to your story or mention you in theirs. Check they follow you, collect their email and send it to beehiiv or Mailchimp.", keywords: "automation comment dm keyword story reply mention trigger follow email lead beehiiv mailchimp integrations csv download contacts instagram facebook threads", updated: "2026-12-22" },
-      { title: "Recipes", href: "/docs/guides", description: "Ready-to-use prompts for common jobs.", keywords: "prompts schedule week cross-post", soon: true, updated: "2026-12-22" },
+      { title: "Recipes", href: "/docs/guides", description: "Prompts to copy into ChatGPT or Claude for publishing, scheduling, replies, automations and analytics.", keywords: "recipe prompt prompts templates examples copy paste captions schedule week calendar cross-post cross post crosspost repurpose shorts trial reels reel carousel comment to dm lead capture leads newsletter email inbox comments report troubleshoot beginner intermediate advanced", updated: "2026-12-26" },
     ],
   },
   {
