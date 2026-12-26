@@ -11,6 +11,7 @@ import type { FreeTool } from "@/lib/free-tools";
 // 150"; other guides that tested the app agree. Check it in the app before relying on it.
 export const threadsBioGenerator: FreeTool = {
   slug: "threads-bio-generator",
+  updated: "2026-12-25",
   platform: "Threads",
   field: "bio",
   limit: 150,

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { BlogShell, JsonLd } from "@/components/blog/blog-parts";
 import { BULLETS, H2, Questions, Source, StartBand, pageJsonLd } from "@/components/compare/parts";
+import { RelatedPages, alternativesRelated } from "@/components/related-pages";
 import { SchedulerLogo, SchedulerLogos, type Scheduler } from "@/components/scheduler-logo";
 import { NETWORKS, POSTIZ_CHECKED, POSTIZ_MCP, POSTIZ_PLANS, POSTIZ_PRICING, POSTIZ_QUESTIONS, ourPrice, postizCheaperFrom, postizPlan } from "@/lib/postiz-facts";
 import { AUTOMATION_PRICES, FREE_ACCOUNTS, xPriceText } from "@/lib/pricing";
@@ -180,6 +181,7 @@ export default function PostizAlternatives() {
         <p className="mt-6">See <Link href="/compare/postiz" className="underline">Post Social and Postiz side by side</Link>.</p>
 
         <Questions items={QUESTIONS} />
+        <RelatedPages links={alternativesRelated(PATH)} />
         <StartBand heading="Try Post Social with your AI agent">It takes a few minutes to connect an account and schedule your first post.</StartBand>
       </main>
     </BlogShell>

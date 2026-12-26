@@ -8,6 +8,8 @@ import type { FreeTool } from "@/lib/free-tools";
 export const template: FreeTool = {
   // The address, /tools/<slug>. Lowercase words joined by hyphens: "tiktok-bio-generator".
   slug: "PLATFORM-FIELD-generator",
+  // The day the page last changed, YYYY-MM-DD. The sitemap shows it. Change it with the page.
+  updated: "2026-01-01",
   // The platform as people write it: "TikTok", "X", "LinkedIn", "Threads", "Bluesky".
   platform: "PLATFORM",
   // What the tool writes, in the platform's own word. "bio" for most; LinkedIn calls it a "headline".

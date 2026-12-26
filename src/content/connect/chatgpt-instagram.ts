@@ -5,6 +5,7 @@ export const chatgptInstagram: ConnectGuide = {
   slug: "chatgpt-instagram",
   app: "ChatGPT",
   network: "Instagram",
+  updated: "2026-12-22",
   title: "Connect ChatGPT to Instagram: schedule posts and answer DMs",
   description: "Connect ChatGPT to your Instagram account with a plugin. Plan a week of posts, schedule them, answer comments and DMs, and see what worked.",
   answer: "Install the Post Social plugin in ChatGPT and sign in with your Instagram account once. From then on a caption you write together doesn't have to be copied anywhere: ChatGPT can schedule the post, and later show you the comments, the DMs and the numbers.",

@@ -29,6 +29,7 @@ it("leads with the monthly bill, then what an AI agent can do, the rest and wher
     "When Buffer is the better pick",
     "Moving from Buffer",
     "Questions and answers",
+    "Related pages",
   ]);
   expect(main.getByRole("link", { name: "All comparisons" })).toHaveAttribute("href", "/compare");
   // Both marks sit above the headline and again on the columns of each of the three tables.

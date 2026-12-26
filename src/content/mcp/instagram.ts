@@ -1,0 +1,60 @@
+import type { McpPage } from "@/lib/mcp-pages";
+import { ACCOUNTS_COST, AGENT_COST, AUTOMATION_COST, UPDATED, UPLOAD } from "./shared";
+
+export const instagram: McpPage = {
+  slug: "instagram",
+  network: "Instagram",
+  updated: UPDATED,
+  title: "Instagram MCP server: post, reply and run DM automations",
+  description: "Post Social's MCP server lets an AI agent publish Reels, images and carousels on Instagram, answer comments and DMs, and set up comment-to-DM automations.",
+  answer: "Post Social's MCP server lets an AI agent publish and schedule images, Reels and carousels on an Instagram Business or Creator account. The same server reads and answers comments and DMs, and sets up automations that send a DM when someone comments a keyword. You add one address to Claude, ChatGPT or another agent.",
+  tools: [
+    { name: "create_post", does: "Publishes or schedules an image, a Reel or a carousel, or saves a draft. A Reel can go out as a trial reel, and a post can carry Instagram's AI info label." },
+    { name: "validate_post", does: "Checks the caption and the files against Instagram's limits before anything is saved." },
+    { name: "list_comments", does: "Lists comments on your posts, newest first, and which ones are still waiting for an answer." },
+    { name: "reply_to_comment", does: "Posts a public reply under a comment, as your account." },
+    { name: "hide_comment", does: "Hides a comment from everyone except its writer, or shows it again." },
+    { name: "delete_comment", does: "Deletes a comment for good." },
+    { name: "dm_commenter", does: "Sends a commenter one DM about their comment, within 7 days of it." },
+    { name: "list_conversations", does: "Lists your DM conversations and says which ones can still be answered." },
+    { name: "send_message", does: "Replies to a DM, within 24 hours of the person's last message." },
+    { name: "create_automation", does: "Sets up an automation that starts from a comment, a DM with a keyword, a story reply or a story mention. It can check that the person follows you and ask for their email before it sends your links." },
+    { name: "get_automation", does: "Shows how many people an automation matched and messaged, how far each one got, and the link clicks." },
+    { name: "list_analytics", does: "Lists your posts with views, likes, comments, shares and saves, plus reach and watch time for Reels where Instagram reports them." },
+    { name: "get_analytics_overview", does: "Shows follower growth, audience and the best hours to post for the account." },
+  ],
+  limits: [
+    "Post types: image, Reel or carousel.",
+    "Captions up to 2,200 characters.",
+    "Reels: MP4 or MOV, 3 seconds to 15 minutes.",
+    "Carousels: 2 to 10 files. A video in a carousel can be 3 to 60 seconds.",
+    "Trial reels are shown to people who don't follow you first. Instagram only offers them to accounts that meet its follower minimum.",
+    "Reel cover: an image from your media library or a frame of the video. Instagram crops it to a centred square in your profile grid.",
+  ],
+  cannot: [
+    "Post Stories. The post types are image, Reel and carousel.",
+    "Work with a personal Instagram account. It needs a Business or Creator account.",
+    "Send a first DM to someone who hasn't commented or written to you.",
+    "Answer a DM more than 24 hours after the person's last message, or DM a commenter more than once per comment. Those are Meta's rules.",
+    "Follow accounts, like posts or read other people's accounts.",
+    UPLOAD,
+  ],
+  prompts: [
+    { say: "Schedule this Reel for Friday at 6 pm as a trial reel. Use the frame at 2 seconds as the cover.", then: "The agent checks the video, sets the cover frame and schedules the Reel to go to non-followers first." },
+    { say: "List the comments I haven't answered on my last three posts and draft a reply for each. Send nothing until I say so.", then: "It reads the unanswered comments and shows you a reply for each. A reply goes out only when you approve it." },
+    { say: "On my latest post, DM anyone who comments GUIDE. Check they follow me, ask for their email, then send this link.", then: "It sets up one automation with a follow check and an email question in front of the link." },
+    { say: "How many people did the GUIDE automation message this week, and how many tapped the link?", then: "It reads the automation's numbers: matched, sent, tapped and clicked." },
+  ],
+  cost: `${ACCOUNTS_COST} ${AUTOMATION_COST} ${AGENT_COST}`,
+  questions: [
+    { q: "Is there an MCP server for Instagram?", a: "Post Social runs one MCP server, at https://www.postsocial.xyz/mcp, that works with Instagram and seven other networks. On Instagram it publishes images, Reels and carousels, answers comments and DMs, and runs comment-to-DM automations on a Business or Creator account." },
+    { q: "Can an AI agent answer my Instagram DMs?", a: "Yes, within Meta's rules. The agent can read your conversations and reply within 24 hours of the person's last message. It cannot write first to someone who has not contacted you." },
+    { q: "Can it post Instagram Stories?", a: "No. It posts images, Reels and carousels. It can answer people who reply to your story or mention you in theirs, through an automation." },
+    { q: "Does it work with a personal Instagram account?", a: "No. Instagram opens publishing to Business and Creator accounts only, so the account you connect has to be one of those." },
+    { q: "What does a comment-to-DM automation do?", a: "When someone comments a keyword you chose, Post Social sends them a DM with your link. It can first check that they follow you and ask for their email. Your agent sets it up when you ask, and can report how many people it reached." },
+  ],
+  guides: [
+    { label: "Connect Claude to Instagram", href: "/connect/claude-instagram" },
+    { label: "Connect ChatGPT to Instagram", href: "/connect/chatgpt-instagram" },
+  ],
+};

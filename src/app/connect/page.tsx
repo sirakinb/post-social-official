@@ -6,7 +6,7 @@ import { CONNECT_DESCRIPTION, CONNECT_GUIDES, CONNECT_PATH, CONNECT_TITLE, conne
 import { markdownPath } from "@/lib/public-pages";
 import { SITE } from "@/lib/site";
 
-const title = "Connect Claude and ChatGPT to Instagram and TikTok · Post Social";
+const title = "Connect Claude and ChatGPT to Instagram, TikTok and LinkedIn · Post Social";
 const url = `${SITE}${CONNECT_PATH}`;
 
 export const metadata: Metadata = {

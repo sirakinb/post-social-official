@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { BlogShell, JsonLd, Rich } from "@/components/blog/blog-parts";
 import { BioGenerator } from "@/components/free-tools/bio-generator";
 import { Label, PrimaryCta } from "@/components/landing/site-chrome";
+import { RelatedPages, toolRelated } from "@/components/related-pages";
 import { FREE_TOOLS, freeTool, toolJsonLd, toolName, toolPath, toolSubject } from "@/lib/free-tools";
 import { BETA_SIGNUP, signupOpen } from "@/lib/insforge/auth-rules";
 import { markdownPath } from "@/lib/public-pages";
@@ -70,6 +71,8 @@ export default async function FreeToolPage({ params }: Props) {
             ))}
           </div>
         </section>
+
+        <RelatedPages links={toolRelated(tool.slug)} />
 
         <aside aria-label="Try Post Social" className="lp-card mt-20 p-6 text-center md:p-8">
           <p className="text-xl font-medium tracking-[-0.02em]">{tool.cta.heading}</p>

@@ -58,6 +58,7 @@ export const aiMicroDrama: SkillPage = {
   prompt,
   pasteInto: "Paste it into Claude Code, Codex, Grok Bot or another agent that can work in a folder and run commands.",
   publishedAt: "2026-12-19T19:00:00-05:00",
+  updated: "2026-12-19",
   sections: [
     {
       id: "what-you-make",
