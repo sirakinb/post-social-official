@@ -108,11 +108,23 @@ export default async function BlogPostPage({ params }: Props) {
               </div>
             </section>
           )}
+
+          {/* Links to the post's neighbours, so readers and search engines can go on from here. */}
+          {post.related && post.related.length > 0 && (
+            <section aria-labelledby="related-pages" className="mt-14">
+              <h2 id="related-pages" className="scroll-mt-8 text-2xl font-medium tracking-[-0.025em] md:text-[1.75rem]">Related pages</h2>
+              <ul className="mt-4 list-disc space-y-2 pl-5 text-[16px] leading-[1.75] text-[#FAF6F0]/72 marker:text-[#FFC48A]/80">
+                {post.related.map(({ href, label }) => (
+                  <li key={href} className="pl-1"><Link href={href} className="text-[#FFC48A] underline decoration-[#FFC48A]/35 underline-offset-4 transition hover:decoration-[#FFC48A]">{label}</Link></li>
+                ))}
+              </ul>
+            </section>
+          )}
         </article>
 
         <aside aria-label="Try Post Social" className="lp-card mt-16 p-6 text-center md:p-8">
           <p className="text-xl font-medium tracking-[-0.02em]">Tell your AI agent what to post.</p>
-          <p className="mx-auto mt-2 max-w-md text-[15px] leading-relaxed text-[#FAF6F0]/65">Post Social publishes it to your social accounts. Your first 2 accounts are free.</p>
+          <p className="mx-auto mt-2 max-w-md text-[15px] leading-relaxed text-[#FAF6F0]/65">Post Social publishes it to your social accounts.</p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-3">
             <PrimaryCta />
             <Link href="/docs/connect" className={QUIET_LINK}>Connect your AI agent</Link>
