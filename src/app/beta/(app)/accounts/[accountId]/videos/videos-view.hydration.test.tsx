@@ -18,7 +18,7 @@ describe("a channel's Videos page", () => {
     const page = await loadAcrossZones(<VideosView workspaceId="w1" accountId="acct1" channelName="Pentridge Media" initial={[base, planned]} nextCursor={null} loadError={null} canEdit />);
     expect(page.errors).toEqual([]);
     expect(page.container.textContent).toContain("Oct 31, 2024");
-    expect(page.container.textContent).toContain("Scheduled · public Jan 14, 2027, 9:30 PM");
+    expect(page.container.textContent).toContain("Scheduled · public Jan 14, 2027 at 9:30 PM");
     page.unmount();
   });
 });

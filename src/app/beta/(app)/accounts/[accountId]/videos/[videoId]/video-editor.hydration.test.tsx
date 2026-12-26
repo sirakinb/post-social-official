@@ -18,7 +18,7 @@ describe("the video editor, opened on a video with a planned release", () => {
   it("loads without a mismatch when the browser's time zone differs from the server's", async () => {
     const page = await loadAcrossZones(<VideoEditor workspaceId="w1" accountId="acct1" videoId="vid_one1" video={video} playlists={[]} images={[]} canEdit />);
     expect(page.errors).toEqual([]);
-    expect(within(page.container).getByRole("complementary", { name: "About this video" }).textContent).toContain("Scheduled · public Jan 14, 2027, 9:30 PM");
+    expect(within(page.container).getByRole("complementary", { name: "About this video" }).textContent).toContain("Scheduled · public Jan 14, 2027 at 9:30 PM");
     page.unmount();
   });
 });

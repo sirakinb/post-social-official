@@ -14,7 +14,7 @@ describe("the Media page", () => {
     const page = await loadAcrossZones(<MediaView workspaceId="w1" items={[item]} showHidden={false} loadError={false} canEdit />);
     expect(page.errors).toEqual([]);
     expect(page.serverHtml).not.toContain("2:30");
-    expect(page.container.textContent).toContain("Nov 14, 9:30 PM");
+    expect(page.container.textContent).toContain("Nov 14 at 9:30 PM");
     expect(page.container.textContent).toContain("episode.mp4");
     page.unmount();
   });
