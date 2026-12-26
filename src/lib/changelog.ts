@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-25T21:30:00-05:00",
+    kind: "Fixed",
+    title: "Analytics loads cleanly in Safari",
+    body: "Opening Analytics directly in Safari raised an error in the background and drew part of the page twice, because Safari writes a date and time a little differently from our server. The time your numbers were last read is now written once, by your browser. No numbers were affected.",
+  },
+  {
     at: "2026-12-25T16:00:00-05:00",
     kind: "Fixed",
     title: "Hermes can sign in again",

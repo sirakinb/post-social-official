@@ -34,7 +34,7 @@ describe("LocalTime", () => {
     expect(page.errors).toEqual([]);
     expect(page.serverHtml).toContain("Dec 19");
     expect(page.container.textContent).toBe("Dec 18");
-    expect(page.container.querySelector("time")?.getAttribute("title")).toContain("Dec 18, 2026, 9:00 PM EST");
+    expect(page.container.querySelector("time")?.getAttribute("title")).toContain("Dec 18, 2026 at 9:00 PM EST");
     page.unmount();
   });
 });
