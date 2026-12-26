@@ -146,6 +146,28 @@ describe("apps whose id is a web address", () => {
     expect(isMetadataClientId(`${GLAMA}?x=1`)).toBe(false);
   });
 
+  // The file Hermes signs in with since 2026-12-20 (read 2026-12-25). It lists five local ports,
+  // each as 127.0.0.1 and localhost.
+  it("accepts the sign-in file of Hermes, and nothing else on its new domain", async () => {
+    const HERMES = "https://hermesagent.com/oauth/client-metadata.json";
+    const redirectUris = [27890, 27891, 27892, 27893, 27894].flatMap((port) => [`http://127.0.0.1:${port}/callback`, `http://localhost:${port}/callback`]);
+    const hermesDoc = {
+      client_id: HERMES,
+      client_name: "Hermes Agent",
+      client_uri: "https://hermesagent.com",
+      logo_uri: "https://hermesagent.com/assets/hermes-agent/icon.png",
+      application_type: "native",
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+      redirect_uris: redirectUris,
+    };
+    expect(isMetadataClientId(HERMES)).toBe(true);
+    expect(await readClientMetadata(HERMES, serve(hermesDoc))).toEqual({ name: "Hermes Agent", redirectUris, clientUri: "https://hermesagent.com" });
+    expect(isMetadataClientId("https://hermesagent.com/marketplace/someone/client.json")).toBe(false);
+    expect(isMetadataClientId("https://evil.hermesagent.com/oauth/client-metadata.json")).toBe(false);
+  });
+
   it("reads the app's name and return addresses from its file", async () => {
     expect(await readClientMetadata(GROK, serve(grokDoc))).toEqual({
       name: "Grok",

@@ -205,10 +205,12 @@ export const METADATA_HOSTS = [
 
 // Allowed by exact address, for sites that also serve other people's files or servers.
 // Glama's hosted MCP servers live on its own domain, so only its two sign-in files are
-// accepted: the app's (connectors and health checks) and the MCP Inspector's.
+// accepted: the app's (connectors and health checks) and the MCP Inspector's. Hermes moved its
+// file from nousresearch.com to hermesagent.com on 2026-12-20; only that file is needed there.
 export const METADATA_IDS = [
   "https://glama.ai/api/app/mcp/oauth/client-metadata.json",
   "https://glama.ai/mcp/inspector/oauth/client-metadata.json",
+  "https://hermesagent.com/oauth/client-metadata.json",
 ];
 
 // A plain https address with a path, on one of those domains (or a subdomain of one), or one of
