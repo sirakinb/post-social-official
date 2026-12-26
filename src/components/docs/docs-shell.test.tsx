@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { DocsShell } from "./docs-shell";
 
@@ -26,6 +26,25 @@ describe("DocsShell", () => {
     fireEvent.change(screen.getAllByLabelText("Search the docs")[0], { target: { value: "rest" } });
     const results = screen.getAllByRole("list", { name: "Search results" })[0];
     expect(within(results).getByRole("link", { name: /REST API/ })).toHaveAttribute("href", "/docs/api");
+  });
+
+  it("lists the page's sections under On this page, leaves out hidden ones and follows them as they show and hide", async () => {
+    const page = (twoHidden: boolean, threeHidden = false) => (
+      <DocsShell cta={null}>
+        <section id="one"><h2>One</h2></section>
+        <section id="two" hidden={twoHidden}><h2>Two</h2></section>
+        <section id="three" hidden={threeHidden}><h2>Three</h2></section>
+        <div><h2>A heading with no anchor</h2></div>
+      </DocsShell>
+    );
+    const links = () => within(screen.getByRole("navigation", { name: "On this page" })).getAllByRole("link").map((link) => link.getAttribute("href"));
+    const { rerender } = render(page(true));
+    await waitFor(() => expect(links()).toEqual(["#one", "#three"]));
+    rerender(page(false));
+    await waitFor(() => expect(links()).toEqual(["#one", "#two", "#three"]));
+    // With one section left there is nothing to move between, so the list goes.
+    rerender(page(true, true));
+    await waitFor(() => expect(screen.queryByRole("navigation", { name: "On this page" })).toBeNull());
   });
 
   it("opens and closes the menu on small screens", () => {
