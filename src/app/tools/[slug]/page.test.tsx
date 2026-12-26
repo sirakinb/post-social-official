@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FREE_TOOLS, toolName } from "@/lib/free-tools";
+import { FREE_TOOLS, toolName, toolPath } from "@/lib/free-tools";
 import FreeToolPage, { dynamicParams, generateMetadata, generateStaticParams } from "./page";
 
 vi.mock("../../fonts", () => ({ Fraunces: { variable: "font-fraunces" }, GeistPixelGrid: { variable: "font-pixel" } }));
@@ -15,6 +15,10 @@ vi.mock("next/navigation", () => ({
 const SLUG = "instagram-bio-generator";
 const tool = FREE_TOOLS.find((item) => item.slug === SLUG)!;
 const open = async (slug = SLUG) => render(await FreeToolPage({ params: Promise.resolve({ slug }) }));
+
+// The links to the other tools, near the end. They are not results, sources or buttons.
+const related = () => screen.getByRole("region", { name: "Related pages" });
+const results = () => screen.getAllByRole("list").find((list) => !related().contains(list))!;
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -49,7 +53,7 @@ describe("FreeToolPage", () => {
     await user.click(within(form).getByRole("button", { name: "Write my bios" }));
 
     expect(screen.getByRole("heading", { name: "Your bios" })).toBeInTheDocument();
-    const bios = within(screen.getByRole("list")).getAllByRole("listitem");
+    const bios = within(results()).getAllByRole("listitem");
     expect(bios.length).toBeGreaterThanOrEqual(4);
     expect(within(bios[0]).getByText("Stacked lines")).toBeInTheDocument();
     expect(bios[0].textContent).toContain("Wedding photographer\nFor couples in Austin\nBook a free call below");
@@ -72,7 +76,7 @@ describe("FreeToolPage", () => {
     await open();
     const main = screen.getByRole("main");
     const headings = within(main).getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
-    expect(headings).toEqual(["How the Instagram bio generator works", "Questions and answers"]);
+    expect(headings).toEqual(["How the Instagram bio generator works", "Questions and answers", "Related pages"]);
     for (const paragraph of tool.explainer.paragraphs) expect(within(main).getByText(paragraph)).toBeInTheDocument();
     const form = screen.getByRole("form", { name: "Instagram bio generator" });
     expect(form.compareDocumentPosition(screen.getByRole("heading", { name: "How the Instagram bio generator works" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -86,8 +90,8 @@ describe("FreeToolPage", () => {
     const main = screen.getByRole("main");
     const cta = within(main).getByRole("link", { name: "Schedule your posts in Post Social" });
     expect(cta).toHaveAttribute("href", "/beta/signup");
-    // Every other link in the page's body is a source in an answer, not a second button.
-    const others = within(main).getAllByRole("link").filter((link) => link !== cta);
+    // Every other link in the page's body is a source in an answer or a related page, not a second button.
+    const others = within(main).getAllByRole("link").filter((link) => link !== cta && !related().contains(link));
     for (const link of others) expect(link.getAttribute("href")).toMatch(/^https:\/\/(help\.instagram\.com|techcrunch\.com)\//);
     expect(within(main).queryByRole("link", { name: "Start for free" })).toBeNull();
   });
@@ -118,7 +122,7 @@ describe("FreeToolPage", () => {
     await user.type(within(form).getAllByRole("textbox")[3], "Book a free call below");
     await user.click(within(form).getByRole("button", { name: `Write my ${item.field}s` }));
     expect(screen.getByRole("heading", { name: `Your ${item.field}s` })).toBeInTheDocument();
-    const written = within(screen.getByRole("list")).getAllByRole("listitem");
+    const written = within(results()).getAllByRole("listitem");
     expect(written.length).toBeGreaterThanOrEqual(3);
     for (const bio of written) {
       const [, used, of] = bio.textContent!.match(/(\d+) of (\d+) characters/)!;
@@ -127,12 +131,17 @@ describe("FreeToolPage", () => {
     }
 
     const main = screen.getByRole("main");
-    expect(within(main).getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([`Your ${item.field}s`, item.explainer.heading, "Questions and answers"]);
+    expect(within(main).getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([`Your ${item.field}s`, item.explainer.heading, "Questions and answers", "Related pages"]);
     expect(within(main).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(item.faq.map((question) => question.q));
-    // One call to action. Every other link is a source in an answer.
+    // One call to action. Every other link is a source in an answer, or one of the related pages.
     const cta = within(main).getByRole("link", { name: item.cta.button });
     expect(cta).toHaveAttribute("href", "/beta/signup");
-    for (const link of within(main).getAllByRole("link").filter((other) => other !== cta)) expect(link.getAttribute("href")).toMatch(/^https:\/\//);
+    for (const link of within(main).getAllByRole("link").filter((other) => other !== cta && !related().contains(other))) expect(link.getAttribute("href")).toMatch(/^https:\/\//);
+    // The related pages are every other tool and the connect guides, just above the call to action.
+    const links = within(related()).getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(links).toEqual([...FREE_TOOLS.filter((other) => other.slug !== slug).map((other) => toolPath(other.slug)), "/connect"]);
+    expect(related().compareDocumentPosition(screen.getByRole("complementary", { name: "Try Post Social" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Questions and answers" }).compareDocumentPosition(related()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(main.textContent).not.toMatch(/\bAI-powered\b|\bAI (bio|headline)\b|trusted by|accounts are free|\d[\d,]* (users|creators|people)/i);
   });
 

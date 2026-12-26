@@ -8,7 +8,7 @@ import { SupportChatVisibility } from "@/components/support-chat";
 import { WebMcpTools } from "@/components/webmcp-tools";
 import { CRISP_SNIPPET } from "@/lib/support-chat";
 
-const title = "Post Social — Social media management for AI-native creators and operators";
+const title = "Post Social: social media scheduler for Claude, ChatGPT and AI agents";
 const description = "Tell Claude, ChatGPT, or your own agent what to post. Post Social publishes it to TikTok, Instagram, Facebook, Threads, YouTube, LinkedIn, Bluesky and X.";
 
 export const metadata: Metadata = {

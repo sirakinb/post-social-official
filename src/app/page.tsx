@@ -1,11 +1,14 @@
 import Image from "next/image";
 import Link from "next/link";
 import { CLAUDE_PATH, OPENAI_PATH } from "@/components/beta/marks";
+import { JsonLd } from "@/components/blog/blog-parts";
 import { DuskSky } from "@/components/landing/dusk-sky";
 import { ParticleWordmark } from "@/components/landing/particle-wordmark";
 import { Label, PrimaryCta, SiteFooter, SiteHeader } from "@/components/landing/site-chrome";
 import { PlatformCardIcon } from "@/components/platform-logos";
+import { PUBLISHER } from "@/lib/blog";
 import { BETA_LOGIN, signupOpen } from "@/lib/insforge/auth-rules";
+import { FREE_ACCOUNTS } from "@/lib/pricing";
 import { SITE } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import { Fraunces, GeistPixelGrid } from "./fonts";
@@ -44,6 +47,35 @@ const FAQ = [
   { q: "Do you need my social passwords?", a: "No. Each account connects through the platform's own sign-in page, and you can disconnect it at any time." },
   { q: "Is Post Social only for developers?", a: "No. If you can ask an AI agent for something in plain language, you can use Post Social. The web app does everything too, no code required." },
 ];
+
+// What search engines and AI answers read about Post Social on its front page: who makes it, the
+// site, the app with its free tier, and the questions below. Nothing here that the page does not
+// say: no ratings or review counts, and `sameAs` lists only places that are ours (the public
+// repository and the command-line package on npm).
+const NETWORK_NAMES = `${PLATFORMS.slice(0, -1).map(({ name }) => name).join(", ")} and ${PLATFORMS[PLATFORMS.length - 1].name}`;
+const SUMMARY = `A social media scheduler you run from Claude, ChatGPT or another AI agent. It schedules and publishes posts to ${NETWORK_NAMES}.`;
+
+function homeJsonLd() {
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      { ...PUBLISHER, alternateName: "PostSocial", sameAs: ["https://github.com/sirakinb/post-social-official", "https://www.npmjs.com/package/postsocial"] },
+      { "@type": "WebSite", "@id": `${SITE}/#website`, name: "Post Social", alternateName: "PostSocial", url: SITE, description: SUMMARY, inLanguage: "en", publisher: { "@id": PUBLISHER["@id"] } },
+      {
+        "@type": "SoftwareApplication",
+        "@id": `${SITE}/#app`,
+        name: "Post Social",
+        description: SUMMARY,
+        url: SITE,
+        applicationCategory: "BusinessApplication",
+        operatingSystem: "Web",
+        offers: { "@type": "Offer", name: "Free tier", price: "0", priceCurrency: "USD", description: `Your first ${FREE_ACCOUNTS} connected accounts are free.`, url: `${SITE}/pricing` },
+        publisher: { "@id": PUBLISHER["@id"] },
+      },
+      { "@type": "FAQPage", "@id": `${SITE}/#faq`, mainEntity: FAQ.map((item) => ({ "@type": "Question", name: item.q, acceptedAnswer: { "@type": "Answer", text: item.a } })) },
+    ],
+  };
+}
 
 function AiMark({ app, size = 18 }: { app: "claude" | "openai"; size?: number }) {
   return (
@@ -151,6 +183,7 @@ function DmFlow() {
 export default function LandingPage() {
   return (
     <div className={`lp ${Fraunces.variable} ${GeistPixelGrid.variable} relative isolate overflow-x-clip bg-[#0B0816] text-[#FAF6F0]`}>
+      <JsonLd data={homeJsonLd()} />
       {/* ===== Hero at dusk ===== */}
       <section className="relative isolate">
         <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[100svh] min-h-[640px] overflow-hidden">

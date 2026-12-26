@@ -11,6 +11,7 @@ import type { FreeTool } from "@/lib/free-tools";
 // Help states no limit; the 220 characters are from LinkedIn's own Talent Blog (limitSource).
 export const linkedinHeadlineGenerator: FreeTool = {
   slug: "linkedin-headline-generator",
+  updated: "2026-12-25",
   platform: "LinkedIn",
   field: "headline",
   limit: 220,

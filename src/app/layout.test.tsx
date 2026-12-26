@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import RootLayout from "./layout";
+import RootLayout, { metadata } from "./layout";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 
@@ -10,6 +10,15 @@ vi.mock("next/script", () => ({ default: (props: Record<string, string>) => crea
 vi.mock("./fonts", () => ({ GeistSans: { variable: "font-sans" }, GeistMono: { variable: "font-mono" } }));
 
 afterEach(() => vi.unstubAllEnvs());
+
+describe("site title", () => {
+  it("says what Post Social is and names the apps it works with, in search results and on share cards", () => {
+    const title = "Post Social: social media scheduler for Claude, ChatGPT and AI agents";
+    expect(metadata.title).toBe(title);
+    expect(metadata.openGraph?.title).toBe(title);
+    expect(metadata.twitter?.title).toBe(title);
+  });
+});
 
 describe("RootLayout analytics", () => {
   it("loads DataFast on the live site", () => {

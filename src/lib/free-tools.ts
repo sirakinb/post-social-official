@@ -50,6 +50,8 @@ export type FreeTool = {
   faq: FreeToolQuestion[];
   /** The page's one call to action. */
   cta: { heading: string; text: string; button: string };
+  /** The day the page last changed, YYYY-MM-DD, for the sitemap. Set it when you change the page. */
+  updated: string;
 };
 
 const TOOLS: FreeTool[] = [instagramBioGenerator, linkedinHeadlineGenerator, tiktokBioGenerator, xBioGenerator, threadsBioGenerator, blueskyBioGenerator];

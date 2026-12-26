@@ -10,6 +10,7 @@ import type { FreeTool } from "@/lib/free-tools";
 // bio becomes a link is from the guide linked in that answer.
 export const blueskyBioGenerator: FreeTool = {
   slug: "bluesky-bio-generator",
+  updated: "2026-12-25",
   platform: "Bluesky",
   field: "bio",
   limit: 256,

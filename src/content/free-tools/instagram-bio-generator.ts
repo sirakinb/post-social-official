@@ -10,6 +10,7 @@ import type { FreeTool } from "@/lib/free-tools";
 // feature, linked in that answer.
 export const instagramBioGenerator: FreeTool = {
   slug: "instagram-bio-generator",
+  updated: "2026-12-25",
   platform: "Instagram",
   field: "bio",
   limit: 150,

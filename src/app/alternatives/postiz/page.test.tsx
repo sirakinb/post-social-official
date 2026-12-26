@@ -40,6 +40,7 @@ it("starts from Postiz and why people leave it, answers each reason, then lists 
     "How to move from Postiz to Post Social",
     "When to stay with Postiz",
     "Questions and answers",
+    "Related pages",
   ]);
   // Postiz's mark sits above the headline.
   expect(logos(screen.getByRole("main"))[0]).toBe("/icons/schedulers/postiz.svg");

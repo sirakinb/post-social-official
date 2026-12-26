@@ -37,6 +37,7 @@ describe.each(ALTERNATIVES_CONTENT.map((content) => [content.tool, content] as c
       `How to move from ${tool} to Post Social`,
       `When to stay with ${tool}`,
       "Questions and answers",
+      "Related pages",
     ]);
     const data = JSON.parse(screen.getByRole("main").querySelector('script[type="application/ld+json"]')!.textContent!)["@graph"];
     expect(data[1].mainEntity).toHaveLength(content.questions.length);

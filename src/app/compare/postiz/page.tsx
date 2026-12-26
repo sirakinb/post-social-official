@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { BlogShell, JsonLd } from "@/components/blog/blog-parts";
 import { H2, Questions, Source, StartBand, pageJsonLd } from "@/components/compare/parts";
+import { RelatedPages, comparisonRelated } from "@/components/related-pages";
 import { SchedulerLogo, SchedulerLogos } from "@/components/scheduler-logo";
 import { NETWORKS, POSTIZ_CHECKED, POSTIZ_MCP, POSTIZ_PLANS, POSTIZ_PRICING, POSTIZ_QUESTIONS, ourPrice, postizPlan } from "@/lib/postiz-facts";
 import { AUTOMATION_PRICES, FREE_ACCOUNTS, xPriceText } from "@/lib/pricing";
@@ -103,6 +104,7 @@ export default function PostizComparison() {
         <p className="mt-3">Connecting an account takes a few minutes. The steps are in <Link href="/alternatives/postiz#move" className="underline">how to move from Postiz to Post Social</Link>. Still comparing? See <Link href="/alternatives/postiz" className="underline">seven Postiz alternatives</Link>.</p>
 
         <Questions items={QUESTIONS} />
+        <RelatedPages links={comparisonRelated(PATH)} />
         <StartBand heading="Try Post Social with your AI agent">It takes a few minutes to connect an account and schedule your first post.</StartBand>
       </main>
     </BlogShell>

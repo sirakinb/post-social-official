@@ -10,6 +10,7 @@ import type { FreeTool } from "@/lib/free-tools";
 // 2026-12-19: the 160-character limit, the steps, and the other boxes under Edit profile.
 export const xBioGenerator: FreeTool = {
   slug: "x-bio-generator",
+  updated: "2026-12-25",
   platform: "X",
   alias: "Twitter",
   field: "bio",
