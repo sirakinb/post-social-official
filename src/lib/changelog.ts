@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-26T14:30:00-05:00",
+    kind: "New",
+    title: "Recipes: 36 prompts to copy into ChatGPT or Claude",
+    body: "The Recipes page in the docs now has 36 prompts in three levels, from writing captions and checking what is scheduled to planning a week of posts, sending a guide to people who comment and writing a weekly report for a client. Search them or filter by level, platform and goal, bookmark the ones you use, fill in your own details and copy the prompt into your chat. Each one says before you copy it whether it only reads, saves a draft, schedules, publishes now or waits for your approval. Copying a prompt never posts anything.",
+  },
+  {
     at: "2026-12-25T21:45:00-05:00",
     kind: "New",
     title: "LinkedIn guides, MCP server pages and a fuller pricing page",

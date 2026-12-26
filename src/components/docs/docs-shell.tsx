@@ -99,39 +99,55 @@ function SidebarNav() {
 
 type Heading = { id: string; text: string };
 
-// Lists the page's own section headings; read from the page so every docs page gets one.
+// Lists the page's own section headings; read from the page so every docs page gets one. A
+// section a page hides (the recipes do, while a search or filter is on) is left out, and the
+// list follows as sections show and hide.
 function Toc() {
   const pathname = usePathname();
   const [headings, setHeadings] = useState<Heading[]>([]);
   const [active, setActive] = useState("");
 
   useEffect(() => {
-    let observer: IntersectionObserver | undefined;
-    // Read the headings once the page is in place; setting state here is not synchronous.
-    const timer = setTimeout(() => {
+    let listed: string | null = null;
+    let shown: HTMLElement[] = [];
+    // The section being read: the last heading to have passed the top part of the screen, or
+    // the last one of all at the bottom of the page.
+    const mark = () => {
+      if (!shown.length) return;
+      const line = Math.min(190, window.innerHeight * 0.27);
+      let current = shown[0];
+      for (const h of shown) if (h.getBoundingClientRect().top < line) current = h;
+      if (window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 8) current = shown[shown.length - 1];
+      setActive(current.getAttribute("data-toc-id") ?? "");
+    };
+    const read = () => {
       const found: Heading[] = [];
+      shown = [];
       for (const h of document.querySelectorAll<HTMLElement>("#docs-content h2")) {
         const id = h.id || h.closest<HTMLElement>("section[id]")?.id;
-        if (id && h.textContent) {
+        if (id && h.textContent && !h.closest("[hidden]")) {
           h.setAttribute("data-toc-id", id);
           found.push({ id, text: h.textContent });
+          shown.push(h);
         }
       }
-      setHeadings(found);
-      setActive(found[0]?.id ?? "");
-      if (!found.length || typeof IntersectionObserver === "undefined") return;
-      observer = new IntersectionObserver(
-        (entries) => {
-          const visible = entries.filter((e) => e.isIntersecting).sort((x, y) => x.boundingClientRect.top - y.boundingClientRect.top)[0];
-          if (visible) setActive(visible.target.getAttribute("data-toc-id") ?? "");
-        },
-        { rootMargin: "-80px 0px -65% 0px" },
-      );
-      for (const h of document.querySelectorAll<HTMLElement>("#docs-content h2[data-toc-id]")) observer.observe(h);
-    }, 0);
+      const ids = found.map((h) => h.id).join(" ");
+      if (ids !== listed) setHeadings(found);
+      listed = ids;
+      mark();
+    };
+    // Read the headings once the page is in place; setting state here is not synchronous.
+    const timer = setTimeout(read, 0);
+    const content = document.getElementById("docs-content");
+    const changes = typeof MutationObserver === "undefined" || !content ? undefined : new MutationObserver(read);
+    if (content) changes?.observe(content, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    window.addEventListener("scroll", mark, { passive: true });
+    window.addEventListener("resize", mark);
     return () => {
       clearTimeout(timer);
-      observer?.disconnect();
+      changes?.disconnect();
+      window.removeEventListener("scroll", mark);
+      window.removeEventListener("resize", mark);
     };
   }, [pathname]);
 

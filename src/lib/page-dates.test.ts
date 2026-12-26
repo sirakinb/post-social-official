@@ -77,12 +77,21 @@ describe("docs pages that only say coming soon", () => {
   const soon = DOCS_PAGES.filter((page) => page.soon);
 
   it("stay out of the sitemap and ask not to be indexed, and keep their place in the docs menu", () => {
-    expect(soon.map((page) => page.href)).toContain("/docs/guides");
     const urls = sitemap().map((entry) => entry.url);
     for (const page of soon) {
       expect(urls).not.toContain(`${SITE}${page.href}`);
       expect(readFileSync(`src/app${page.href}/page.tsx`, "utf8"), page.href).toMatch(/robots:\s*\{\s*index:\s*false/);
     }
+  });
+
+  it("no longer count the recipes: listed once in the sitemap, dated, and open to search engines", () => {
+    expect(soon.map((page) => page.href)).not.toContain("/docs/guides");
+    const entries = sitemap().filter((entry) => entry.url === `${SITE}/docs/guides`);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].lastModified).toBe(DOCS_PAGES.find((page) => page.href === "/docs/guides")?.updated);
+    const page = readFileSync("src/app/docs/guides/page.tsx", "utf8");
+    expect(page).not.toMatch(/robots|noindex/);
+    expect(page).not.toMatch(/ComingSoon|Coming soon/);
   });
 
   it("leaves every other public page in the sitemap", () => {

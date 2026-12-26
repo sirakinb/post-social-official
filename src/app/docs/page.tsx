@@ -18,7 +18,7 @@ const CARDS = [
   { href: "/docs/troubleshooting", title: "Troubleshooting", text: "Fix failed posts and accounts that need attention." },
   { href: "/docs/cli", title: "API and CLI reference", text: "The command line, the REST API and every tool your AI can use." },
   { href: "/docs/billing", title: "Billing", text: "Your first 2 accounts are free. See how pricing and X posts work." },
-  { href: "/docs/guides", title: "Recipes", text: "Ready-to-use prompts for common jobs. Coming soon." },
+  { href: "/docs/guides", title: "Recipes", text: "Prompts to copy into ChatGPT or Claude, from a first caption to a week of scheduled posts and automatic replies." },
 ];
 
 export default function DocsPage() {
