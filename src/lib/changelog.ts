@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-25T21:45:00-05:00",
+    kind: "New",
+    title: "LinkedIn guides, MCP server pages and a fuller pricing page",
+    body: "Two new guides show how to connect Claude or ChatGPT to LinkedIn. Six new pages under MCP servers say what your AI agent can do on LinkedIn, Instagram, X, YouTube, TikTok and Facebook, and how to add the server in Claude, ChatGPT, Claude Code, Cursor and Codex. The pricing page now has a table of what each number of accounts costs, what is free, what costs extra and answers to common billing questions. There are also new comparisons with Metricool, Blotato and Publer.",
+  },
+  {
     at: "2026-12-25T21:30:00-05:00",
     kind: "Fixed",
     title: "Analytics loads cleanly in Safari",

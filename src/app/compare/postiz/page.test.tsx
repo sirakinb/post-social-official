@@ -20,6 +20,7 @@ it("leads with what Post Social does best, then the rest, then where Postiz wins
     "When Postiz is the better pick",
     "Moving from Postiz",
     "Questions and answers",
+    "Related pages",
   ]);
   // Both marks sit above the headline and again on the columns of each of the three tables.
   expect([...screen.getByRole("main").querySelectorAll("img[data-logo]")].map((img) => img.getAttribute("data-logo"))).toEqual(Array(4).fill(["Post Social", "Postiz"]).flat());

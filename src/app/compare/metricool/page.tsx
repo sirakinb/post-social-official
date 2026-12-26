@@ -3,6 +3,7 @@ import Link from "next/link";
 import { BlogShell, JsonLd } from "@/components/blog/blog-parts";
 import { H2, Questions, Source, StartBand, pageJsonLd } from "@/components/compare/parts";
 import { Versus, type Row } from "@/components/compare/versus";
+import { RelatedPages, comparisonRelated } from "@/components/related-pages";
 import { SchedulerLogos } from "@/components/scheduler-logo";
 import { OUR_LIMITS } from "@/lib/buffer-facts";
 import { METRICOOL_ADDONS, METRICOOL_API_PLAN, METRICOOL_CHECKED, METRICOOL_EXTRA_NETWORKS, METRICOOL_FREE, METRICOOL_QUESTIONS, METRICOOL_SOURCES, metricoolPlan } from "@/lib/metricool-facts";
@@ -83,6 +84,7 @@ export default function MetricoolComparison() {
         <p className="mt-3">Connecting an account takes a few minutes. The steps are in <Link href="/alternatives/metricool#move" className="underline">how to move from Metricool to Post Social</Link>. Still comparing? See <Link href="/alternatives/metricool" className="underline">six Metricool alternatives</Link>.</p>
 
         <Questions items={QUESTIONS} />
+        <RelatedPages links={comparisonRelated(PATH)} />
         <StartBand heading="Try Post Social with your AI agent">It takes a few minutes to connect an account and schedule your first post.</StartBand>
       </main>
     </BlogShell>

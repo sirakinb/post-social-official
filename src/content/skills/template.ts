@@ -28,6 +28,8 @@ export const template: SkillPage = {
   pasteInto: "Paste it into Claude Code, Codex or another AI agent.",
   // The day it goes live, with the offset: "2026-12-19T19:00:00-05:00".
   publishedAt: "2026-01-01T09:00:00-05:00",
+  // The day the page last changed, YYYY-MM-DD. The sitemap shows it. Change it with the page.
+  updated: "2026-01-01",
   // The body: at least 600 words. Each heading is the question a reader would ask. Blocks are
   // the blog's: { p }, { h3 }, { list }, { steps } and { code }.
   sections: [

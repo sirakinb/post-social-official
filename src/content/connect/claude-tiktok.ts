@@ -5,6 +5,7 @@ export const claudeTiktok: ConnectGuide = {
   slug: "claude-tiktok",
   app: "Claude",
   network: "TikTok",
+  updated: "2026-12-22",
   title: "Connect Claude to TikTok: post videos and track views",
   description: "Connect Claude to your TikTok account. Schedule videos and photo carousels, send drafts to your TikTok inbox, and ask which videos get the most views.",
   answer: "Add the Post Social connector to Claude and sign in with TikTok once. Claude can then schedule a video, send it to your TikTok inbox so you finish it there, and tell you how each one is doing. It works with your own account and your own videos.",

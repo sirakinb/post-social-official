@@ -32,6 +32,7 @@ it("leads with the monthly bill, then what an AI agent can do, the rest and wher
     "When Publer is the better pick",
     "Moving from Publer",
     "Questions and answers",
+    "Related pages",
   ]);
   expect(main.getByRole("link", { name: "All comparisons" })).toHaveAttribute("href", "/compare");
   // Both marks sit above the headline and again on the columns of each of the three tables.
@@ -154,6 +155,8 @@ it("offers a way in twice, answers the usual questions and stays under 900 words
   const copy = page.cloneNode(true) as HTMLElement;
   copy.querySelectorAll("script, form, button").forEach((node) => node.remove());
   // Tags become spaces, so a table cell's last word and the next cell's first count as two.
+  // The limit is on the page's own writing: the list of related pages is navigation, so it is left out.
+  copy.querySelector('section[aria-labelledby="related-pages"]')?.remove();
   const words = copy.innerHTML.replace(/<[^>]+>/g, " ").trim().split(/\s+/).length;
   expect(words, `${words} words`).toBeLessThan(900);
 });

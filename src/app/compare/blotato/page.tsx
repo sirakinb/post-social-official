@@ -3,6 +3,7 @@ import Link from "next/link";
 import { BlogShell, JsonLd } from "@/components/blog/blog-parts";
 import { H2, Questions, Source, StartBand, pageJsonLd } from "@/components/compare/parts";
 import { Versus, type Row } from "@/components/compare/versus";
+import { RelatedPages, comparisonRelated } from "@/components/related-pages";
 import { SchedulerLogos } from "@/components/scheduler-logo";
 import { BLOTATO_PLANS, blotatoCheaperFrom } from "@/content/alternatives/blotato";
 import { BLOTATO_AUTOMATIONS, BLOTATO_CHECKED, BLOTATO_EXTRA_NETWORKS, BLOTATO_POSTS_PER_MINUTE, BLOTATO_QUESTIONS, BLOTATO_QUEUE, BLOTATO_SOLO_CREDITS, BLOTATO_SOURCES, BLOTATO_TRIAL, blotatoOption } from "@/lib/blotato-facts";
@@ -91,6 +92,7 @@ export default function BlotatoComparison() {
         <p className="mt-3">Connecting an account takes a few minutes. The steps are in <Link href="/alternatives/blotato#move" className="underline">how to move from Blotato to Post Social</Link>. Still comparing? See <Link href="/alternatives/blotato" className="underline">six Blotato alternatives</Link>.</p>
 
         <Questions items={QUESTIONS} />
+        <RelatedPages links={comparisonRelated(PATH)} />
         <StartBand heading="Try Post Social with your AI agent">It takes a few minutes to connect an account and schedule your first post.</StartBand>
       </main>
     </BlogShell>

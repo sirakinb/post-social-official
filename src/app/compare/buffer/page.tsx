@@ -3,6 +3,7 @@ import Link from "next/link";
 import { BlogShell, JsonLd } from "@/components/blog/blog-parts";
 import { H2, Questions, Source, StartBand, pageJsonLd } from "@/components/compare/parts";
 import { Versus, type Row } from "@/components/compare/versus";
+import { RelatedPages, comparisonRelated } from "@/components/related-pages";
 import { SchedulerLogos } from "@/components/scheduler-logo";
 import { BUFFER_API_LIMITS, BUFFER_CHECKED, BUFFER_EXTRA_NETWORKS, BUFFER_FAIR_USE_POSTS, BUFFER_FREE, BUFFER_QUESTIONS, BUFFER_SOURCES, BUFFER_TEAM_PER_CHANNEL, BUFFER_TRIAL_DAYS, BUFFER_YEARLY, OUR_LIMITS, bufferCheaperFrom, bufferPrice } from "@/lib/buffer-facts";
 import { NETWORKS, ourPrice } from "@/lib/postiz-facts";
@@ -83,6 +84,7 @@ export default function BufferComparison() {
         <p className="mt-3">Connecting an account takes a few minutes: sign in with the network once. Posts already scheduled in Buffer do not move over by themselves, so ask your AI agent to schedule them again in Post Social.</p>
 
         <Questions items={QUESTIONS} />
+        <RelatedPages links={comparisonRelated(PATH)} />
         <StartBand heading="Try Post Social with your AI agent">It takes a few minutes to connect an account and schedule your first post.</StartBand>
       </main>
     </BlogShell>

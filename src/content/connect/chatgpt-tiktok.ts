@@ -5,6 +5,7 @@ export const chatgptTiktok: ConnectGuide = {
   slug: "chatgpt-tiktok",
   app: "ChatGPT",
   network: "TikTok",
+  updated: "2026-12-22",
   title: "Connect ChatGPT to TikTok: from script to scheduled post",
   description: "Connect ChatGPT to your TikTok account with a plugin. Write the hook and caption together, schedule the video and check how it did.",
   answer: "Install the Post Social plugin in ChatGPT and sign in with TikTok once. You can write a script in ChatGPT, film it, and come back to the same chat to schedule the video with its caption. A week later, ask how it did.",
