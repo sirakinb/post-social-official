@@ -67,6 +67,28 @@ describe("BlogPostPage", () => {
     expect(within(screen.getByRole("complementary", { name: "Try Post Social" })).getByRole("link", { name: "Connect your AI agent" })).toHaveAttribute("href", "/docs/connect");
   });
 
+  it("ends a post that has them with its related pages, and leaves the block out of one that has none", async () => {
+    const listPost = blogPost("social-media-schedulers-inside-claude-or-chatgpt")!;
+    const { unmount } = await open(listPost.slug);
+    const related = screen.getByRole("region", { name: "Related pages" });
+    expect(within(related).getAllByRole("link").map((link) => [link.getAttribute("href"), link.textContent])).toEqual(listPost.related!.map(({ href, label }) => [href, label]));
+    // After the questions, inside the article, so the Markdown version carries it too.
+    expect(screen.getByRole("heading", { level: 2, name: "Questions and answers" }).compareDocumentPosition(related) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(related.closest("article")).not.toBeNull();
+    unmount();
+
+    expect(post.related).toBeUndefined();
+    await open(post.slug);
+    expect(screen.queryByRole("heading", { level: 2, name: "Related pages" })).toBeNull();
+  });
+
+  it("keeps the pricing line out of the button band", async () => {
+    await open(post.slug);
+    const band = screen.getByRole("complementary", { name: "Try Post Social" });
+    expect(band).toHaveTextContent("Post Social publishes it to your social accounts.");
+    expect(band).not.toHaveTextContent(/first 2 accounts are free/i);
+  });
+
   it("tells search engines and share cards what the post is", async () => {
     const url = `https://www.postsocial.xyz${blogPath(post.slug)}`;
     const metadata = await generateMetadata({ params: Promise.resolve({ slug: post.slug }) });
