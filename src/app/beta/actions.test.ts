@@ -17,12 +17,12 @@ const own = vi.hoisted(() => ({
 const limits = vi.hoisted(() => ({ checkAuthLimit: vi.fn(), recordAuthFailure: vi.fn() }));
 const insforge = vi.hoisted(() => ({ used: vi.fn() }));
 // What the visitor's browser sent, and the cookies the action sets on it.
-const browser = vi.hoisted(() => ({ headers: new Map<string, string>(), setCookie: vi.fn() }));
+const browser = vi.hoisted(() => ({ headers: new Map<string, string>(), setCookie: vi.fn(), cookies: new Map<string, string>() }));
 vi.mock("@/lib/sign-in/ours", () => own);
 vi.mock("@/lib/security/limits", () => limits);
 vi.mock("@/lib/insforge/server", () => ({ insforgeAuthActions: async () => insforge.used() }));
 vi.mock("@insforge/sdk/ssr", () => ({ createServerClient: () => insforge.used() }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ set: browser.setCookie }), headers: async () => new Headers([...browser.headers]) }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ set: browser.setCookie, get: (name: string) => (browser.cookies.has(name) ? { name, value: browser.cookies.get(name) } : undefined) }), headers: async () => new Headers([...browser.headers]) }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`REDIRECT ${to}`);
@@ -42,6 +42,7 @@ beforeEach(() => {
   vi.stubEnv("PUBLIC_SIGNUP", "on");
   limits.checkAuthLimit.mockResolvedValue({ blocked: null, send: true });
   browser.headers.clear();
+  browser.cookies.clear();
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -161,9 +162,9 @@ describe("signing out and Google with our own sign-in", () => {
     expect(own.startGoogle).toHaveBeenCalledWith("https://www.postsocial.xyz", true);
     expect(browser.setCookie).toHaveBeenCalledTimes(1);
     const [name, value, options] = browser.setCookie.mock.calls[0];
-    expect(name).toBe("ps_google_state");
-    expect(JSON.parse(value)).toEqual({ state: "trip-1", next: "/beta/calendar" });
-    expect(options).toEqual({ httpOnly: true, secure: true, sameSite: "lax", path: "/beta/auth/google", maxAge: 600 });
+    expect(name).toBe("ps_google_trips");
+    expect(JSON.parse(value)).toEqual([{ state: "trip-1", next: "/beta/calendar" }]);
+    expect(options).toEqual({ httpOnly: true, secure: true, sameSite: "lax", path: "/beta", maxAge: 1800 });
     expect(insforge.used).not.toHaveBeenCalled();
   });
 
@@ -173,7 +174,25 @@ describe("signing out and Google with our own sign-in", () => {
     own.startGoogle.mockResolvedValue({ url: GOOGLE, state: "trip-1" });
     await expect(startGoogleSignIn(form({ next: "https://evil.example/" }))).rejects.toThrow(`REDIRECT ${GOOGLE}`);
     expect(own.startGoogle).toHaveBeenCalledWith("https://www.postsocial.xyz", false);
-    expect(JSON.parse(browser.setCookie.mock.calls[0][1]).next).toBe("/beta");
+    expect(JSON.parse(browser.setCookie.mock.calls[0][1])[0].next).toBe("/beta");
+  });
+
+  it("keeps the first trip when the button is pressed again", async () => {
+    onOurSite();
+    browser.cookies.set("ps_google_trips", JSON.stringify([{ state: "trip-1", next: "/beta/calendar" }]));
+    own.startGoogle.mockResolvedValue({ url: GOOGLE, state: "trip-2" });
+    await expect(startGoogleSignIn(form({ next: "/beta/calendar" }))).rejects.toThrow(`REDIRECT ${GOOGLE}`);
+    expect(JSON.parse(browser.setCookie.mock.calls[0][1]).map((trip: { state: string }) => trip.state)).toEqual(["trip-2", "trip-1"]);
+  });
+
+  it("keeps where the person was headed when it can't start", async () => {
+    onOurSite();
+    const next = "/beta/authorize?client_id=claude&state=s";
+    const kept = `&next=${encodeURIComponent(next)}`;
+    own.startGoogle.mockResolvedValue(null);
+    await expect(startGoogleSignIn(form({ next }))).rejects.toThrow(`REDIRECT /beta/login?error=google${kept}`);
+    limits.checkAuthLimit.mockResolvedValue({ blocked: "Too many attempts.", send: true });
+    await expect(startGoogleSignIn(form({ next }))).rejects.toThrow(`REDIRECT /beta/login?error=google-wait${kept}`);
   });
 
   it("stops at the attempt limit before asking the API for anything", async () => {

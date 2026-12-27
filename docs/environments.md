@@ -289,8 +289,11 @@ on by the `AUTH_SECRET` it is given there:
   `/beta/auth/google`, which must be an authorized redirect URI on that client for each
   site address (`https://www.postsocial.xyz/beta/auth/google`,
   `https://dev.postsocial.xyz/beta/auth/google`). That page finishes only a trip its own
-  browser started (the `ps_google_state` cookie) and hands Google's one-time code to the
-  API. It asks for name and email only and keeps none of Google's tokens. A Google email
+  browser started (the `ps_google_trips` cookie, the last three) and hands Google's
+  one-time code to the API. A try that fails goes back to the sign-in page with the place
+  the person was headed kept, and its reason is recorded without personal details: a
+  `google sign-in failed: reason=…` line in the website's logs and the PostHog event
+  `google_sign_in_failed`. It asks for name and email only and keeps none of Google's tokens. A Google email
   joins an existing account only when Google and our own records both say it's confirmed;
   a new email gets an account only while sign-up is open (`PUBLIC_SIGNUP=on`). To hide the
   button without a deploy of code, set `GOOGLE_SIGN_IN=off` in the environment's web
