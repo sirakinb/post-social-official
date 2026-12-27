@@ -1,7 +1,7 @@
-import { googleErrorMessage, signupOpen } from "@/lib/insforge/auth-rules";
+import { googleErrorMessage, isGoogleError, signupOpen } from "@/lib/insforge/auth-rules";
 import { googleSignInOn } from "@/lib/sign-in/rules";
 import { AuthCard } from "../auth-card";
-import { GoogleButton, OrDivider, SignInForm } from "../forms";
+import { GoogleButton, GoogleFailureNote, OrDivider, SignInForm } from "../forms";
 
 export const metadata = { title: "Sign in · Post Social" };
 
@@ -19,6 +19,7 @@ export default async function BetaLoginPage({
       title="Sign in to Post Social"
       intro={google ? "Welcome back. Sign in with Google or your email and password." : open ? "Welcome back. Sign in with your email and password." : "Post Social is invite-only for now. Use the email and password from your invitation."}
     >
+      {isGoogleError(error) && <GoogleFailureNote reason={error} />}
       {google && (
         <>
           <GoogleButton next={next} />

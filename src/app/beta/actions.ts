@@ -5,9 +5,10 @@ import { redirect } from "next/navigation";
 import { createServerClient } from "@insforge/sdk/ssr";
 import { insforgeAuthActions } from "@/lib/insforge/server";
 import {
+  BETA_HOME,
   BETA_LOGIN,
-  GOOGLE_CALLBACK,
-  GOOGLE_STATE_COOKIE,
+  GOOGLE_TRIPS_COOKIE,
+  googleFailedPath,
   needsEmailVerification,
   OAUTH_CALLBACK,
   OAUTH_VERIFIER_COOKIE,
@@ -22,7 +23,7 @@ import {
 } from "@/lib/insforge/auth-rules";
 import { checkAuthLimit, recordAuthFailure } from "@/lib/security/limits";
 import * as own from "@/lib/sign-in/ours";
-import { googleSignInOn, ownSignInUrl, type GoogleTrip } from "@/lib/sign-in/rules";
+import { addGoogleTrip, GOOGLE_TRIPS_SECONDS, googleFailureLog, googleSignInOn, ownSignInUrl } from "@/lib/sign-in/rules";
 
 // Each action below does the same thing with whichever sign-in this environment uses:
 // InsForge's, or our own API's when SIGN_IN_URL is set (src/lib/sign-in/rules.ts). The
@@ -152,6 +153,7 @@ export async function signUp(_previous: FormState, formData: FormData): Promise<
 // With our own sign-in: the API makes the Google address (with a PKCE challenge it keeps
 // itself), and the trip's state waits in a short-lived httpOnly cookie on this browser, so
 // the page Google returns to (GOOGLE_CALLBACK) only finishes a trip this browser started.
+// Trips add up in that cookie: a second press doesn't undo the first.
 //
 // On InsForge (button hidden): the PKCE verifier waits in a cookie for OAUTH_CALLBACK.
 export async function startGoogleSignIn(formData: FormData) {
@@ -165,16 +167,24 @@ export async function startGoogleSignIn(formData: FormData) {
     // Each start is remembered on the API for ten minutes, so starts are limited per
     // network like any other sign-in try (no email is known yet).
     const limit = await checkAuthLimit("signin", "");
-    if (limit.blocked) redirect(`${BETA_LOGIN}?error=google-wait`);
+    if (limit.blocked) {
+      console.warn(googleFailureLog("too_many_attempts"));
+      redirect(googleFailedPath("google-wait", next));
+    }
     const started = await own.startGoogle(`${proto}://${host}`, signupOpen());
-    if (!started) redirect(`${BETA_LOGIN}?error=google`);
-    (await cookies()).set(GOOGLE_STATE_COOKIE, JSON.stringify({ state: started.state, next } satisfies GoogleTrip), {
+    if (!started) {
+      console.warn(googleFailureLog("not_started"));
+      redirect(googleFailedPath("google", next));
+    }
+    const jar = await cookies();
+    jar.set(GOOGLE_TRIPS_COOKIE, addGoogleTrip(jar.get(GOOGLE_TRIPS_COOKIE)?.value, { state: started.state, next }), {
       httpOnly: true,
       secure: proto === "https",
       // Google's return is a top-level visit, which "lax" cookies go along with.
       sameSite: "lax",
-      path: GOOGLE_CALLBACK,
-      maxAge: 600,
+      // Read back here on a second press, and on the page Google returns to.
+      path: BETA_HOME,
+      maxAge: GOOGLE_TRIPS_SECONDS,
     });
     redirect(started.url);
   }
