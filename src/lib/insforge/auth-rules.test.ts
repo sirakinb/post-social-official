@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   GOOGLE_CALLBACK,
   googleErrorMessage,
+  googleFailedPath,
   isPublicBetaPath,
   isSignedOutOnlyPath,
   passwordProblem,
@@ -61,10 +62,22 @@ describe("Google sign-in's page and messages", () => {
 
   it("says why a Google sign-in came back, and shows nothing for anything else", () => {
     expect(googleErrorMessage("google")).toMatch(/didn't finish/);
+    expect(googleErrorMessage("google-cancelled")).toMatch(/left Google before finishing/);
+    expect(googleErrorMessage("google-expired")).toMatch(/took too long/);
     expect(googleErrorMessage("google-wait")).toMatch(/Too many attempts/);
     expect(googleErrorMessage("google-unlinked")).toMatch(/email and password instead/);
     expect(googleErrorMessage("google-no-account")).toMatch(/invite-only/);
     for (const other of [undefined, null, "", "toString", "__proto__", "<script>"]) expect(googleErrorMessage(other)).toBeUndefined();
+  });
+
+  it("goes back to sign-in with the place the person was headed, on this site only", () => {
+    const approve = "/beta/authorize?client_id=claude&state=s";
+    const path = googleFailedPath("google", approve);
+    expect(path.startsWith("/beta/login?error=google&next=")).toBe(true);
+    expect(new URL(path, "https://x.test").searchParams.get("next")).toBe(approve);
+    for (const next of [undefined, "", "/beta", "https://evil.example/", "//evil.example", "/beta/login"]) {
+      expect(googleFailedPath("google", next)).toBe("/beta/login?error=google");
+    }
   });
 });
 

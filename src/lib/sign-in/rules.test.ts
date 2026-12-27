@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { functionsBaseUrl, googleFailureReason, googleSignInOn, ownSignInUrl, pageReadsViaApi, readGoogleTrip, SESSION_COOKIE, SESSION_SECONDS, sessionCookieOptions } from "./rules";
+import { addGoogleTrip, functionsBaseUrl, googleFailureLog, googleFailureReason, googleSignInOn, ownSignInUrl, pageReadsViaApi, readGoogleTrips, SESSION_COOKIE, SESSION_SECONDS, sessionCookieOptions } from "./rules";
 
 describe("Continue with Google", () => {
   const own = { SIGN_IN_URL: "https://api.postsocial.xyz/auth" };
@@ -11,11 +11,28 @@ describe("Continue with Google", () => {
     expect(googleSignInOn({ ...own, GOOGLE_SIGN_IN: "on" })).toBe(true);
   });
 
-  it("reads the trip back from its cookie, and nothing else", () => {
-    expect(readGoogleTrip(JSON.stringify({ state: "abc", next: "/beta/calendar" }))).toEqual({ state: "abc", next: "/beta/calendar" });
-    for (const bad of [undefined, "", "not json", "null", JSON.stringify({ state: "", next: "/beta" }), JSON.stringify({ state: 1, next: "/beta" }), JSON.stringify({ state: "abc" })]) {
-      expect(readGoogleTrip(bad)).toBeNull();
-    }
+  it("reads the trips back from their cookie, and nothing else", () => {
+    const trip = { state: "abc", next: "/beta/calendar" };
+    expect(readGoogleTrips(JSON.stringify([trip]))).toEqual([trip]);
+    const bad = [{ state: "", next: "/beta" }, { state: 1, next: "/beta" }, { state: "abc" }, null, "abc"];
+    expect(readGoogleTrips(JSON.stringify([...bad, trip]))).toEqual([trip]);
+    for (const raw of [undefined, "", "not json", "null", "{}", JSON.stringify(trip)]) expect(readGoogleTrips(raw)).toEqual([]);
+  });
+
+  it("keeps the last three trips, newest first, within what a cookie can hold", () => {
+    let raw: string | undefined;
+    for (const state of ["one", "two", "three", "four"]) raw = addGoogleTrip(raw, { state, next: "/beta" });
+    expect(readGoogleTrips(raw).map((trip) => trip.state)).toEqual(["four", "three", "two"]);
+
+    const long = `/beta/authorize?x=${"y".repeat(1900)}`;
+    raw = addGoogleTrip(addGoogleTrip(undefined, { state: "old", next: long }), { state: "new", next: long });
+    expect(readGoogleTrips(raw)).toEqual([{ state: "new", next: long }]);
+    expect(encodeURIComponent(raw).length).toBeLessThan(3500);
+  });
+
+  it("logs a reason code and never free text", () => {
+    expect(googleFailureLog("cancelled")).toBe("google sign-in failed: reason=cancelled");
+    for (const text of ["ada@example.com", "two words", "line\nbreak", "", "x".repeat(65)]) expect(googleFailureLog(text)).toBe("google sign-in failed: reason=other");
   });
 
   it("words a refusal by what happened, and anything else as didn't finish", () => {

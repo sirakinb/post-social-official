@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-27T01:15:00-05:00",
+    kind: "Fixed",
+    title: "Connecting your AI agent survives a failed Google sign-in",
+    body: "If you started connecting Claude, ChatGPT or another AI agent and Google sign-in didn't work the first time, Post Social forgot about the connection and opened your accounts instead. It now remembers, so once you are signed in you go straight on to approve the connection. Pressing the Google button twice no longer gets in the way, and the message says whether the sign-in was cancelled or took too long.",
+  },
+  {
     at: "2026-12-26T18:00:00-05:00",
     kind: "New",
     title: "Recipes: 36 prompts to copy into ChatGPT or Claude",

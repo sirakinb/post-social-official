@@ -21,16 +21,41 @@ export function googleSignInOn(env: Env = process.env): boolean {
   return ownSignInUrl(env) !== null && (env.GOOGLE_SIGN_IN ?? "").trim().toLowerCase() !== "off";
 }
 
-// What the Google state cookie holds: the round trip's state, and where to go after.
+// One trip to Google: its state, and where to go after.
 export type GoogleTrip = { state: string; next: string };
-export function readGoogleTrip(raw: string | null | undefined): GoogleTrip | null {
-  if (!raw) return null;
+
+// The cookie holds the last few trips this browser started, newest first, so pressing the
+// button twice (or in two tabs) doesn't spoil the trip the person actually finishes.
+const GOOGLE_TRIPS_KEPT = 3;
+// Browsers drop a cookie over 4096 bytes, so older trips give way before that.
+const GOOGLE_TRIPS_MAX_LENGTH = 3500;
+// Longer than the ten minutes the API keeps a trip: someone who comes back too late can't
+// finish it, but is still sent on to where they were headed once they try again.
+export const GOOGLE_TRIPS_SECONDS = 30 * 60;
+
+export function readGoogleTrips(raw: string | null | undefined): GoogleTrip[] {
+  if (!raw) return [];
   try {
-    const trip = JSON.parse(raw) as Partial<GoogleTrip> | null;
-    return typeof trip?.state === "string" && trip.state && typeof trip.next === "string" ? { state: trip.state, next: trip.next } : null;
+    const trips: unknown = JSON.parse(raw);
+    if (!Array.isArray(trips)) return [];
+    return trips
+      .filter((trip): trip is GoogleTrip => typeof trip?.state === "string" && trip.state !== "" && typeof trip.next === "string")
+      .map(({ state, next }) => ({ state, next }));
   } catch {
-    return null;
+    return [];
   }
+}
+
+export function addGoogleTrip(raw: string | null | undefined, trip: GoogleTrip): string {
+  const trips = [trip, ...readGoogleTrips(raw)].slice(0, GOOGLE_TRIPS_KEPT);
+  while (trips.length > 1 && encodeURIComponent(JSON.stringify(trips)).length > GOOGLE_TRIPS_MAX_LENGTH) trips.pop();
+  return JSON.stringify(trips);
+}
+
+// The server log line for a Google sign-in that didn't work: a short reason code only, never
+// Google's code, the state, or anything about the person.
+export function googleFailureLog(reason: string): string {
+  return `google sign-in failed: reason=${/^[A-Za-z0-9_-]{1,64}$/.test(reason) ? reason : "other"}`;
 }
 
 // What a refused Google round trip (Better Auth's error code) shows on the sign-in page.

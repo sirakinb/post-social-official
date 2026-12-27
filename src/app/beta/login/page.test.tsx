@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import BetaLoginPage, { metadata } from "./page";
 
-vi.mock("../forms", () => ({ SignInForm: () => null, GoogleButton: () => <p>google</p>, OrDivider: () => null }));
+vi.mock("../forms", () => ({ SignInForm: () => null, GoogleButton: ({ next }: { next?: string }) => <p data-next={next}>google</p>, GoogleFailureNote: ({ reason }: { reason: string }) => <p>noted {reason}</p>, OrDivider: () => null }));
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -40,5 +40,16 @@ describe("BetaLoginPage", () => {
     vi.stubEnv("GOOGLE_SIGN_IN", "off");
     render(await BetaLoginPage({ searchParams: Promise.resolve({}) }));
     expect(screen.queryByText("google")).not.toBeInTheDocument();
+  });
+
+  it("after a failed Google try, keeps where the person was headed and notes why", async () => {
+    vi.stubEnv("SIGN_IN_URL", "https://api.postsocial.test/auth");
+    const next = "/beta/authorize?client_id=claude";
+    const { unmount } = render(await BetaLoginPage({ searchParams: Promise.resolve({ error: "google-cancelled", next }) }));
+    expect(screen.getByText("google")).toHaveAttribute("data-next", next);
+    expect(screen.getByText("noted google-cancelled")).toBeInTheDocument();
+    unmount();
+    render(await BetaLoginPage({ searchParams: Promise.resolve({ error: "made-up" }) }));
+    expect(screen.queryByText(/^noted/)).not.toBeInTheDocument();
   });
 });

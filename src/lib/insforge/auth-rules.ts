@@ -10,9 +10,9 @@ export const BETA_SIGNUP = "/beta/signup";
 export const OAUTH_CALLBACK = "/beta/auth/callback";
 export const OAUTH_VERIFIER_COOKIE = "ps_oauth_verifier";
 // Where Google sends people back with our own sign-in (backend/lib/auth GOOGLE_SIGN_IN_PATH;
-// a redirect URI on the Google client), and the cookie that ties the trip to this browser.
+// a redirect URI on the Google client), and the cookie that ties the trips to this browser.
 export const GOOGLE_CALLBACK = "/beta/auth/google";
-export const GOOGLE_STATE_COOKIE = "ps_google_state";
+export const GOOGLE_TRIPS_COOKIE = "ps_google_trips";
 
 // Pages under /beta that signed-out visitors may open.
 // "/beta/auth/ended" clears the cookie of a session that is over (src/lib/sign-in/rules.ts).
@@ -35,12 +35,25 @@ export function signupOpen(env: Record<string, string | undefined> = process.env
 // nothing to anyone else.
 export const GOOGLE_ERRORS = {
   google: "Signing in with Google didn't finish. Try again.",
+  "google-cancelled": "You left Google before finishing. Try again, or use your email and password.",
+  "google-expired": "That Google sign-in took too long or started in another browser. Try again.",
   "google-wait": "Too many attempts. Wait a few minutes, then try again.",
   "google-unlinked": "We couldn't sign you in with Google for that email. Sign in with your email and password instead.",
   "google-no-account": "No Post Social account uses that Google email. Post Social is invite-only for now.",
 } as const;
+export type GoogleError = keyof typeof GOOGLE_ERRORS;
+export function isGoogleError(error: string | null | undefined): error is GoogleError {
+  return Boolean(error) && Object.hasOwn(GOOGLE_ERRORS, error!);
+}
 export function googleErrorMessage(error: string | null | undefined): string | undefined {
-  return error && Object.hasOwn(GOOGLE_ERRORS, error) ? GOOGLE_ERRORS[error as keyof typeof GOOGLE_ERRORS] : undefined;
+  return isGoogleError(error) ? GOOGLE_ERRORS[error] : undefined;
+}
+
+// The sign-in page after a Google try that didn't work. It keeps where the person was headed
+// (approving an AI agent's connection, say), so the next try still ends there.
+export function googleFailedPath(error: GoogleError, next: string | null | undefined): string {
+  const to = safeNextPath(next);
+  return `${BETA_LOGIN}?${new URLSearchParams({ error, ...(to === BETA_HOME ? {} : { next: to }) })}`;
 }
 
 // Longest ?next= destination accepted; anything longer goes to the home page.
