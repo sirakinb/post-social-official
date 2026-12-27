@@ -6,7 +6,8 @@ import { llmsText, MCP_URL } from "./api-docs";
 import { BLOG_FEED_PATH, BLOG_POSTS, blogFeed, blogJsonLd, blogPath, blogPost, inline, plain, postDay, postJsonLd, postTexts, readingMinutes, wordCount, type BlogPost } from "./blog";
 import { BLOTATO_PLANS } from "@/content/alternatives/blotato";
 import { SCHEDULERS_CHECKED, SCHEDULERS_LISTED } from "@/content/blog/social-media-schedulers-inside-claude-or-chatgpt";
-import { BLOTATO_TRIAL } from "./blotato-facts";
+import { AYRSHARE, BLOTATO_MCP, HOOTSUITE, MCP_ADDRESSES, MCP_SCHEDULERS, MCP_SCHEDULERS_CHECKED, OUR_REQUESTS_PER_MINUTE, VISTA_SOCIAL, ZERNIO_MCP } from "@/content/blog/social-media-schedulers-with-an-mcp-server";
+import { BLOTATO_POSTS_PER_MINUTE, BLOTATO_SOURCES, BLOTATO_TRIAL } from "./blotato-facts";
 import { BUFFER_API_LIMITS, BUFFER_ESSENTIALS, BUFFER_FREE } from "./buffer-facts";
 import { CONNECT_APPS } from "./connect-apps";
 import { METRICOOL_FREE, METRICOOL_PLANS } from "./metricool-facts";
@@ -324,5 +325,136 @@ describe("the post on schedulers inside Claude or ChatGPT", () => {
     expect(gaps).toContain("is not listed on");
     for (const page of ["https://later.com/pricing/", "https://sproutsocial.com/pricing/", "https://help.hootsuite.com/s/article/perch-mcp-connector"]) expect(gaps).toContain(`](${page})`);
     expect(plain(entries().get("Publer")!)).toContain("not listed");
+  });
+});
+
+// The post on MCP servers gives each server's address, plans and prices. These keep the
+// addresses well formed, the figures in step with the facts files and the price list, and the
+// post from repeating the one on Claude and ChatGPT.
+describe("the post on schedulers that have an MCP server", () => {
+  const post = blogPost("social-media-schedulers-with-an-mcp-server")!;
+  const [list, signIn, selfRun, missing, pick] = post.sections;
+  const entries = () => {
+    const found = new Map<string, string>();
+    let name = "";
+    for (const block of list.blocks) {
+      if ("h3" in block) name = block.h3;
+      else if ("p" in block && name) found.set(name, block.p);
+    }
+    return found;
+  };
+  const text = (name: string) => plain(entries().get(name)!);
+  const hosts = (marked: string) => inline(marked).filter((part) => part.kind === "link").map((part) => (part as { href: string }).href).filter((href) => href.startsWith("https://")).map((href) => new URL(href).hostname);
+
+  it("stays under 900 words and says the day it was checked", () => {
+    expect(wordCount(post)).toBeLessThan(900);
+    expect(post.answer).toContain(`Checked on ${MCP_SCHEDULERS_CHECKED}.`);
+    expect(postDay(post.publishedAt)).toBe(MCP_SCHEDULERS_CHECKED);
+  });
+
+  it("gives every tool its own entry, in the order the answer names them", () => {
+    expect([...entries().keys()]).toEqual([...MCP_SCHEDULERS]);
+    expect(post.answer.startsWith("Ten ")).toBe(true);
+    expect(MCP_SCHEDULERS.length).toBe(10);
+    const named = MCP_SCHEDULERS.map((name) => post.answer.indexOf(name));
+    expect(named.every((at) => at >= 0)).toBe(true);
+    expect([...named].sort((a, b) => a - b)).toEqual(named);
+  });
+
+  it("opens each entry with the server's address, Post Social's like the rest", () => {
+    expect(MCP_ADDRESSES["Post Social"]).toBe(MCP_URL);
+    for (const name of MCP_SCHEDULERS) {
+      const address = MCP_ADDRESSES[name];
+      if (address === null) continue;
+      const url = new URL(address);
+      expect(url.protocol).toBe("https:");
+      expect(entries().get(name)!.startsWith(`\`${address}\``), name).toBe(true);
+    }
+    // Vista Social prints no address: the entry says where to get it.
+    expect(Object.entries(MCP_ADDRESSES).filter(([, address]) => address === null).map(([name]) => name)).toEqual(["Vista Social"]);
+    expect(text("Vista Social").startsWith("You copy the address from inside the app.")).toBe(true);
+    // Each rival's address is on that rival's own domain.
+    const sites: Record<string, string> = { Buffer: "buffer.com", Metricool: "metricool.com", Zernio: "zernio.com", Typefully: "typefully.com", Postiz: "postiz.com", Blotato: "blotato.com", Publer: "publer.com", Ayrshare: "ayrshare.com" };
+    for (const [name, site] of Object.entries(sites)) expect(new URL(MCP_ADDRESSES[name as keyof typeof MCP_ADDRESSES]!).hostname.endsWith(`.${site}`), name).toBe(true);
+  });
+
+  it("puts links to the tool's own site beside every rival's figures", () => {
+    const sites: Record<string, string> = { Buffer: "buffer.com", Metricool: "metricool.com", Zernio: "zernio.com", Typefully: "typefully.com", Postiz: "postiz.com", Blotato: "blotato.com", Publer: "publer.com", "Vista Social": "vistasocial.com", Ayrshare: "ayrshare.com" };
+    for (const [name, site] of Object.entries(sites)) {
+      const sources = hosts(entries().get(name)!);
+      expect(sources.length, name).toBeGreaterThanOrEqual(2);
+      for (const host of sources) expect(host === site || host.endsWith(`.${site}`), `${name}: ${host}`).toBe(true);
+    }
+    const ours = inline(entries().get("Post Social")!).filter((part) => part.kind === "link").map((part) => (part as { href: string }).href);
+    expect(ours).toEqual(["/pricing", "/docs/safety"]);
+    expect(post.related!.map((page) => page.href)).toContain("/docs/connect");
+  });
+
+  it("states Post Social's price, networks, tools and request limit as the code has them", () => {
+    const ours = text("Post Social");
+    expect(ours).toContain(NETWORKS);
+    expect(ours).toContain(`${FREE_ACCOUNTS} accounts, no card, then $${PRICE_BANDS[0].perAccount} an account a month, less from the eleventh`);
+    expect(PRICE_BANDS[1].from).toBe(11);
+    expect(PRICE_BANDS[1].perAccount).toBeLessThan(PRICE_BANDS[0].perAccount);
+    expect(monthlyBill(FREE_ACCOUNTS).total).toBe(0);
+    expect(monthlyBill(FREE_ACCOUNTS + 1).total).toBe(PRICE_BANDS[0].perAccount);
+    expect(ours).toContain("More than 50 tools");
+    expect(availableOperations({ analyticsPlatforms: ["instagram"], inbox: { all: true, workspaces: [] } }).length).toBeGreaterThan(50);
+    const limits = readFileSync(path.resolve(__dirname, "../app/docs/limits/page.tsx"), "utf8");
+    expect(limits).toContain(`{ what: "Per API key or connected AI app", limit: "${OUR_REQUESTS_PER_MINUTE} requests a minute" }`);
+    expect(post.faq.map((item) => plain(item.a)).join("\n")).toContain(`Post Social accepts ${OUR_REQUESTS_PER_MINUTE} requests a minute from each connected app`);
+    expect(PUBLIC_PATHS).toContain("/docs/limits");
+    // The other figures in that answer come from the rivals' facts files.
+    const limitsAnswer = post.faq.find((item) => item.q === "How many requests can an agent make?")!.a;
+    expect(plain(limitsAnswer)).toContain(`Buffer's Free plan allows ${BUFFER_API_LIMITS.free.perDay} a day. Blotato takes ${BLOTATO_POSTS_PER_MINUTE} new posts a minute.`);
+    expect(limitsAnswer).toContain(`](https://${BLOTATO_SOURCES.limits})`);
+  });
+
+  it("states each rival's plan as its comparison page does", () => {
+    expect(text("Buffer")).toContain(`Free covers ${BUFFER_FREE.channels} channels with ${BUFFER_FREE.scheduledPerChannel} scheduled posts on each and ${BUFFER_API_LIMITS.free.perDay} requests a day`);
+    expect(text("Buffer")).toContain(`$${BUFFER_ESSENTIALS[0].perChannel} a channel a month`);
+    expect(text("Metricool")).toContain(`${METRICOOL_FREE.brands} brand and ${METRICOOL_FREE.postsPerMonth} scheduled posts a month, without LinkedIn or X`);
+    expect(text("Metricool")).toContain(`$${METRICOOL_PLANS[0].monthly} a month for up to ${METRICOOL_PLANS[0].brands} brands`);
+    expect(text("Zernio")).toContain(`the first ${ZERNIO_FREE_ACCOUNTS} accounts are free, then $${ZERNIO_BANDS[0].perAccount} an account a month up to ten`);
+    expect(ZERNIO_BANDS[0].to).toBe(10);
+    expect(text("Zernio")).toContain(`${ZERNIO_MCP.tools} tools cover posts on ${ZERNIO_MCP.platforms} platforms`);
+    expect(text("Postiz")).toContain(`from $${POSTIZ_PLANS[0].price} a month for ${POSTIZ_PLANS[0].channels} channels`);
+    expect(text("Blotato")).toContain(`the ${BLOTATO_TRIAL.days}-day trial leaves it out`);
+    expect(text("Blotato")).toContain(`${BLOTATO_PLANS[0].name} is $${BLOTATO_PLANS[0].price} a month with ${BLOTATO_PLANS[0].accounts} accounts`);
+    expect(text("Blotato")).toContain(`${BLOTATO_MCP.tools} tools publish to ${BLOTATO_MCP.platforms} platforms`);
+    expect(text("Publer")).toContain(`$${PUBLER_PLANS.business.one} a month for one account, with a ${PUBLER_TRIAL_DAYS}-day trial`);
+    expect(text("Vista Social")).toContain(`${VISTA_SOCIAL.plan} is $${VISTA_SOCIAL.yearly} billed yearly for ${VISTA_SOCIAL.profiles} profiles and ${VISTA_SOCIAL.users} users`);
+    expect(text("Ayrshare")).toContain(`${AYRSHARE.tools} tools`);
+    expect(text("Ayrshare")).toContain(`$${AYRSHARE.monthly} a month for ${AYRSHARE.profiles} profile.`);
+  });
+
+  it("names as free only the four listed first, and writes missing information as not listed", () => {
+    const free = MCP_SCHEDULERS.slice(0, 4);
+    expect(post.answer).toContain(`${free.slice(0, -1).join(", ")} and ${free[free.length - 1]} include it on a free plan`);
+    for (const name of free) expect(text(name)).toMatch(/free|Free/);
+    for (const name of ["Postiz", "Blotato", "Publer", "Vista Social"]) expect(text(name)).toMatch(/trial/);
+    for (const name of ["Typefully", "Publer", "Vista Social", "Ayrshare"]) expect(text(name)).toContain("not listed");
+    const gaps = missing.blocks.map((block) => ("p" in block ? block.p : "")).join("\n");
+    expect(gaps).toContain("is not listed on");
+    expect(gaps).toContain(`${HOOTSUITE.servers} servers`);
+    for (const page of ["https://help.hootsuite.com/s/article/perch-mcp-connector", "https://later.com/social-media-ai-tools/", "https://sproutsocial.com/integrations/"]) expect(gaps).toContain(`](${page})`);
+  });
+
+  it("says how you sign in, which you can run yourself and where each tool is the better pick", () => {
+    expect(plain(signIn.blocks.map((block) => ("p" in block ? block.p : "")).join(" "))).toContain("Vista Social lists the sign-in only");
+    const own = selfRun.blocks.flatMap((block) => ("list" in block ? block.list : []));
+    expect(own.map((item) => plain(item).split(":")[0])).toEqual(["Postiz", "Zernio", "Metricool"]);
+    expect(selfRun.blocks.some((block) => "p" in block && block.p === `The other ${["zero", "one", "two", "three", "four", "five", "six", "seven"][MCP_SCHEDULERS.length - own.length]} list a hosted server only.`)).toBe(true);
+    const picks = pick.blocks.flatMap((block) => ("list" in block ? block.list : [])).map(plain);
+    expect(picks.length).toBe(MCP_SCHEDULERS.length);
+    MCP_SCHEDULERS.forEach((name, index) => expect(picks[index].endsWith(`: ${name}.`) || picks[index].includes(`: ${name} or `), name).toBe(true));
+  });
+
+  it("stands on its own: no paragraph, list item or question is shared with the post on Claude and ChatGPT", () => {
+    const other = blogPost("social-media-schedulers-inside-claude-or-chatgpt")!;
+    const lines = (from: BlogPost) => new Set(postTexts(from).map(plain).filter((line) => line.split(/\s+/).length > 3));
+    const theirs = lines(other);
+    for (const line of lines(post)) expect(theirs.has(line), line).toBe(false);
+    expect(post.related!.map((page) => page.href)).toContain(blogPath(other.slug));
   });
 });

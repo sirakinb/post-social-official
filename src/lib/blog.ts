@@ -5,6 +5,7 @@ import { SITE } from "@/lib/site";
 import { december20Updates } from "@/content/blog/december-20-2026-product-updates";
 import { postSocialOfficialMcpRegistry } from "@/content/blog/post-social-official-mcp-registry";
 import { schedulersInsideClaudeOrChatgpt } from "@/content/blog/social-media-schedulers-inside-claude-or-chatgpt";
+import { schedulersWithAnMcpServer } from "@/content/blog/social-media-schedulers-with-an-mcp-server";
 import { whereToFindPostSocial } from "@/content/blog/where-to-find-post-social";
 
 // Text in a post may use three marks: `code`, **bold** and [a link](/docs). Nothing else is
@@ -42,7 +43,7 @@ export type BlogPost = {
   related?: { href: string; label: string }[];
 };
 
-const POSTS: BlogPost[] = [schedulersInsideClaudeOrChatgpt, whereToFindPostSocial, december20Updates, postSocialOfficialMcpRegistry];
+const POSTS: BlogPost[] = [schedulersWithAnMcpServer, schedulersInsideClaudeOrChatgpt, whereToFindPostSocial, december20Updates, postSocialOfficialMcpRegistry];
 
 /** Newest first. */
 export const BLOG_POSTS: readonly BlogPost[] = [...POSTS].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
