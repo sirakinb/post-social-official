@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { answered } from "@/lib/beta/answered";
 import { Card } from "@/components/beta/ui";
 import { beehiivPublications, connectBeehiiv, mailchimpStart } from "./actions";
 import { IntegrationMark } from "./mark";
@@ -39,7 +40,7 @@ export function ConnectBeehiiv({ workspaceId }: { workspaceId: string }) {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const result = await beehiivPublications(workspaceId, key);
+    const result = await answered(() => beehiivPublications(workspaceId, key));
     setBusy(false);
     if (!result.ok) return setError(result.error);
     if (!result.data.publications.length) return setError("That key can’t see any publication. Check which publications it covers in beehiiv.");
@@ -50,7 +51,7 @@ export function ConnectBeehiiv({ workspaceId }: { workspaceId: string }) {
   async function connect() {
     setBusy(true);
     setError(null);
-    const result = await connectBeehiiv(workspaceId, key, publicationId);
+    const result = await answered(() => connectBeehiiv(workspaceId, key, publicationId));
     setBusy(false);
     if (!result.ok) return setError(result.error);
     setKey("");
@@ -93,7 +94,7 @@ export function ConnectMailchimp({ workspaceId }: { workspaceId: string }) {
   async function connect() {
     setBusy(true);
     setError(null);
-    const result = await mailchimpStart(workspaceId);
+    const result = await answered(() => mailchimpStart(workspaceId));
     if (!result.ok) {
       setBusy(false);
       return setError(result.error);

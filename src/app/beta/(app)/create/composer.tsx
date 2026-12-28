@@ -162,8 +162,8 @@ export function Composer({ workspaceId, accounts, profiles = [], library: initia
       if (n !== seq.current) return;
       // Over the hourly allowance for checks: show no verdict rather than a problem, so the
       // person can still publish. The backend checks the post again when it is saved. An
-      // out-of-date tab gets no verdict either: the refresh notice says what to do.
-      setCheck(r.ok ? r.data : r.limited || r.stale ? null : { ok: false, problems: [r.error] });
+      // out-of-date tab or a dropped connection gets no verdict either.
+      setCheck(r.ok ? r.data : r.limited || r.unanswered ? null : { ok: false, problems: [r.error] });
     }, 500);
     return () => clearTimeout(timer);
   }, [draft, workspaceId]);

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { answered, wasUnanswered } from "@/lib/beta/answered";
 import { FailedPostActions } from "@/components/beta/failed-post-actions";
 import { ActorMark, type ActorKind } from "@/components/beta/marks";
 import { Label, PlatformMark, Status, Thumb, type Tone } from "@/components/beta/ui";
@@ -112,11 +113,11 @@ export function CalendarView({ posts, waiting = [], anchor, canEdit, initialView
   async function approveEvery() {
     setApproving(true);
     setApproveError(null);
-    const r = await approveAll(waiting.map((p) => p.id));
+    const r = await answered(() => approveAll(waiting.map((p) => p.id)));
     setApproving(false);
     setConfirmAll(false);
     if (!r.ok) setApproveError(r.error ?? "That didn't work. Try again.");
-    router.refresh();
+    if (!wasUnanswered(r)) router.refresh();
   }
   // Days showing every post, after "+N more" was clicked (by the day's start time).
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
@@ -378,7 +379,7 @@ function PostCard({ post, canEdit, now, onClose }: { post: CalendarPost; canEdit
   async function act(run: () => Promise<{ ok: boolean; error?: string }>) {
     setBusy(true);
     setError(null);
-    const r = await run();
+    const r = await answered(run);
     setBusy(false);
     if (!r.ok) return setError(r.error ?? "That didn't work. Try again.");
     onClose();

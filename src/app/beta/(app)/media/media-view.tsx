@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { answered, MAYBE_DONE, wasUnanswered } from "@/lib/beta/answered";
 import { ActorMark, type ActorKind } from "@/components/beta/marks";
 import { useUpload } from "@/components/beta/use-upload";
 import { useInBrowser } from "@/lib/beta/in-browser";
@@ -111,7 +112,7 @@ export function MediaView({ workspaceId, items, showHidden, loadError, canEdit, 
     const url = String(new FormData(form).get("url") ?? "");
     setImporting(true);
     setMessage(null);
-    const r = await callMedia({ action: "import", workspace_id: workspaceId, url });
+    const r = await answered(() => callMedia({ action: "import", workspace_id: workspaceId, url }), { lost: MAYBE_DONE });
     setImporting(false);
     if (!r.ok) return setMessage({ kind: "error", text: r.error });
     form.reset();
@@ -122,10 +123,10 @@ export function MediaView({ workspaceId, items, showHidden, loadError, canEdit, 
 
   async function act(payload: { action: string } & Record<string, unknown>, done?: string) {
     setMessage(null);
-    const r = await callMedia(payload);
+    const r = await answered(() => callMedia(payload));
     if (!r.ok) setMessage({ kind: "error", text: r.error });
     else if (done) setMessage({ kind: "notice", text: done });
-    router.refresh();
+    if (!wasUnanswered(r)) router.refresh();
   }
 
   return (

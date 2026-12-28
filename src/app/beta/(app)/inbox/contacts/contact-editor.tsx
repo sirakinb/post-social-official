@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { answered, STALE_TYPED } from "@/lib/beta/answered";
 import { updateContact } from "../actions";
 
 const field = "h-9 w-full rounded-lg border border-ps-line-strong bg-ps-ground px-2.5 text-[13px] text-ps-text placeholder:text-ps-subtle";
@@ -23,7 +24,7 @@ export function ContactEditor(props: { id: string; email: string | null; tags: s
         e.preventDefault();
         setBusy(true);
         setError(null);
-        const result = await updateContact(props.id, { email: email.trim() || null, tags: tags.split(",").map((t) => t.trim()).filter(Boolean), notes: notes.trim() || null });
+        const result = await answered(() => updateContact(props.id, { email: email.trim() || null, tags: tags.split(",").map((t) => t.trim()).filter(Boolean), notes: notes.trim() || null }), { stale: STALE_TYPED });
         setBusy(false);
         if (!result.ok) return setError(result.error);
         setOpen(false);

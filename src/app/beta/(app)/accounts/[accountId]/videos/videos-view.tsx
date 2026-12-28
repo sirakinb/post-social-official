@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { answered } from "@/lib/beta/answered";
 import { useInBrowser } from "@/lib/beta/in-browser";
 import { cn } from "@/lib/utils";
 import { listVideos, type VideoSummary } from "./actions";
@@ -38,7 +39,7 @@ export function VideosView(props: { workspaceId: string; accountId: string; chan
     if (!cursor || loading) return;
     setLoading(true);
     setError(null);
-    const next = await listVideos({ workspaceId, accountId }, cursor);
+    const next = await answered(() => listVideos({ workspaceId, accountId }, cursor));
     setLoading(false);
     if (!next.ok) return setError(next.error);
     setVideos((all) => [...all, ...next.data.videos.filter((v) => !all.some((a) => a.id === v.id))]);
