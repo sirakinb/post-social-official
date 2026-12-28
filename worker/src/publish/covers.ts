@@ -1,8 +1,8 @@
 // Video covers: a JPEG copy of a library image (turned upright, inside 1080×1920, at most
 // 2 MB, YouTube's thumbnail limit), or a still frame of the video at a given moment.
 // Platforms that fetch by link (Instagram) get a short-lived signed link to the copy.
-import { spawn } from "node:child_process";
 import type { R2 } from "../../../backend/lib/media/r2";
+import { stillFrame } from "../ffmpeg";
 import { fitJpeg } from "./tiktok-photos";
 import type { PublishMedia } from "./types";
 
@@ -41,23 +41,4 @@ export function videoFrame(videoUrl: string, run = ffmpegStill) {
   };
 }
 
-function ffmpegStill(url: string, atSeconds: number, quality: number): Promise<Uint8Array<ArrayBuffer>> {
-  return new Promise((resolve, reject) => {
-    // Read only over https, and only as a real video container (never a playlist).
-    const args = ["-hide_banner", "-loglevel", "error", "-protocol_whitelist", "https,tls,tcp", "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm",
-      "-ss", String(atSeconds), "-i", url, "-frames:v", "1", "-vf", "scale='min(1080,iw)':-2", "-q:v", String(quality), "-f", "image2", "pipe:1"];
-    const child = spawn("ffmpeg", args, { stdio: ["ignore", "pipe", "pipe"] });
-    const chunks: Buffer[] = [];
-    let error = "";
-    const timer = setTimeout(() => child.kill("SIGKILL"), 90_000);
-    child.stdout.on("data", (c: Buffer) => chunks.push(c));
-    child.stderr.on("data", (c: Buffer) => (error += c.toString()));
-    child.on("error", (e) => { clearTimeout(timer); reject(e); });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      const out = Buffer.concat(chunks);
-      if (code === 0 && out.length) resolve(new Uint8Array(out));
-      else reject(new Error(error.trim().slice(0, 300) || `ffmpeg exited with ${code}`));
-    });
-  });
-}
+const ffmpegStill = (url: string, atSeconds: number, quality: number) => stillFrame(url, atSeconds, 1080, quality, 90_000);

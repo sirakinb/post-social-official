@@ -130,8 +130,8 @@ export function PricingCalculator({ initial = 2, cta }: { initial?: number; cta?
             return (
               <li key={s.label} className="absolute" style={{ left: `${s.start / 10 + (i ? GAP / 2 : 0)}%` }}>
                 <span aria-hidden="true" className={cn("mb-1.5 block h-2 w-px", reached ? "bg-[#ffc48a]" : "bg-white/20")} />
-                <p className={cn("tabular-nums", reached ? "text-[#ffc48a]" : "text-[#FAF6F0]/40")}>{s.label}</p>
-                <p className={reached ? "text-[#FAF6F0]" : "text-[#FAF6F0]/40"}>{s.price}</p>
+                <p className={cn("tabular-nums", reached ? "text-[#ffc48a]" : "text-[#FAF6F0]/55")}>{s.label}</p>
+                <p className={reached ? "text-[#FAF6F0]" : "text-[#FAF6F0]/55"}>{s.price}</p>
               </li>
             );
           })}
@@ -179,7 +179,7 @@ export function PricingCalculator({ initial = 2, cta }: { initial?: number; cta?
         {chips.map((chip) => (
           <li key={chip.text} className={cn("rounded-full border px-4 py-2 text-sm tabular-nums", chip.free ? "border-[#ffc48a]/60 text-[#ffc48a]" : "border-white/12 bg-white/[0.03] text-[#FAF6F0]/80")}>
             {chip.text}
-            {chip.amount !== undefined && <span className="text-[#FAF6F0]/40"> · </span>}
+            {chip.amount !== undefined && <span className="text-[#FAF6F0]/55"> · </span>}
             {chip.amount !== undefined && <span className="text-[#ffc48a]">{money(chip.amount)}</span>}
           </li>
         ))}

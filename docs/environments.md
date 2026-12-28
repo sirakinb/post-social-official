@@ -133,6 +133,35 @@ the button and shows a short note next to it.
 - A release that fixes a security problem in the website must also cut off older versions: in
   Vercel, open that deployment's menu and set it as the Skew Protection Threshold.
 
+### Undoing a release
+
+A build that doesn't start is undone by AWS itself, and the release stops before the website
+changes. These steps are for a release that started fine and turned out to be wrong. Undo only
+the part that is wrong. Prod steps wait for Aki's word, like any release.
+
+1. **The website.** In Vercel, open the project's Deployments, find the last good production
+   deployment, open its menu and choose Instant Rollback (or `vercel rollback <deployment>`).
+   It takes effect in seconds and builds nothing. After a rollback Vercel stops pointing the
+   domain at new production deployments, so once the fix is released, promote that deployment by hand
+   (Promote to Production) and check the site shows it.
+2. **The API and the worker.** Signed in to AWS (`aws login --profile postsocial`), put the
+   last good commit's images back, from any checkout:
+
+   ```bash
+   AWS_PROFILE=postsocial AWS_REGION=us-east-1 node scripts/aws-deploy.mjs prod <full commit SHA of the last good release>
+   ```
+
+   The registry keeps about the last 50 builds (dev's and prod's together, roughly two weeks).
+   Its migration step changes nothing: an older build only knows older migrations, and those
+   are already applied.
+3. **The database.** Migrations are never undone by running them backwards. Write a new
+   migration that puts things right and release it. Because of this, a migration must leave the
+   previous build working: add first, release, and remove what is no longer used in a later
+   release. Only when data itself was lost or damaged, restore a copy from before it happened
+   ("Restoring" below) and carry back what is missing.
+4. **Then fix `main`.** Revert the pull request and release that. Until `main` holds the fix, the
+   next release brings the problem back.
+
 ## Looking at the data
 
 The databases on AWS have no public address, so there is no dashboard with a table browser
@@ -187,8 +216,38 @@ dumps in our own bucket, which outlive the database and can be loaded into any P
 - **History:** until 2026-11-27 this job dumped InsForge's prod database from a GitHub
   runner. The file `daily/postsocial-prod-2026-11-26.dump` is that last InsForge dump.
 
-To restore, sign in to AWS as an admin (`aws login --profile postsocial`), download a file and
-load it into an empty Postgres 15 database:
+### Restoring
+
+Restoring never changes the live database: both ways make a new one beside it.
+
+- **To a moment in the last 7 days** (AWS's own backups; use this first). It makes a new
+  database as prod was at that moment, to within about five minutes of now:
+
+  ```bash
+  aws rds restore-db-instance-to-point-in-time --profile postsocial \
+    --source-db-instance-identifier postsocial-prod --target-db-instance-identifier postsocial-restore \
+    --restore-time <2026-01-31T14:00:00Z> --db-instance-class db.t4g.micro \
+    --db-subnet-group-name <prod's> --vpc-security-group-ids <prod's> --db-parameter-group-name <prod's> \
+    --no-publicly-accessible
+  ```
+
+  `aws rds describe-db-instances --db-instance-identifier postsocial-prod` shows the three
+  names marked "prod's". The logins and passwords are the same as prod's. Copy back what is
+  missing, or, if prod itself is gone, point the services at the new address (`DATABASE_HOST`
+  in `infra/aws/lib/services-stack.ts`; leave the data stack, which owns the database, alone).
+- **From a nightly file** (older than 7 days, or if the AWS database and its backups are gone):
+  the steps below.
+
+**Tested on 2026-12-28, both ways.** The point-in-time copy was ready 8 minutes after asking,
+with all 64 tables, the same access rules, functions and indexes as prod, and the same row
+counts apart from what had been added since. That night's file loaded into an empty database in
+43 seconds with no errors and the same structure. The temporary copy was then deleted. Test
+again after a big change to the database setup, or every six months.
+
+To restore a file, sign in to AWS as an admin (`aws login --profile postsocial`), download a file and
+load it into an empty Postgres 15 database. The access rules name our logins and roles, so on
+a brand-new server create those first (the `CREATE ROLE` lines at the top of
+`database/bootstrap.sql`); a server restored from prod already has them:
 
 ```bash
 aws s3 ls s3://postsocial-backups-039612844713/daily/ --profile postsocial
@@ -198,6 +257,22 @@ pg_restore --no-owner --no-privileges --dbname "<target database address>" posts
 
 The dump holds every schema (`public`, `auth`, `app_meta`). Add `--schema=public` to restore
 only the app's tables. It holds people's data: delete local copies when done.
+
+## How much traffic it takes
+
+`node scripts/aws-load-test.mjs` calls AWS dev with more and more callers at once (dev only; it
+saves nothing). On 2026-12-28, with dev's one API container (a quarter of a processor) and its
+smallest-size database:
+
+| Callers at once | Service alone | Service and one database trip |
+|---|---|---|
+| 10 | 509 a second, 95% within 33 ms | 405 a second, 95% within 46 ms |
+| 50 | 1,044 a second, 95% within 90 ms | 638 a second, 95% within 102 ms |
+| 100 | 1,134 a second, 95% within 112 ms | 644 a second, 95% within 199 ms |
+
+Nothing failed. Prod runs two API containers and had at most about 7,100 requests in a whole day
+that month. This measures the service and its database connections, not heavy pages, uploads or
+publishing, and one person or key is held to 120 calls a minute anyway (`backend/lib/rate-limit.ts`).
 
 ## Node API service (for the move to AWS)
 

@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { GeistSans, GeistMono } from "./fonts";
+import { GeistSans, GeistMono } from "./root-fonts";
 import "./globals.css";
 import { Analytics } from "@/components/analytics";
 import { EnvironmentBadge, resolveAppEnv } from "@/components/environment-badge";

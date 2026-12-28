@@ -139,7 +139,7 @@ function Feature({ label, title, text, points, src, alt, width, height, flip }: 
 // sets it off, and the DM the commenter gets. An example, not a real conversation: Sofia is
 // made up, and her photo is generated, not a real person's.
 function DmFlow() {
-  const step = "text-[11px] font-medium uppercase tracking-[0.14em] text-[#FAF6F0]/45";
+  const step = "text-[11px] font-medium uppercase tracking-[0.14em] text-[#FAF6F0]/55";
   return (
     <figure aria-label="An example: you ask your AI agent to set up the automation, Sofia comments the keyword GUIDE on your reel, and she gets your DM with a link button" className="lp-screen m-0">
       <div className="space-y-6 rounded-[14px] bg-[#120D22] p-5 sm:p-7">
@@ -160,7 +160,7 @@ function DmFlow() {
             <div className="min-w-0">
               <p className="text-sm">
                 <span className="font-semibold text-[#FAF6F0]">sofia.ramirez</span>
-                <span className="ml-2 text-[#FAF6F0]/40">2m</span>
+                <span className="ml-2 text-[#FAF6F0]/55">2m</span>
               </p>
               <p className="mt-0.5 text-[15px] leading-relaxed text-[#FAF6F0]/90">
                 <span className="font-semibold text-[#FFC48A]">GUIDE</span> please! I need this.
