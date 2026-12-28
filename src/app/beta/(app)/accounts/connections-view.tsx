@@ -337,8 +337,10 @@ export function ConnectionsView(props: {
 
       {/* The profile filter is always shown, so grouping is easy to find before any profile exists. */}
       {props.profilesReady ? (
-        <div className="-mb-2 flex items-center gap-2 overflow-x-auto pb-1">
-          <div role="tablist" aria-label="Profiles" className="flex gap-2">
+        // One line that scrolls on a phone; on wider screens it wraps, so every profile and
+        // New profile stay in view however many there are.
+        <div className="-mb-2 flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap">
+          <div role="tablist" aria-label="Profiles" className="contents">
             {pill("all", "All accounts", active.length)}
             {props.profiles.map((p) => pill(p.id, p.name, countIn(p.id), p.color))}
             {props.profiles.length > 0 && pill("none", "No profile", active.filter((a) => !a.profileId || !profileById.has(a.profileId)).length)}

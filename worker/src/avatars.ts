@@ -75,7 +75,7 @@ async function syncOne(deps: AvatarDeps, account: Due) {
   }
   source ??= isPlatformLink(account.avatar_url) ? account.avatar_url : null;
   if (!source) {
-    // Nothing to show (e.g. YouTube): the app shows the platform's logo. Check again next week.
+    // Nothing to show (e.g. a LinkedIn member with no photo): the app shows the platform's logo. Check again next week.
     await deps.sql(`UPDATE public.connected_accounts SET avatar_synced_at = now() WHERE id = $1`, [account.id]);
     return true;
   }

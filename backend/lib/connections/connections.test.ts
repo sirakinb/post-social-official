@@ -76,7 +76,7 @@ describe("sign-in links", () => {
     expect(callbackUrl("instagram", setting)).toBe("https://fn.example/connections/oauth/instagram/callback");
     const google = new URL(authorizeUrl("youtube", "s", callbackUrl("youtube", setting), setting));
     expect(google.searchParams.get("access_type")).toBe("offline");
-    expect(google.searchParams.get("prompt")).toBe("consent");
+    expect(google.searchParams.get("prompt")).toBe("select_account consent");
   });
 
   it("sends TikTok to an already-approved address when one is set", () => {
@@ -214,11 +214,27 @@ describe("exchanging sign-in codes", () => {
   });
 
   it("YouTube: requires lasting access", async () => {
-    const withRefresh = fakeHttp([[/oauth2\.googleapis\.com\/token/, { access_token: "a", refresh_token: "r", expires_in: 3599 }]]);
+    const withRefresh = fakeHttp([[/oauth2\.googleapis\.com\/token/, { access_token: "a", refresh_token: "r", expires_in: 3599 }], [/youtube\/v3\/channels/, { items: [{ id: "UCaki", snippet: { title: "Aki" } }] }]]);
     const [identity] = await exchangeCode("youtube", "c", "r", setting, withRefresh.http);
     expect(identity.tokens).toEqual({ accessToken: "a", refreshToken: "r" });
     const without = fakeHttp([[/oauth2\.googleapis\.com\/token/, { access_token: "a", expires_in: 3599 }]]);
     await expect(exchangeCode("youtube", "c", "r", setting, without.http)).rejects.toThrow(/myaccount\.google\.com/);
+  });
+
+  it("YouTube: the channel's own id, name, handle and picture", async () => {
+    const google = { access_token: "a", refresh_token: "r", expires_in: 3599, scope: SCOPES.youtube.join(" ") };
+    const { http, calls } = fakeHttp([
+      [/oauth2\.googleapis\.com\/token/, google],
+      [/youtube\/v3\/channels\?part=snippet&mine=true/, { items: [{ id: "UCagent", snippet: { title: "Post Social Agent", customUrl: "@postsocialagent", thumbnails: { default: { url: "https://yt/s.jpg" }, medium: { url: "https://yt/m.jpg" } } } }] }],
+    ]);
+    const [identity] = await exchangeCode("youtube", "c", "r", setting, http);
+    expect(identity).toMatchObject({ externalAccountId: "UCagent", handle: "postsocialagent", displayName: "Post Social Agent", avatarUrl: "https://yt/m.jpg" });
+    expect(calls).toHaveLength(2);
+    // A Google account with no channel, and one that didn't allow reading it, are refused.
+    const none = fakeHttp([[/token/, google], [/channels/, { items: [] }]]);
+    await expect(exchangeCode("youtube", "c", "r", setting, none.http)).rejects.toThrow(/has no YouTube channel/);
+    const unticked = fakeHttp([[/token/, { ...google, scope: SCOPES.youtube[0] }]]);
+    await expect(exchangeCode("youtube", "c", "r", setting, unticked.http)).rejects.toThrow(/leave every box ticked/);
   });
 
   it("LinkedIn: the member's id, name and photo; access for 60 days", async () => {
