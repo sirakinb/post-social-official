@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { answered, MAYBE_DONE, wasUnanswered } from "@/lib/beta/answered";
 import { ActorMark } from "@/components/beta/marks";
 import { ago, subscribe } from "@/lib/beta/ago";
 import { appAccess } from "@/lib/beta/app-access";
@@ -30,18 +31,18 @@ export function ApiView(props: { workspaceId: string; role: string; apps: AiApp[
   async function run(id: string, action: () => Promise<{ ok: boolean; error?: string }>, done: string) {
     setBusy(id);
     setMessage(null);
-    const r = await action();
+    const r = await answered(action);
     setBusy(null);
     setConfirming(null);
     setMessage(r.ok ? { kind: "notice", text: done } : { kind: "error", text: r.error ?? "That didn't work. Try again." });
-    router.refresh();
+    if (!wasUnanswered(r)) router.refresh();
   }
 
   async function onCreateKey(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     setBusy("key");
-    const r = await createKey(props.workspaceId, String(form.get("name") ?? ""), form.get("mode") === "test" ? "test" : "live");
+    const r = await answered(() => createKey(props.workspaceId, String(form.get("name") ?? ""), form.get("mode") === "test" ? "test" : "live"), { lost: MAYBE_DONE });
     setBusy(null);
     if (!r.ok) return setMessage({ kind: "error", text: r.error });
     setKeyForm(false);
@@ -54,7 +55,7 @@ export function ApiView(props: { workspaceId: string; role: string; apps: AiApp[
   async function onCreateMuseKey() {
     setBusy("key");
     setMessage(null);
-    const r = await createKey(props.workspaceId, "Muse", "live");
+    const r = await answered(() => createKey(props.workspaceId, "Muse", "live"), { lost: MAYBE_DONE });
     setBusy(null);
     if (!r.ok) return setMessage({ kind: "error", text: r.error });
     setNewKey({ name: r.data.name, key: r.data.key });

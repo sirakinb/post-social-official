@@ -90,4 +90,20 @@ describe("Composer in a tab left open across a deploy", () => {
     expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
     expect(posthog.captureException).not.toHaveBeenCalled();
   });
+
+  it("unlocks when the connection drops while publishing, and keeps the post", async () => {
+    vi.mocked(callPosts).mockImplementation(async (action: string) => {
+      if (action === "validate") return { ok: true, data: { ok: true, problems: [] } } as never;
+      throw new TypeError("Failed to fetch");
+    });
+    render(<Composer workspaceId="w1" accounts={[account]} library={[]} editing={null} />);
+    fireEvent.click(screen.getByRole("button", { name: /ada\.bsky\.social/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: /caption/i }), { target: { value: "Hello" } });
+    await settle();
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Publish now" })));
+    await settle();
+    expect(screen.getByText(/this may have gone through/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publish now" })).toBeEnabled();
+    expect(screen.getByRole("textbox", { name: /caption/i })).toHaveValue("Hello");
+  });
 });

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { answered, MAYBE_DONE, STALE_TYPED } from "@/lib/beta/answered";
 import { deleteComment, dmCommenter, hideComment, replyToComment } from "../actions";
 
 // Delete, asking once first: it can't be undone (every platform but Threads).
@@ -19,7 +20,7 @@ export function DeleteButton(props: { commentId: string; label?: string }) {
         onClick={async () => {
           setBusy(true);
           setError(null);
-          const result = await deleteComment(props.commentId);
+          const result = await answered(() => deleteComment(props.commentId));
           setBusy(false);
           if (!result.ok) return setError(result.error ?? "Something went wrong.");
           setConfirm(false);
@@ -43,10 +44,10 @@ export function CommentActions(props: { commentId: string; canDm: boolean; canDe
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function run(action: () => Promise<{ ok: boolean; error?: string }>) {
+  async function run(action: () => Promise<{ ok: boolean; error?: string }>, say?: { lost?: string; stale?: string }) {
     setBusy(true);
     setError(null);
-    const result = await action();
+    const result = await answered(action, say);
     setBusy(false);
     if (!result.ok) return setError(result.error ?? "Something went wrong.");
     setMode(null);
@@ -74,7 +75,7 @@ export function CommentActions(props: { commentId: string; canDm: boolean; canDe
           className="flex gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            void run(() => (mode === "reply" ? replyToComment(props.commentId, text) : dmCommenter(props.commentId, text)));
+            void run(() => (mode === "reply" ? replyToComment(props.commentId, text) : dmCommenter(props.commentId, text)), { lost: MAYBE_DONE, stale: STALE_TYPED });
           }}
         >
           <input

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { answered } from "@/lib/beta/answered";
 import { deleteAutomation, updateAutomation } from "../actions";
 
 // Pause or turn on, and delete (asks to confirm first).
@@ -14,7 +15,7 @@ export function AutomationControls(props: { id: string; active: boolean; backHre
   async function run(action: () => Promise<{ ok: boolean; error?: string }>, after?: () => void) {
     setBusy(true);
     setError(null);
-    const result = await action();
+    const result = await answered(action);
     setBusy(false);
     if (!result.ok) return setError(result.error ?? "Something went wrong.");
     after?.();

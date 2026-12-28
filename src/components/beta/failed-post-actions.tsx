@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { answered, MAYBE_DONE } from "@/lib/beta/answered";
 import { markPublished, retry } from "@/app/beta/(app)/calendar/actions";
 
 const PLATFORM_NAMES: Record<string, string> = {
@@ -21,10 +22,10 @@ export function FailedPostActions({ postId, accountId, platform, mayBeLive, onDo
   const [confirm, setConfirm] = useState<Step>(null);
   const name = PLATFORM_NAMES[platform] ?? platform;
 
-  async function act(run: () => Promise<{ ok: boolean; error?: string }>) {
+  async function act(run: () => Promise<{ ok: boolean; error?: string }>, lost?: string) {
     setBusy(true);
     setError(null);
-    const r = await run();
+    const r = await answered(run, { lost });
     setBusy(false);
     setConfirm(null);
     if (!r.ok) return setError(r.error ?? "That didn't work. Try again.");
@@ -37,7 +38,7 @@ export function FailedPostActions({ postId, accountId, platform, mayBeLive, onDo
     <div className="flex flex-col gap-1.5">
       {mayBeLive && <p className="m-0 text-xs text-ps-muted">This may already be on {name}. Retry checks there before posting again.</p>}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" data-attr="retry-post" disabled={busy} onClick={() => act(() => retry(postId, accountId))} className={button}>
+        <button type="button" data-attr="retry-post" disabled={busy} onClick={() => act(() => retry(postId, accountId), MAYBE_DONE)} className={button}>
           {busy && !confirm ? "Sending…" : "Retry"}
         </button>
         {confirm === "live" ? (
@@ -46,7 +47,7 @@ export function FailedPostActions({ postId, accountId, platform, mayBeLive, onDo
           <button type="button" disabled={busy} onClick={() => setConfirm("live")} className={button}>{"It's live"}</button>
         )}
         {mayBeLive && (confirm === "again" ? (
-          <button type="button" data-attr="retry-post-start-over" disabled={busy} onClick={() => act(() => retry(postId, accountId, true))} className="h-7 rounded-lg border border-ps-failed/40 px-2.5 text-xs text-ps-failed-text disabled:opacity-60">This may post twice. Post again</button>
+          <button type="button" data-attr="retry-post-start-over" disabled={busy} onClick={() => act(() => retry(postId, accountId, true), MAYBE_DONE)} className="h-7 rounded-lg border border-ps-failed/40 px-2.5 text-xs text-ps-failed-text disabled:opacity-60">This may post twice. Post again</button>
         ) : (
           <button type="button" disabled={busy} onClick={() => setConfirm("again")} className="h-7 px-1 text-xs text-ps-subtle hover:text-ps-text">Post again anyway</button>
         ))}

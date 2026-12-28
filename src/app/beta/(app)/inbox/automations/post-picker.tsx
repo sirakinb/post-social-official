@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { answered } from "@/lib/beta/answered";
 import { PLATFORM_NAMES, Thumb } from "@/components/beta/ui";
 import { cn } from "@/lib/utils";
 import { automationPosts, type AutomationPost } from "./actions";
@@ -47,7 +48,7 @@ export function PostPicker(props: {
   useEffect(() => {
     if (!accountId) return;
     let live = true;
-    void fetchPosts(workspaceId, accountId).then((result) => live && apply(result, null));
+    void answered(() => fetchPosts(workspaceId, accountId)).then((result) => live && apply(result, null));
     return () => {
       live = false;
     };
@@ -55,7 +56,7 @@ export function PostPicker(props: {
 
   async function load(cursor: string | null) {
     setState((s) => (cursor ? { ...s, more: true } : EMPTY));
-    apply(await fetchPosts(workspaceId, accountId, cursor), cursor);
+    apply(await answered(() => fetchPosts(workspaceId, accountId, cursor)), cursor);
   }
 
   const platform = PLATFORM_NAMES[props.platform ?? ""] ?? "the platform";

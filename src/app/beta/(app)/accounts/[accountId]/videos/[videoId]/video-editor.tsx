@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { answered, STALE_TYPED } from "@/lib/beta/answered";
 import { YouTubePlaylistSelect, type PlaylistOption } from "@/components/beta/youtube-playlist-select";
 import { fromLocalField, toLocalField } from "@/lib/beta/datetime-field";
 import { useInBrowser } from "@/lib/beta/in-browser";
@@ -90,7 +91,7 @@ export function VideoEditor(props: { workspaceId: string; accountId: string; vid
     setBusy("save");
     setError(null);
     setNotes([]);
-    const result = await updateVideo(target, pending);
+    const result = await answered(() => updateVideo(target, pending), { stale: STALE_TYPED });
     setBusy(null);
     if (!result.ok) return setError(result.error);
     setVideo(result.data.video);
@@ -104,7 +105,7 @@ export function VideoEditor(props: { workspaceId: string; accountId: string; vid
   async function remove() {
     setBusy("delete");
     setError(null);
-    const result = await deleteVideo(target);
+    const result = await answered(() => deleteVideo(target));
     setBusy(null);
     if (!result.ok) return setError(result.error);
     router.push(`/beta/accounts/${accountId}/videos`);
@@ -175,7 +176,7 @@ export function VideoEditor(props: { workspaceId: string; accountId: string; vid
               fieldClass={field}
               onChange={(id) => set({ playlist: id })}
               create={async (title, privacy) => {
-                const made = await createPlaylist(target, title, privacy);
+                const made = await answered(() => createPlaylist(target, title, privacy));
                 return made.ok ? { ok: true, data: made.data.playlist } : { ok: false, error: made.error };
               }}
               onCreated={(playlist) => setPlaylists((list) => [...(list ?? []), playlist])}
@@ -302,7 +303,7 @@ function Subtitles(props: { workspaceId: string; accountId: string; videoId: str
   }
   const load = () =>
     run(async () => {
-      const result = await listCaptions(target);
+      const result = await answered(() => listCaptions(target));
       if (!result.ok) return result.error;
       setTracks(result.data.captions);
       return null;
@@ -311,7 +312,8 @@ function Subtitles(props: { workspaceId: string; accountId: string; videoId: str
     run(async () => {
       if (!file) return "Choose a subtitle file (.srt or .vtt).";
       if (!YOUTUBE_LANGUAGE.test(language.trim())) return "The language is a code like en, es or pt-BR.";
-      const result = await addCaptions(target, language.trim(), "", await file.text());
+      const text = await file.text();
+      const result = await answered(() => addCaptions(target, language.trim(), "", text));
       if (!result.ok) return result.error;
       setTracks((all) => [...(all ?? []), result.data.caption]);
       setFile(null);
@@ -319,7 +321,7 @@ function Subtitles(props: { workspaceId: string; accountId: string; videoId: str
     });
   const remove = (id: string) =>
     run(async () => {
-      const result = await deleteCaptions(target, id);
+      const result = await answered(() => deleteCaptions(target, id));
       if (!result.ok) return result.error;
       setTracks((all) => (all ?? []).filter((t) => t.id !== id));
       return null;
@@ -375,7 +377,7 @@ function Translations(props: { target: { workspaceId: string; accountId: string;
   async function send(translations: NonNullable<VideoChanges["translations"]>) {
     setBusy(true);
     setError(null);
-    const result = await updateVideo(target, { translations });
+    const result = await answered(() => updateVideo(target, { translations }), { stale: STALE_TYPED });
     setBusy(false);
     if (!result.ok) return setError(result.error);
     onSaved(result.data.video);
