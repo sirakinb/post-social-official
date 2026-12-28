@@ -241,11 +241,13 @@ Restoring never changes the live database: both ways make a new one beside it.
 **Tested on 2026-12-28, both ways.** The point-in-time copy was ready 8 minutes after asking,
 with all 64 tables, the same access rules, functions and indexes as prod, and the same row
 counts apart from what had been added since. That night's file loaded into an empty database in
-43 seconds with no errors and the same structure. The temporary copy was then deleted. Test again after a big change to
-the database setup, or every six months.
+43 seconds with no errors and the same structure. The temporary copy was then deleted. Test
+again after a big change to the database setup, or every six months.
 
 To restore a file, sign in to AWS as an admin (`aws login --profile postsocial`), download a file and
-load it into an empty Postgres 15 database:
+load it into an empty Postgres 15 database. The access rules name our logins and roles, so on
+a brand-new server create those first (the `CREATE ROLE` lines at the top of
+`database/bootstrap.sql`); a server restored from prod already has them:
 
 ```bash
 aws s3 ls s3://postsocial-backups-039612844713/daily/ --profile postsocial
