@@ -23,7 +23,8 @@ describe("what ffmpeg may open", () => {
 // The real program (in the worker image, and on a machine that has it), with the same limits
 // as production except that it reads files made here instead of https links.
 const encoders = spawnSync("ffmpeg", ["-hide_banner", "-encoders"]).stdout?.toString() ?? "";
-const has = (encoder: string) => new RegExp(`\\s${encoder}\\s`).test(encoders);
+// Checks sets this inside the worker's image: there, a missing ffmpeg must fail, not skip.
+const has = (encoder: string) => process.env.REQUIRE_FFMPEG === "1" || new RegExp(`\\s${encoder}\\s`).test(encoders);
 
 describe.skipIf(!has("libx264"))("the real ffmpeg", () => {
   let dir = "";
@@ -46,6 +47,10 @@ describe.skipIf(!has("libx264"))("the real ffmpeg", () => {
     ["libvpx-vp9", "vp9.webm", ["-c:v", "libvpx-vp9"], ["-c:a", "libopus"]],
     ["libsvtav1", "av1.mp4", ["-c:v", "libsvtav1", "-svtav1-params", "progress=0"]],
     ["prores_ks", "prores.mov", ["-c:v", "prores_ks"], ["-c:a", "pcm_s16le"]],
+    ["dnxhd", "dnxhr.mov", ["-c:v", "dnxhd", "-profile:v", "dnxhr_sq", "-pix_fmt", "yuv422p"], ["-c:a", "pcm_s16le"]],
+    ["mpeg2video", "mpeg2.mov", ["-c:v", "mpeg2video"], ["-c:a", "pcm_s16le"]],
+    ["dvvideo", "dv.mov", ["-s", "720x480", "-r", "30000/1001", "-pix_fmt", "yuv411p", "-c:v", "dvvideo"], ["-c:a", "pcm_s16le"]],
+    ["qtrle", "animation.mov", ["-c:v", "qtrle"], ["-c:a", "pcm_s16le"]],
     ["mpeg4", "mpeg4.mp4", ["-c:v", "mpeg4"]],
     ["mjpeg", "mjpeg.mov", ["-c:v", "mjpeg", "-pix_fmt", "yuvj420p"], ["-c:a", "pcm_s16le"]],
   ];

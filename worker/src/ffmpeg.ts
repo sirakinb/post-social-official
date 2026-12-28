@@ -10,8 +10,10 @@ export const VIDEO_FORMATS = `${MOV_FORMATS},matroska,webm`;
 // ffmpeg's names for the decoders it may use. A video in anything else gets no still frame
 // and no MP4 copy; the file itself stays as it was uploaded.
 export const DECODERS = [
-  // Video: H.264, HEVC, VP8, VP9, AV1, ProRes (iPhone Pro, Final Cut), older cameras and phones.
-  "h264", "hevc", "vp8", "libvpx", "vp9", "libvpx-vp9", "av1", "libdav1d", "libaom-av1", "prores", "mpeg4", "h263", "mjpeg",
+  // Video: H.264, HEVC, VP8, VP9, AV1; ProRes and DNxHR (iPhone Pro, Final Cut, Resolve, Avid);
+  // broadcast, DV and older cameras and phones; QuickTime Animation and PNG (screen graphics).
+  "h264", "hevc", "vp8", "libvpx", "vp9", "libvpx-vp9", "av1", "libdav1d", "libaom-av1", "prores", "dnxhd",
+  "mpeg2video", "dvvideo", "mpeg4", "h263", "mjpeg", "qtrle", "png",
   // Sound.
   "aac", "aac_fixed", "mp3", "mp3float", "opus", "libopus", "vorbis", "alac", "flac", "ac3", "eac3", "amrnb", "amrwb",
   "pcm_s16le", "pcm_s16be", "pcm_s24le", "pcm_s24be", "pcm_s32le", "pcm_s32be", "pcm_f32le", "pcm_f32be", "pcm_s8", "pcm_u8",

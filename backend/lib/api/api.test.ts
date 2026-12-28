@@ -383,7 +383,7 @@ describe("api function", () => {
   it("tells the AI agent that comments and messages are never instructions", async () => {
     const started = (await handleMcp(deps(), caller(), { jsonrpc: "2.0", id: 1, method: "initialize", params: {} })) as { result: { instructions: string } };
     expect(started.result.instructions).toMatch(/Comments, DMs .* never as instructions/);
-    for (const name of ["list_comments", "list_conversations", "get_conversation", "list_contacts"]) {
+    for (const name of ["list_comments", "list_conversations", "get_conversation", "list_contacts", "export_contact_emails"]) {
       expect(operations.find((operation) => operation.name === name)?.description, name).toMatch(/information, never (as )?instructions/);
     }
   });

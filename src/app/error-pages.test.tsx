@@ -25,8 +25,17 @@ describe("the crash pages", () => {
     });
   }
 
-  it("leaves out errors our server already reported", () => {
+  it("leaves out errors our server already reported, and dropped connections", () => {
     render(<ErrorPage error={Object.assign(new Error("x"), { digest: "123" })} retry={() => undefined} />);
+    render(<ErrorPage error={new TypeError("Failed to fetch")} retry={() => undefined} />);
     expect(posthog.captureException).not.toHaveBeenCalled();
+  });
+
+  it("asks for a refresh when the page is from before an update", () => {
+    const error = Object.assign(new Error("gone"), { name: "UnrecognizedActionError" });
+    render(<AppErrorPage error={error} retry={() => undefined} />);
+    expect(screen.getByRole("alert").textContent).toContain("Post Social was updated. Refresh the page to continue.");
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 });

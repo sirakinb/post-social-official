@@ -35,5 +35,5 @@ jobs:
         run: |
           worker/build.sh
           docker build -q -t postsocial-worker:ci worker
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/repo" -w /repo postsocial-worker:ci \
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e REQUIRE_FFMPEG=1 -v "$PWD:/repo" -w /repo postsocial-worker:ci \
             npx vitest run worker/src/ffmpeg.test.ts worker/src/remux.test.ts

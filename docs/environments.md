@@ -233,8 +233,8 @@ Restoring never changes the live database: both ways make a new one beside it.
 
   `aws rds describe-db-instances --db-instance-identifier postsocial-prod` shows the three
   names marked "prod's". The logins and passwords are the same as prod's. Copy back what is
-  missing, or, if prod itself is gone, point the services at the new address (`DATABASE_HOST`,
-  set by the data stack in `infra/aws/lib`).
+  missing, or, if prod itself is gone, point the services at the new address (`DATABASE_HOST`
+  in `infra/aws/lib/services-stack.ts`; leave the data stack, which owns the database, alone).
 - **From a nightly file** (older than 7 days, or if the AWS database and its backups are gone):
   the steps below.
 

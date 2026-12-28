@@ -7,6 +7,9 @@
 // "critical" warnings. A warning we have looked at and can't fix yet goes in ACCEPTED, with
 // the reason and a date: after that date it fails again, so nothing is forgotten.
 import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const ACCEPTED = [
@@ -37,9 +40,17 @@ export function problems(report, accepted = ACCEPTED, today = new Date().toISOSt
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   // Under `npm run`, npm hands its own settings down, and npm audit refuses one of them.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("npm_config_")));
+  const npm = (args, cwd) => spawnSync("npm", args, { encoding: "utf8", maxBuffer: 32 * 1024 * 1024, env, cwd }).stdout;
   // npm audit exits with 1 when it finds anything, so its report is read either way.
-  const { stdout } = spawnSync("npm", ["audit", "--omit=dev", "--json"], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024, env });
-  const list = problems(JSON.parse(stdout));
+  const audit = (cwd) => problems(JSON.parse(npm(["audit", "--omit=dev", "--json"], cwd)));
+  const root = path.resolve(import.meta.dirname, "..");
+  // The worker's image installs a few packages of its own (worker/package.json), with no list
+  // of exact versions: work out what it would get today, and look at that too.
+  const worker = mkdtempSync(path.join(tmpdir(), "worker-packages-"));
+  copyFileSync(path.join(root, "worker/package.json"), path.join(worker, "package.json"));
+  npm(["install", "--package-lock-only", "--ignore-scripts", "--omit=dev"], worker);
+  const list = [...audit(root), ...audit(worker)];
+  rmSync(worker, { recursive: true, force: true });
   for (const p of list) console.error(`${p.severity}: ${p.package}: ${p.title} (https://github.com/advisories/${p.advisory})`);
   if (list.length) {
     console.error("\nTry `npm audit fix`. If there is no fix yet, see ACCEPTED in scripts/check-packages.mjs.");

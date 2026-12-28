@@ -11,6 +11,7 @@ on:
     paths:
       - "package.json"
       - "package-lock.json"
+      - "worker/package.json"
       - "scripts/check-packages.mjs"
       - ".github/workflows/packages.yml"
   workflow_dispatch:
