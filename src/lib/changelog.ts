@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-28T07:45:00-05:00",
+    kind: "Fixed",
+    title: "Buttons no longer get stuck",
+    body: "If your internet dropped, or you came back to a page left open since before an update, a button could stay on \"Saving…\" or \"Disconnecting…\" with no explanation. Pages you leave open now keep working for a week after an update, and if something still can't go through, the button unlocks and a short note says what to do.",
+  },
+  {
     at: "2026-12-27T01:15:00-05:00",
     kind: "Fixed",
     title: "Connecting your AI agent survives a failed Google sign-in",

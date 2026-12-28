@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { answered } from "@/lib/beta/answered";
 import { Button } from "@/components/ui/button";
 import { refreshStats } from "./actions";
 
@@ -13,8 +14,9 @@ export function RefreshButton({ workspaceId, left }: { workspaceId: string; left
   const [message, setMessage] = useState<string | null>(null);
   async function refresh() {
     setBusy(true);
-    const result = await refreshStats(workspaceId);
+    const result = await answered(() => refreshStats(workspaceId));
     setBusy(false);
+    if ("unanswered" in result) return setMessage(result.error);
     setMessage(result.message);
     if (result.left !== undefined) setRemaining(result.left);
     if (result.ok) setTimeout(() => router.refresh(), 20_000);

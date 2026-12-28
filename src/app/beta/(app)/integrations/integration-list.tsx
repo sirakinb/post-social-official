@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { answered } from "@/lib/beta/answered";
 import { LocalTime } from "@/components/beta/local-time";
 import { Card, Status } from "@/components/beta/ui";
 import { deleteIntegration, mailchimpAudiences, setIntegrationActive, setMailchimpAudience } from "./actions";
@@ -25,7 +26,7 @@ function Row({ integration: i, canEdit }: { integration: IntegrationRow; canEdit
   async function loadAudiences() {
     setBusy(true);
     setNote(null);
-    const result = await mailchimpAudiences(i.id);
+    const result = await answered(() => mailchimpAudiences(i.id));
     setBusy(false);
     if (!result.ok) return setNote({ tone: "bad", text: result.error });
     setAudiences(result.data.audiences);
@@ -34,7 +35,7 @@ function Row({ integration: i, canEdit }: { integration: IntegrationRow; canEdit
   async function run(action: () => Promise<{ ok: boolean; error?: string }>, done?: string) {
     setBusy(true);
     setNote(null);
-    const result = await action();
+    const result = await answered(action);
     setBusy(false);
     if (!result.ok) return setNote({ tone: "bad", text: result.error ?? "Something went wrong." });
     if (done) setNote({ tone: "ok", text: done });

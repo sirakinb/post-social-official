@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { answered, MAYBE_DONE, STALE_TYPED } from "@/lib/beta/answered";
 import { Card } from "@/components/beta/ui";
 import { cn } from "@/lib/utils";
 import { createAutomation, updateAutomation, type automationPosts, type AutomationInput } from "./actions";
@@ -93,7 +94,7 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
   async function loadBeehiiv(integrationId: string) {
     if (beehiivLists[integrationId]) return;
     setBeehiivLists((lists) => ({ ...lists, [integrationId]: "loading" }));
-    const result = await beehiivAutomations(integrationId);
+    const result = await answered(() => beehiivAutomations(integrationId));
     setBeehiivLists((lists) => ({ ...lists, [integrationId]: result.ok ? result.data.automations : "failed" }));
   }
   function toggleDestination(i: IntegrationRow, on: boolean) {
@@ -143,7 +144,9 @@ export function AutomationForm(props: { workspaceId: string; accounts: AccountOp
           }))
         : [],
     };
-    const result = a ? await updateAutomation(a.id, input) : await createAutomation(props.workspaceId, { ...input, account_id: accountId });
+    const result = a
+      ? await answered(() => updateAutomation(a.id, input), { stale: STALE_TYPED })
+      : await answered(() => createAutomation(props.workspaceId, { ...input, account_id: accountId }), { lost: MAYBE_DONE, stale: STALE_TYPED });
     setBusy(false);
     if (!result.ok) return setError(result.error);
     router.push(props.backHref.replace("/automations", `/automations/${result.data.automation.id}`));

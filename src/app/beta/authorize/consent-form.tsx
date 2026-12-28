@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { answered } from "@/lib/beta/answered";
 import { Button } from "@/components/ui/button";
 import { appAccess } from "@/lib/beta/app-access";
 import { decide, type AuthorizeParams } from "./actions";
@@ -29,7 +30,7 @@ export function ConsentForm(props: { params: AuthorizeParams; clientName: string
   async function answer(approve: boolean) {
     setBusy(approve ? "approve" : "deny");
     setError(null);
-    const result = await decide(props.params, workspaceId, approve, readOnly);
+    const result = await answered(() => decide(props.params, workspaceId, approve, readOnly));
     if (!result.ok) {
       setBusy(null);
       return setError(result.error);

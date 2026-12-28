@@ -164,6 +164,11 @@ export function drawParticles(ctx: CanvasRenderingContext2D, particles: Particle
   }
 }
 
+// Set on the canvas from the first paint. When the drawing code set it instead, the page moved
+// a little as it loaded, and browsers logged "ResizeObserver loop completed…" because the
+// height changed while they were still reporting the last size change.
+export const wordmarkHeight = (fontSize: number) => Math.round(fontSize * 1.5);
+
 /**
  * A wordmark made of particles, sized by its container width. Holds the assembled state
  * (no motion) for people who prefer reduced motion.
@@ -227,10 +232,9 @@ export function ParticleWordmark({
         // Small text needs denser sampling or the letters dissolve.
         if (scale < 0.6) step = Math.max(2, gap - 1);
       }
-      height = Math.round(fontSize * 1.5);
+      height = wordmarkHeight(fontSize);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
-      canvas.style.height = `${height}px`;
       particles = makeParticles(sampleWordmark(text, fittedFont, width, height, letterSpacingEm, step), width, height);
       started = performance.now();
       last = started;
@@ -310,5 +314,5 @@ export function ParticleWordmark({
     };
   }, [text, fontSize, fontWeight, letterSpacingEm, gap, fit]);
 
-  return <canvas ref={canvasRef} role="img" aria-label={label ?? text} className={className} style={{ display: "block", width: "100%" }} />;
+  return <canvas ref={canvasRef} role="img" aria-label={label ?? text} className={className} style={{ display: "block", width: "100%", height: wordmarkHeight(fontSize) }} />;
 }
