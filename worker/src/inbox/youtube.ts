@@ -106,10 +106,8 @@ async function youtube(deps: InboxDeps, token: string, path: string, init: { met
   return body;
 }
 
-// The channel this connection manages. The connection itself is saved without it (the upload
-// permission can't read the channel), so it is asked once and remembered while the worker
-// runs. Reconnecting can sign in a different channel on the same account row, so what is
-// remembered is for one sign-in only.
+// The channel this connection manages. Connections made before 2026-12-28 were saved without
+// it, so it is asked once and remembered while the worker runs, for one sign-in only.
 async function channelOf(deps: InboxDeps, account: Channel, token: string, now?: () => number) {
   const key = `${account.id}:${account.last_connected_at ?? ""}`;
   const known = state.channels.get(key);

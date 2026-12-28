@@ -58,6 +58,14 @@ describe("Accounts grouped by profile", () => {
     expect(screen.getByRole("status").textContent).toMatch(/aren.t switched on/);
   });
 
+  it("lets the filters wrap onto another line, so none slides under New profile", () => {
+    render(<ConnectionsView {...base} filter={null} />);
+    const row = screen.getByRole("button", { name: "+ New profile" }).parentElement!;
+    expect(row).toHaveClass("sm:flex-wrap");
+    // The pills are laid out by the row itself, not squeezed in a box of their own.
+    expect(within(row).getByRole("tablist")).toHaveClass("contents");
+  });
+
   it("offers a profile filter and New profile before any profile exists", () => {
     render(<ConnectionsView {...base} profiles={[]} filter={null} />);
     expect(screen.getByRole("tab", { name: /All accounts 3/ })).toBeTruthy();

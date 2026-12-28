@@ -47,15 +47,15 @@ export type Breakdown = Array<{ label: string; value: number }>;
 // traffic: where views came from (YouTube).
 export type Audience = Partial<Record<"age" | "gender" | "country" | "city" | "traffic", Breakdown>>;
 // insightDays: several days at once, for a platform that reports late and revises (YouTube).
-// profile: the account's real name and handle, when a read reveals them (a YouTube channel
-// is connected without either).
+// profile: the account's real name, handle and id, when a read reveals them (a YouTube
+// channel connected before 2026-12-28 was saved without them).
 export type AccountRead = {
   posts: AccountPost[];
   insights?: InsightDay | null;
   insightDays?: InsightDay[];
   audience?: Audience | null;
   followers?: number | null;
-  profile?: { handle?: string | null; displayName?: string | null };
+  profile?: { handle?: string | null; displayName?: string | null; id?: string | null };
   // X only. reads: how many posts the platform returned, each of which it charges for.
   // gone: stored posts the platform no longer has, to be removed.
   reads?: number;
@@ -675,7 +675,7 @@ async function youtube(ctx: ReadContext): Promise<AccountRead> {
     audience,
     // A channel may hide its subscriber count; then there is none to save.
     followers: channel.statistics?.hiddenSubscriberCount === true ? null : (num(channel.statistics?.subscriberCount) ?? null),
-    profile: { handle: handle || null, displayName: title || null },
+    profile: { handle: handle || null, displayName: title || null, id: typeof channel.id === "string" ? channel.id : null },
   };
 }
 
@@ -983,8 +983,8 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
       [account.connected_account_id, account.workspace_id, JSON.stringify(read.insightDays)],
     );
   }
-  // A YouTube channel is connected as "YouTube channel" with the placeholder handle "youtube"
-  // (the upload permission can't read it): its real name and handle are saved once known.
+  // A YouTube channel connected before 2026-12-28 was saved as "YouTube channel" with the
+  // placeholder handle "youtube": its real name and handle are saved once known.
   if (account.platform === "youtube" && (read.profile?.handle || read.profile?.displayName)) {
     await deps.sql(
       `UPDATE public.connected_accounts SET
@@ -993,6 +993,16 @@ async function syncAccount(deps: AccountDeps, account: Claimed, now: () => numbe
        WHERE id = $1 AND platform = 'youtube'
          AND (($2::text IS NOT NULL AND coalesce(handle, '') IN ('', 'youtube')) OR ($3::text IS NOT NULL AND display_name IN ('', 'YouTube channel')))`,
       [account.connected_account_id, read.profile.handle ?? null, read.profile.displayName ?? null],
+    );
+  }
+  // It was also saved under its workspace's id, which left room for one channel per workspace.
+  // With its own id a second one is a second account (and its picture is fetched next).
+  if (account.platform === "youtube" && read.profile?.id && account.external_account_id.startsWith("workspace:")) {
+    await deps.sql(
+      `UPDATE public.connected_accounts a SET external_account_id = $2, avatar_synced_at = NULL, avatar_attempted_at = NULL
+       WHERE a.id = $1 AND a.platform = 'youtube' AND a.external_account_id LIKE 'workspace:%'
+         AND NOT EXISTS (SELECT 1 FROM public.connected_accounts b WHERE b.workspace_id = a.workspace_id AND b.platform = 'youtube' AND b.external_account_id = $2)`,
+      [account.connected_account_id, read.profile.id],
     );
   }
   if (read.audience) {

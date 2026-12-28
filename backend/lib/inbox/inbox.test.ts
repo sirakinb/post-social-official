@@ -197,7 +197,7 @@ describe("inbox permissions at sign-in", async () => {
 
   it("asks YouTube to manage the channel only in the workspaces named for it", () => {
     const manage = "https://www.googleapis.com/auth/youtube.force-ssl";
-    expect(scopesFor("youtube", setting, "w1")).toEqual(["https://www.googleapis.com/auth/youtube.upload"]);
+    expect(scopesFor("youtube", setting, "w1")).toEqual(["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"]);
     settings.YOUTUBE_FULL_WORKSPACES = "W1";
     expect(scopesFor("youtube", setting, "w1")).toContain(manage);
     expect(scopesFor("youtube", setting, "w2")).not.toContain(manage);

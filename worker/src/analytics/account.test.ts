@@ -464,7 +464,7 @@ describe("reading a whole YouTube channel", () => {
       { day: "2026-11-18", views: 250, interactions: 13, watchMinutes: 380, subscribersGained: 3, subscribersLost: 0 },
     ]);
     expect(read.followers).toBe(1520);
-    expect(read.profile).toEqual({ handle: "akibuilds", displayName: "Aki Builds" });
+    expect(read.profile).toEqual({ handle: "akibuilds", displayName: "Aki Builds", id: "UCown" });
     expect(read.audience).toEqual({
       age: [{ label: "25-34", value: 55.5 }, { label: "18-24", value: 30 }, { label: "65+", value: 14.5 }],
       gender: [{ label: "M", value: 60 }, { label: "F", value: 38 }, { label: "U", value: 2 }],
@@ -598,7 +598,7 @@ describe("the whole-account sweep", () => {
       posts: [],
       insightDays: [{ day: "2026-11-17", views: 300, interactions: 27, watchMinutes: 410, subscribersGained: 6, subscribersLost: 1 }, { day: "2026-11-18", views: 250 }],
       followers: 1520,
-      profile: { handle: "akibuilds", displayName: "Aki Builds" },
+      profile: { handle: "akibuilds", displayName: "Aki Builds", id: "UCaki" },
     };
     expect(await runAccountSweep({ sql: db.sql, setting: () => "", platforms: ["youtube"], readers: { youtube: async () => read }, token: async () => "tok", now: () => NOW })).toBe(1);
     const days = db.writes.find((w) => w.query.includes("INSERT INTO public.account_insight_days") && w.query.includes("jsonb_array_elements"))!;
@@ -611,6 +611,8 @@ describe("the whole-account sweep", () => {
     expect(profile.query).toContain("coalesce(handle, '') IN ('', 'youtube')");
     expect(profile.query).toContain("display_name IN ('', 'YouTube channel')");
     expect(profile.params).toEqual(["a1", "akibuilds", "Aki Builds"]);
+    // Saved under its workspace's id until now, it gets its own, making room for a second channel.
+    expect(db.writes.find((w) => w.query.includes("SET external_account_id = $2"))!.params).toEqual(["a1", "UCaki"]);
     expect(db.writes.find((w) => w.query.includes("account_follower_days"))!.params).toEqual(["a1", "w1", 1520]);
   });
 

@@ -4,6 +4,7 @@ import { ApiError, isAgentCaller, membership, requireUuid, type Caller, type Sql
 import { accountLimitMessage } from "../billing";
 import { trackEvent } from "../telemetry";
 import { publicConnectionsUrl } from "./addresses";
+import { publicHandle } from "./handles";
 import { importKey, open, randomToken, seal, sha256Hex } from "./crypto";
 import { AtprotoError, finishSignIn, publicProfile, startSignIn, type PendingSignIn } from "./atproto";
 import { XError, finishXSignIn, startXSignIn, type PendingX } from "./x";
@@ -257,6 +258,7 @@ export async function completeConnection(deps: ConnectionDeps, platform: Platfor
   }
   const skippedNote = skipped.length ? ` Skipped ${skipped.join(", ")}: already connected to another workspace.` : "";
   const target: SaveTarget = { workspaceId: session.workspace_id, userId: session.user_id, actorId: member.actor_id, profileId: session.profile_id, platform };
+  if (platform === "youtube") await adoptUnidentifiedChannel(deps, session.workspace_id, available[0]);
   if (platform === "linkedin" && member.actor_id) await adoptOriginalProfile(deps, session.workspace_id, member.actor_id, available);
 
   // A LinkedIn sign-in can bring several accounts (the profile and the member's Pages), and a
@@ -316,6 +318,33 @@ async function adoptOriginalProfile(deps: ConnectionDeps, workspaceId: string, a
   await deps.sql(
     `UPDATE public.connected_accounts SET external_account_id = $2, owner_external_id = $2 WHERE id = $1`,
     [originals[0].id, profile.externalAccountId],
+  );
+}
+
+// Until 2026-12-28 a YouTube channel was saved without its own id, under "workspace:<id>", so
+// a workspace held one and connecting a second replaced it. The stats reader fills the id in
+// (worker/src/analytics/account.ts); for one it hasn't reached, signing in to the same
+// channel moves that account to the channel's id, keeping its posts, numbers and place on the
+// bill. An account known to be another channel is left alone, and the new one is added.
+async function adoptUnidentifiedChannel(deps: ConnectionDeps, workspaceId: string, channel: Identity) {
+  const [old] = await deps.sql<{ id: string; handle: string | null; display_name: string }>(
+    `SELECT id, handle, display_name FROM public.connected_accounts
+     WHERE workspace_id = $1 AND platform = 'youtube' AND external_account_id = $2`,
+    [workspaceId, `workspace:${workspaceId}`],
+  );
+  if (!old) return;
+  const oldHandle = publicHandle("youtube", old.handle);
+  const newHandle = publicHandle("youtube", channel.handle);
+  // By handle, which is unique on YouTube; by name when either has none. One never named at
+  // all can't be told apart, and is taken to be this channel, as reconnecting always did.
+  const same = oldHandle && newHandle
+    ? oldHandle.toLowerCase() === newHandle.toLowerCase()
+    : ["", "YouTube channel", channel.displayName].includes(old.display_name);
+  if (!same) return;
+  await deps.sql(
+    `UPDATE public.connected_accounts a SET external_account_id = $2 WHERE a.id = $1
+       AND NOT EXISTS (SELECT 1 FROM public.connected_accounts b WHERE b.workspace_id = a.workspace_id AND b.platform = 'youtube' AND b.external_account_id = $2)`,
+    [old.id, channel.externalAccountId],
   );
 }
 

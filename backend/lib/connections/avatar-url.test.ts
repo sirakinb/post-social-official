@@ -20,10 +20,16 @@ describe("current profile picture link", () => {
     expect(await currentAvatarUrl("linkedin", "1", "tok", answering({ sub: "x", picture: "https://li/a.jpg" }))).toBe("https://li/a.jpg");
   });
 
-  it("returns nothing when no picture is shared, and nothing is asked of YouTube", async () => {
+  it("asks YouTube for the channel's picture by its id", async () => {
+    const yt = answering({ items: [{ id: "UC1", snippet: { title: "Aki", thumbnails: { default: { url: "https://yt/s.jpg" } } } }] });
+    expect(await currentAvatarUrl("youtube", "UC1", "tok", yt)).toBe("https://yt/s.jpg");
+    expect(String(yt.mock.calls[0][0])).toContain("id=UC1");
+  });
+
+  it("returns nothing when no picture is shared, and asks nothing for a YouTube channel saved without its id", async () => {
     expect(await currentAvatarUrl("linkedin", "1", "tok", answering({ sub: "x" }))).toBeNull();
     const yt = answering({});
-    expect(await currentAvatarUrl("youtube", "", "tok", yt)).toBeNull();
+    expect(await currentAvatarUrl("youtube", "workspace:w1", "tok", yt)).toBeNull();
     expect(yt.mock.calls).toHaveLength(0);
   });
 
