@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { answered } from "@/lib/beta/answered";
 import { LocalTime } from "@/components/beta/local-time";
 import { ActorMark, type ActorKind } from "@/components/beta/marks";
 import { PlatformMark, PLATFORM_NAMES, Thumb } from "@/components/beta/ui";
@@ -50,7 +51,7 @@ function DraftLine({ draft: d, canEdit }: { draft: DraftItem; canEdit: boolean }
   async function remove() {
     setBusy(true);
     setError(null);
-    const r = await deleteDraft(d.id);
+    const r = await answered(() => deleteDraft(d.id));
     setBusy(false);
     if (!r.ok) return setError(r.error ?? "That didn't work. Try again.");
     router.refresh();

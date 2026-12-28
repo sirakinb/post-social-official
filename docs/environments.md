@@ -121,6 +121,18 @@ only way to reuse it is `branch reset`, which rewinds dev to the day it was crea
 and drops every migration since. Replaying git migrations keeps dev long-lived.
 If dev ever drifts, reset it and run `npm run db:dev` to replay all migrations.
 
+### Pages left open across a release
+
+Vercel keeps answering a page with the website version it was opened on (Skew Protection,
+Project → Settings → Advanced) for 7 days after that version was deployed. It was 12 hours
+until 2026-12-28. After that a button's request fails, and `src/lib/beta/answered.ts` unlocks
+the button and shows a short note next to it.
+
+- The API must keep working with website versions up to 7 days old: add the new shape, release,
+  and remove the old one a week later.
+- A release that fixes a security problem in the website must also cut off older versions: in
+  Vercel, open that deployment's menu and set it as the Skew Protection Threshold.
+
 ## Looking at the data
 
 The databases on AWS have no public address, so there is no dashboard with a table browser

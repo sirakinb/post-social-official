@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { answered } from "@/lib/beta/answered";
 import { cn } from "@/lib/utils";
 import {
   deletePlaylist, listPlaylistVideos, moveInPlaylist, removeFromPlaylist, removePlaylistCover, setPlaylistCover, updatePlaylist,
@@ -62,7 +63,7 @@ function PlaylistCard(props: { workspaceId: string; accountId: string; playlist:
     setBusy(true);
     setError(null);
     setNote(null);
-    const result = await work();
+    const result = await answered(work);
     setBusy(false);
     if (!result.ok) return setError(result.error);
     setNote(done(result.data));

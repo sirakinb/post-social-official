@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { answered, MAYBE_DONE, STALE_TYPED } from "@/lib/beta/answered";
 import { useInBrowser } from "@/lib/beta/in-browser";
 import { sendMessage, setConversationStatus } from "../actions";
 
@@ -27,7 +28,7 @@ export function Composer(props: { conversationId: string; canReply: boolean; rep
         if (!text.trim()) return;
         setBusy(true);
         setError(null);
-        const result = await sendMessage(props.conversationId, text);
+        const result = await answered(() => sendMessage(props.conversationId, text), { lost: MAYBE_DONE, stale: STALE_TYPED });
         setBusy(false);
         if (!result.ok) return setError(result.error);
         setText("");
@@ -65,15 +66,19 @@ export function Composer(props: { conversationId: string; canReply: boolean; rep
 export function DoneButton(props: { conversationId: string; status: "open" | "done" | "archived" }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const set = async (status: "open" | "done" | "archived") => {
     setBusy(true);
-    await setConversationStatus(props.conversationId, status);
+    setError(null);
+    const result = await answered(() => setConversationStatus(props.conversationId, status));
     setBusy(false);
+    if (!result.ok) return setError(result.error);
     router.refresh();
   };
   const button = "h-8 rounded-lg border border-ps-line-strong px-3 text-xs hover:border-ps-fg/30 disabled:opacity-60";
   return (
-    <span className="flex gap-2">
+    <span className="flex items-center gap-2">
+      {error && <span role="alert" className="text-xs text-ps-failed-text">{error}</span>}
       {props.status === "open" ? (
         <button type="button" disabled={busy} onClick={() => set("done")} className={button}>Mark done</button>
       ) : (

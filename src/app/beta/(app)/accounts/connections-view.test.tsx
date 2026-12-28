@@ -1,9 +1,12 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resetStaleForTests } from "@/lib/beta/stale-build";
+import { disconnect } from "./actions";
 import { ConnectionsView, type SocialAccount } from "./connections-view";
 
 const replace = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, refresh: vi.fn(), push: vi.fn() }), usePathname: () => "/beta/accounts" }));
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, refresh, push: vi.fn() }), usePathname: () => "/beta/accounts", unstable_rethrow: vi.fn() }));
 const startConnection = vi.fn(async () => ({ ok: false as const, error: "stop here" }));
 vi.mock("./actions", () => ({
   startConnection: (...args: unknown[]) => startConnection(...(args as [])),
@@ -149,5 +152,27 @@ describe("A YouTube channel's videos", () => {
   it("aren't offered for a channel that hasn't allowed it, one that needs reconnecting, or another platform", () => {
     render(<ConnectionsView {...base} accounts={[channel({ youtubeManage: false }), channel({ id: "yt2", health: "needs_attention" }), account("x1", "Maker X", null)]} filter={null} />);
     expect(screen.queryByRole("link", { name: "Videos" })).toBeNull();
+  });
+});
+
+describe("Accounts when no answer comes back", () => {
+  beforeEach(() => {
+    resetStaleForTests();
+    refresh.mockClear();
+  });
+  const stale = Object.assign(new Error('Server Action "40639c" was not found on the server.'), { name: "UnrecognizedActionError" });
+
+  it.each([
+    ["an out-of-date page", stale, "Post Social was updated. Refresh the page to continue."],
+    ["a dropped connection", new TypeError("Load failed"), "Couldn't reach Post Social. Check your connection and try again."],
+  ])("unlocks the buttons and says why, without reloading: %s", async (_, error, says) => {
+    vi.mocked(disconnect).mockRejectedValueOnce(error);
+    render(<ConnectionsView {...base} filter="p1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Confirm disconnect" })));
+    expect(screen.getByText(says)).toBeTruthy();
+    expect(screen.queryByText("Disconnecting…")).toBeNull();
+    expect((screen.getByRole("button", { name: "Disconnect" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(refresh).not.toHaveBeenCalled();
   });
 });

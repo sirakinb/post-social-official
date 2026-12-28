@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
+import { answered, STALE_TYPED, wasUnanswered } from "@/lib/beta/answered";
 import { AccountMark } from "@/components/beta/avatar-img";
 import { PlatformMark, Status } from "@/components/beta/ui";
 import { ago, subscribe } from "@/lib/beta/ago";
@@ -98,7 +99,7 @@ export function ConnectionsView(props: {
   }
 
   async function saveProfile(input: ProfileInput) {
-    const r = editing && editing !== "new" ? await updateProfile(editing.id, input) : await createProfile(props.workspaceId, input);
+    const r = await answered(() => (editing && editing !== "new" ? updateProfile(editing.id, input) : createProfile(props.workspaceId, input)), { stale: STALE_TYPED });
     if (!r.ok) return r.error;
     setEditing(null);
     setMessage({ kind: "notice", text: editing === "new" ? `Created ${input.name.trim()}. Connect accounts to it, or move existing ones in.` : `Saved ${input.name.trim()}.` });
@@ -111,7 +112,7 @@ export function ConnectionsView(props: {
   }
 
   async function removeProfile(profile: Profile) {
-    const r = await deleteProfile(profile.id);
+    const r = await answered(() => deleteProfile(profile.id));
     if (!r.ok) return r.error;
     setEditing(null);
     setMessage({ kind: "notice", text: `Deleted ${profile.name}. Its accounts are still connected, under No profile.` });
@@ -126,7 +127,7 @@ export function ConnectionsView(props: {
     if (platform === "bluesky" && handle === undefined) return setAskHandle(true);
     setBusy(platform);
     setMessage(null);
-    const r = await startConnection(props.workspaceId, props.workspaceSlug, platform, handle, target || null);
+    const r = await answered(() => startConnection(props.workspaceId, props.workspaceSlug, platform, handle, target || null));
     if (!r.ok) {
       setBusy(null);
       return setMessage({ kind: "error", text: r.error });
@@ -137,11 +138,11 @@ export function ConnectionsView(props: {
   async function run(id: string, action: () => Promise<{ ok: boolean; error?: string }>, done: string) {
     setBusy(id);
     setMessage(null);
-    const r = await action();
+    const r = await answered(action);
     setBusy(null);
     setConfirming(null);
     setMessage(r.ok ? { kind: "notice", text: done } : { kind: "error", text: r.error ?? "That didn't work. Try again." });
-    router.refresh();
+    if (!wasUnanswered(r)) router.refresh();
   }
 
 
