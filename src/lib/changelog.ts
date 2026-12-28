@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-28T08:45:00-05:00",
+    kind: "Fixed",
+    title: "Connect more than one YouTube channel",
+    body: "Connecting a second YouTube channel used to replace the first one. Each channel is now its own account, shown with its real name, handle and picture as soon as you connect it, and Google always asks which account to use. If you connected a second channel before today, check on the Accounts page that the one shown is the one you want to post to, then connect the other. On the same page, the profile filters no longer slide under the New profile button.",
+  },
+  {
     at: "2026-12-28T07:45:00-05:00",
     kind: "Fixed",
     title: "Buttons no longer get stuck",

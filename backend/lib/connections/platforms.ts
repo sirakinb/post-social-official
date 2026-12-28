@@ -47,13 +47,16 @@ export class PlatformError extends Error {
 }
 
 const META_VERSION = "v25.0";
+const YOUTUBE_READ_SCOPE = "https://www.googleapis.com/auth/youtube.readonly";
 
 export const SCOPES: Record<Platform, string[]> = {
   tiktok: ["user.info.basic", "video.publish", "video.upload"],
   instagram: ["instagram_business_basic", "instagram_business_content_publish"],
   facebook: ["pages_show_list", "pages_read_engagement", "pages_manage_posts"],
   threads: ["threads_basic", "threads_content_publish"],
-  youtube: ["https://www.googleapis.com/auth/youtube.upload"],
+  // Reading the channel is part of connecting: it is how one channel is told from another
+  // (a person can have several), and it brings the stats too.
+  youtube: ["https://www.googleapis.com/auth/youtube.upload", YOUTUBE_READ_SCOPE],
   // Sign In with LinkedIn (name and photo) + Share on LinkedIn (posting as the member).
   linkedin: ["openid", "profile", "w_member_social"],
   bluesky: BLUESKY_SCOPE.split(" "),
@@ -69,7 +72,7 @@ export const ANALYTICS_SCOPES: Record<Platform, string[]> = {
   instagram: ["instagram_business_manage_insights"],
   facebook: [],
   threads: ["threads_manage_insights"],
-  youtube: ["https://www.googleapis.com/auth/youtube.readonly"],
+  youtube: [], // reading the channel is always asked for (SCOPES)
   linkedin: [],
   bluesky: [],
   x: [],
@@ -300,9 +303,10 @@ export function authorizeUrl(platform: Platform, state: string, redirectUri: str
       url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
       url.searchParams.set("client_id", setting("GOOGLE_CLIENT_ID"));
       url.searchParams.set("scope", scopesFor("youtube", setting, workspaceId).join(" "));
-      // offline + consent makes Google return a refresh token every time.
+      // offline + consent makes Google return a refresh token every time; select_account always
+      // shows the account chooser, so a second channel can be picked.
       url.searchParams.set("access_type", "offline");
-      url.searchParams.set("prompt", "consent");
+      url.searchParams.set("prompt", "select_account consent");
       url.searchParams.set("include_granted_scopes", "false");
       break;
     case "linkedin":
@@ -508,8 +512,7 @@ export async function exchangeCode(platform: Platform, code: string, redirectUri
     }];
   }
 
-  // YouTube. The youtube.upload scope cannot read channel details, so the account is
-  // shown as "YouTube channel" and keyed by the Google grant (see completeConnection).
+  // YouTube.
   const tokens = await json(
     await http("https://oauth2.googleapis.com/token", form({
       code, client_id: setting("GOOGLE_CLIENT_ID"), client_secret: setting("GOOGLE_CLIENT_SECRET"), redirect_uri: redirectUri, grant_type: "authorization_code",
@@ -519,11 +522,22 @@ export async function exchangeCode(platform: Platform, code: string, redirectUri
   if (!tokens.refresh_token) {
     throw new PlatformError("Google did not return lasting access. Remove Post Social at myaccount.google.com/permissions, then connect again.");
   }
+  // Google lets a person untick single permissions. Without reading the channel there is no
+  // telling which one signed in, and saving it anyway could replace another channel.
+  const scopes = String(tokens.scope ?? SCOPES.youtube.join(" ")).split(" ").filter(Boolean);
+  if (!scopes.includes(YOUTUBE_READ_SCOPE)) {
+    throw new PlatformError("Post Social needs permission to view your YouTube channel, to know which one you're connecting. Connect again and leave every box ticked on Google's page.");
+  }
+  const channel = await youtubeChannel(http, tokens.access_token, "mine=true");
+  if (!channel) throw new PlatformError("The Google account you chose has no YouTube channel. Connect again and pick the account or channel you post from.");
   return [{
-    externalAccountId: "",
-    handle: "youtube",
-    displayName: "YouTube channel",
-    scopes: String(tokens.scope ?? SCOPES.youtube.join(" ")).split(" "),
+    externalAccountId: channel.id,
+    ownerExternalId: channel.id,
+    // "youtube" stands for a channel with no handle (see publicHandle).
+    handle: channel.handle ?? "youtube",
+    displayName: channel.title ?? channel.handle ?? "YouTube channel",
+    avatarUrl: channel.picture ?? undefined,
+    scopes,
     tokens: { accessToken: tokens.access_token, refreshToken: tokens.refresh_token },
     // Refresh five minutes early.
     accessTokenExpiresAt: new Date(Date.now() + (Number(tokens.expires_in) - 300) * 1000),
@@ -531,9 +545,28 @@ export async function exchangeCode(platform: Platform, code: string, redirectUri
   }];
 }
 
+// A YouTube channel's id, name, handle and picture: the one that signed in ("mine=true") or
+// one by its id. Null when there is none. One of Google's daily units a read.
+async function youtubeChannel(http: typeof fetch, accessToken: string, which: string) {
+  const found = await json(
+    await http(`https://www.googleapis.com/youtube/v3/channels?part=snippet&${which}`, { headers: { Authorization: `Bearer ${accessToken}` } }),
+    "Reading the YouTube channel",
+  );
+  const channel = found.items?.[0];
+  if (typeof channel?.id !== "string" || !channel.id) return null;
+  const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 200) : null);
+  const pictures = channel.snippet?.thumbnails;
+  return {
+    id: channel.id as string,
+    title: text(channel.snippet?.title),
+    handle: text(channel.snippet?.customUrl)?.replace(/^@/, "") || null,
+    picture: (pictures?.medium?.url ?? pictures?.default?.url ?? null) as string | null,
+  };
+}
+
 // The account's current profile picture link, asked fresh from the platform (the links
 // are signed and expire within days, so a saved one can't be reused). Null when the
-// platform shares no picture with our permissions (YouTube upload-only access).
+// platform shares no picture with our permissions (a YouTube channel not yet identified).
 export async function currentAvatarUrl(platform: Platform, externalAccountId: string, accessToken: string, http: typeof fetch = fetch): Promise<string | null> {
   if (platform === "bluesky") return (await publicProfile(http, externalAccountId)).avatar;
   // X picture links don't expire, and reading the profile costs money: the saved one is used.
@@ -563,6 +596,10 @@ export async function currentAvatarUrl(platform: Platform, externalAccountId: st
       "Reading the TikTok picture",
     );
     return text(creator.data?.creator_avatar_url);
+  }
+  if (platform === "youtube") {
+    if (!externalAccountId.startsWith("UC")) return null;
+    return (await youtubeChannel(http, accessToken, `id=${encodeURIComponent(externalAccountId)}`))?.picture ?? null;
   }
   if (platform === "linkedin") {
     // The Community Management app can't read the Sign In with LinkedIn profile; its

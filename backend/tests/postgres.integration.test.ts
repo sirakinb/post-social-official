@@ -22,6 +22,8 @@ import { scramVerifier, setPasswordStatement } from "../lib/scram";
 import { provisionWorkspace, saveReferral } from "../lib/signup";
 import { answerSignupSource } from "../lib/signup-source";
 import { recordWorkerBeat, secondsSinceWorkerBeat } from "../lib/worker-heartbeat";
+import { completeConnection } from "../lib/connections/service";
+import { sha256Hex } from "../lib/connections/crypto";
 import { createService } from "../service";
 import { answerComment, runInboxSweep, subscribeAccounts } from "../../worker/src/inbox/runner";
 import { catchUpYouTubeComments, purgeYouTubeComments, resetYouTubeInbox, sendYouTube } from "../../worker/src/inbox/youtube";
@@ -70,6 +72,54 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
     if (users.length) await sql(`DELETE FROM auth.users WHERE id = ANY($1::uuid[])`, [users]);
     await adminPool.end();
     await userPool.end();
+  }, 60_000);
+
+  it("keeps each YouTube channel as its own account, and carries over one saved without its id (PEN-171)", async () => {
+    const [user] = await sql<{ id: string }>(`INSERT INTO auth.users (email, email_verified, profile) VALUES ($1, true, '{}') RETURNING id`, [`pg-yt-${suffix}@postsocial.test`]);
+    const { workspace_id: ws } = await provisionWorkspace(sql, { userId: user.id, displayName: `yt ${suffix}`, entryPoint: "ui" });
+    try {
+      const id = (name: string) => `UC${name}-${suffix}`;
+      const setting = (name: string) => (name === "CREDENTIAL_ENCRYPTION_KEY" ? Buffer.alloc(32, 7).toString("base64") : "x");
+      let attempt = 0;
+      const signIn = async (name: string, title: string) => {
+        const state = `yt-${suffix}-${attempt++}`;
+        await sql(`INSERT INTO public.oauth_states (workspace_id, user_id, provider, state_hash, expires_at) VALUES ($1, $2, 'youtube', $3, now() + interval '5 minutes')`, [ws, user.id, await sha256Hex(state)]);
+        const http = (async (input: RequestInfo | URL) =>
+          new Response(JSON.stringify(String(input).includes("/channels?") ? { items: [{ id: id(name), snippet: { title, customUrl: `@${name}` } }] } : { access_token: `token-${name}`, refresh_token: "r", expires_in: 3599 }))) as typeof fetch;
+        return completeConnection({ sql, setting, http, allowedReturnOrigins: [] }, "youtube", new URLSearchParams({ state, code: "c" }), user.id);
+      };
+      const accounts = () => sql<{ id: string; external_account_id: string; handle: string; display_name: string }>(`SELECT id, external_account_id, handle, display_name FROM public.connected_accounts WHERE workspace_id = $1 ORDER BY created_at`, [ws]);
+      // The account as it was saved before: one slot for the workspace, named later by the stats reader.
+      const [old] = await sql<{ id: string }>(
+        `INSERT INTO public.connected_accounts (workspace_id, platform, external_account_id, handle, display_name, scopes, capabilities, health)
+         VALUES ($1, 'youtube', $2, 'first', 'First', '{}', '{}'::jsonb, 'connected') RETURNING id`, [ws, `workspace:${ws}`]);
+
+      // A second channel is a second account; the first is untouched.
+      expect(await signIn("second", "Second")).toMatchObject({ ok: true, message: "Connected Second." });
+      expect(await accounts()).toEqual([
+        { id: old.id, external_account_id: `workspace:${ws}`, handle: "first", display_name: "First" },
+        { id: expect.any(String), external_account_id: id("second"), handle: "second", display_name: "Second" },
+      ]);
+      // Reconnecting the first keeps its account and gives it the channel's own id; again changes nothing.
+      for (let i = 0; i < 2; i++) {
+        expect((await signIn("first", "First")).ok).toBe(true);
+        const now = await accounts();
+        expect(now).toHaveLength(2);
+        expect(now[0]).toMatchObject({ id: old.id, external_account_id: id("first") });
+      }
+
+      // The stats reader does the same on its own, for people who never reconnect.
+      await sql(`UPDATE public.connected_accounts SET external_account_id = $2 WHERE id = $1`, [old.id, `workspace:${ws}`]);
+      await sql(`INSERT INTO public.account_stats_syncs (connected_account_id) VALUES ($1) ON CONFLICT (connected_account_id) DO UPDATE SET next_sync_at = now()`, [old.id]);
+      await runAccountSweep({
+        sql, setting: () => "", platforms: ["youtube"], token: async () => "tok",
+        readers: { youtube: async (c) => ({ posts: [], profile: c.externalId === `workspace:${ws}` ? { id: id("first"), handle: "first", displayName: "First" } : {} }) },
+      });
+      expect((await accounts())[0]).toMatchObject({ id: old.id, external_account_id: id("first") });
+    } finally {
+      await sql(`DELETE FROM public.workspaces WHERE id = $1`, [ws]);
+      await sql(`DELETE FROM auth.users WHERE id = $1`, [user.id]);
+    }
   }, 60_000);
 
   it("returns every column type exactly as InsForge's SQL endpoint did", async () => {
