@@ -18,7 +18,7 @@ export const MAYBE_DONE = "The connection dropped, so this may have gone through
 // For an out-of-date page holding something typed. Nothing refreshes by itself.
 export const STALE_TYPED = "This page is out of date. Copy what you wrote, then refresh.";
 
-const isConnection = (error: unknown) =>
+export const isConnection = (error: unknown) =>
   (typeof navigator !== "undefined" && navigator.onLine === false) || (error instanceof TypeError && /fetch|load failed|network/i.test(error.message));
 
 export async function answered<T>(call: () => Promise<T>, say: { lost?: string; stale?: string } = {}): Promise<T | Unanswered> {

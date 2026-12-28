@@ -117,7 +117,7 @@ export function SiteFooter() {
             <img src="/post-social-icon.svg" alt="" className="size-6 rounded-[7px]" />
             <span className="lp-wordmark text-[12px]">Post Social</span>
           </div>
-          <p className="mt-3 max-w-xs text-sm text-[#FAF6F0]/45">Social media management for AI-native creators and operators.</p>
+          <p className="mt-3 max-w-xs text-sm text-[#FAF6F0]/55">Social media management for AI-native creators and operators.</p>
         </div>
         {FOOTER_COLUMNS.map(({ title, links }) => (
           <nav key={title} aria-label={title} className="flex flex-col items-start gap-3 text-sm text-[#FAF6F0]/65">
@@ -131,7 +131,7 @@ export function SiteFooter() {
         ))}
       </div>
       <div className="border-t border-white/[0.07]">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-6 text-xs text-[#FAF6F0]/40 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-6 text-xs text-[#FAF6F0]/55 sm:flex-row sm:items-center sm:justify-between sm:px-8">
           <span>© 2026 Pentridge Media. All rights reserved.</span>
           <nav aria-label="Legal" className="flex flex-wrap gap-x-5 gap-y-1">
             <Link href="/terms" className="hover:text-[#FAF6F0]/75">Terms</Link>

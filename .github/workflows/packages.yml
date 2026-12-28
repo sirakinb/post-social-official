@@ -1,0 +1,31 @@
+# Looks for serious known security flaws in the packages the live product uses, every day and
+# whenever the package list changes (scripts/check-packages.mjs). It is on its own, not part of
+# "Checks": a flaw announced overnight must not hold up an unrelated change. A failed daily run
+# is emailed by GitHub. GitHub's own Dependabot alerts watch the same list from their side.
+name: Packages
+
+on:
+  schedule:
+    - cron: "23 11 * * *"
+  pull_request:
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "worker/package.json"
+      - "scripts/check-packages.mjs"
+      - ".github/workflows/packages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: npm run packages:check
