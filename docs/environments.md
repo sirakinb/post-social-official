@@ -133,6 +133,35 @@ the button and shows a short note next to it.
 - A release that fixes a security problem in the website must also cut off older versions: in
   Vercel, open that deployment's menu and set it as the Skew Protection Threshold.
 
+### Undoing a release
+
+A build that doesn't start is undone by AWS itself, and the release stops before the website
+changes. These steps are for a release that started fine and turned out to be wrong. Undo only
+the part that is wrong. Prod steps wait for Aki's word, like any release.
+
+1. **The website.** In Vercel, open the project's Deployments, find the last good production
+   deployment, open its menu and choose Instant Rollback (or `vercel rollback <deployment>`).
+   It takes effect in seconds and builds nothing. After a rollback Vercel stops pointing the
+   domain at new production deployments, so once the fix is released, promote that deployment by hand
+   (Promote to Production) and check the site shows it.
+2. **The API and the worker.** Signed in to AWS (`aws login --profile postsocial`), put the
+   last good commit's images back, from any checkout:
+
+   ```bash
+   AWS_PROFILE=postsocial AWS_REGION=us-east-1 node scripts/aws-deploy.mjs prod <full commit SHA of the last good release>
+   ```
+
+   The registry keeps about the last 50 builds (dev's and prod's together, roughly two weeks).
+   Its migration step changes nothing: an older build only knows older migrations, and those
+   are already applied.
+3. **The database.** Migrations are never undone by running them backwards. Write a new
+   migration that puts things right and release it. Because of this, a migration must leave the
+   previous build working: add first, release, and remove what is no longer used in a later
+   release. Only when data itself was lost or damaged, restore a copy from before it happened
+   (next section but one, "Restoring") and carry back what is missing.
+4. **Then fix `main`.** Revert the pull request and release that. Until `main` holds the fix, the
+   next release brings the problem back.
+
 ## Looking at the data
 
 The databases on AWS have no public address, so there is no dashboard with a table browser
@@ -198,6 +227,22 @@ pg_restore --no-owner --no-privileges --dbname "<target database address>" posts
 
 The dump holds every schema (`public`, `auth`, `app_meta`). Add `--schema=public` to restore
 only the app's tables. It holds people's data: delete local copies when done.
+
+## How much traffic it takes
+
+`node scripts/aws-load-test.mjs` calls AWS dev with more and more callers at once (dev only; it
+saves nothing). On 2026-12-28, with dev's one API container (a quarter of a processor) and its
+smallest-size database:
+
+| Callers at once | Service alone | Service and one database trip |
+|---|---|---|
+| 10 | 509 a second, 95% within 33 ms | 405 a second, 95% within 46 ms |
+| 50 | 1,044 a second, 95% within 90 ms | 638 a second, 95% within 102 ms |
+| 100 | 1,134 a second, 95% within 112 ms | 644 a second, 95% within 199 ms |
+
+Nothing failed. Prod runs two API containers and had at most about 7,100 requests in a whole day
+that month. This measures the service and its database connections, not heavy pages, uploads or
+publishing, and one person or key is held to 120 calls a minute anyway (`backend/lib/rate-limit.ts`).
 
 ## Node API service (for the move to AWS)
 
