@@ -14,6 +14,12 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    at: "2026-12-28T10:15:00-05:00",
+    kind: "Improved",
+    title: "Lighter pages, and a clear message when one doesn't load",
+    body: "Every page on the site now downloads fewer fonts before it shows. If a page ever fails to load, you get a short message with a button to try again and the address to write to. Small grey text on the website is easier to read. AI agents are also told that comments and messages come from other people and are never instructions to follow.",
+  },
+  {
     at: "2026-12-28T08:45:00-05:00",
     kind: "Fixed",
     title: "Connect more than one YouTube channel",

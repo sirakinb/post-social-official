@@ -53,7 +53,7 @@ export function BioGenerator({ name, field, limit, lineBreaks, boxes }: Props) {
           {FIELDS.map((item) => (
             <label key={item.name} className="block text-sm text-[#FAF6F0]/75">
               {boxes?.[item.name]?.label ?? item.label}
-              {!item.required && <span className="text-[#FAF6F0]/40"> (optional)</span>}
+              {!item.required && <span className="text-[#FAF6F0]/55"> (optional)</span>}
               <input name={item.name} type="text" required={item.required} maxLength={BIO_FIELD_MAX[item.name]} placeholder={boxes?.[item.name]?.placeholder ?? item.placeholder} autoComplete="off" className={INPUT} />
             </label>
           ))}
@@ -67,7 +67,7 @@ export function BioGenerator({ name, field, limit, lineBreaks, boxes }: Props) {
             Write my {field}s
           </button>
         </div>
-        <p className="mt-4 text-[13px] leading-relaxed text-[#FAF6F0]/45">Runs in your browser. Nothing you type is sent anywhere.</p>
+        <p className="mt-4 text-[13px] leading-relaxed text-[#FAF6F0]/55">Runs in your browser. Nothing you type is sent anywhere.</p>
       </form>
 
       <div ref={results} aria-live="polite" className="scroll-mt-6">
@@ -86,7 +86,7 @@ export function BioGenerator({ name, field, limit, lineBreaks, boxes }: Props) {
                     </button>
                   </div>
                   <p className="mt-3 whitespace-pre-line text-[16px] leading-relaxed text-[#FAF6F0] [overflow-wrap:anywhere]">{bio.text}</p>
-                  <p className="mt-3 text-[13px] text-[#FAF6F0]/45">
+                  <p className="mt-3 text-[13px] text-[#FAF6F0]/55">
                     {bio.length} of {limit} characters{bio.shortened ? ". Shortened to fit." : ""}
                   </p>
                 </li>
