@@ -158,7 +158,7 @@ the part that is wrong. Prod steps wait for Aki's word, like any release.
    migration that puts things right and release it. Because of this, a migration must leave the
    previous build working: add first, release, and remove what is no longer used in a later
    release. Only when data itself was lost or damaged, restore a copy from before it happened
-   (next section but one, "Restoring") and carry back what is missing.
+   ("Restoring" below) and carry back what is missing.
 4. **Then fix `main`.** Revert the pull request and release that. Until `main` holds the fix, the
    next release brings the problem back.
 
@@ -216,7 +216,35 @@ dumps in our own bucket, which outlive the database and can be loaded into any P
 - **History:** until 2026-11-27 this job dumped InsForge's prod database from a GitHub
   runner. The file `daily/postsocial-prod-2026-11-26.dump` is that last InsForge dump.
 
-To restore, sign in to AWS as an admin (`aws login --profile postsocial`), download a file and
+### Restoring
+
+Restoring never changes the live database: both ways make a new one beside it.
+
+- **To a moment in the last 7 days** (AWS's own backups; use this first). It makes a new
+  database as prod was at that moment, to within about five minutes of now:
+
+  ```bash
+  aws rds restore-db-instance-to-point-in-time --profile postsocial \
+    --source-db-instance-identifier postsocial-prod --target-db-instance-identifier postsocial-restore \
+    --restore-time <2026-01-31T14:00:00Z> --db-instance-class db.t4g.micro \
+    --db-subnet-group-name <prod's> --vpc-security-group-ids <prod's> --db-parameter-group-name <prod's> \
+    --no-publicly-accessible
+  ```
+
+  `aws rds describe-db-instances --db-instance-identifier postsocial-prod` shows the three
+  names marked "prod's". The logins and passwords are the same as prod's. Copy back what is
+  missing, or, if prod itself is gone, point the services at the new address (`DATABASE_HOST`,
+  set by the data stack in `infra/aws/lib`).
+- **From a nightly file** (older than 7 days, or if the AWS database and its backups are gone):
+  the steps below.
+
+**Tested on 2026-12-28, both ways.** The point-in-time copy was ready 8 minutes after asking,
+with all 64 tables, the same access rules, functions and indexes as prod, and the same row
+counts apart from what had been added since. That night's file loaded into an empty database in
+43 seconds with no errors and the same structure. The temporary copy was then deleted. Test again after a big change to
+the database setup, or every six months.
+
+To restore a file, sign in to AWS as an admin (`aws login --profile postsocial`), download a file and
 load it into an empty Postgres 15 database:
 
 ```bash
