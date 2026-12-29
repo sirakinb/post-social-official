@@ -2,60 +2,34 @@
 
 | | Prod | Dev |
 |---|---|---|
-| InsForge | project `post-social` | branch `dev` (schema-only) of `post-social` |
-| API base | `https://syydd6ck.us-east.insforge.app` | `https://syydd6ck-zqc.us-east.insforge.app` |
-| Dashboard | https://insforge.dev/dashboard/project/33078020-21bd-4dcc-b3b5-c8033c84a097 | branch of the same project |
-| Vercel | Production | Preview |
+| Website | https://www.postsocial.xyz (Vercel Production) | https://dev.postsocial.xyz (Vercel Preview, branch `dev`), and a preview per feature branch |
+| API | `https://api.postsocial.xyz` | `https://api-dev.postsocial.xyz` |
+| Worker | `postsocial-prod-worker` | `postsocial-dev-worker` |
+| Database | Its own private Postgres 15 | Its own private Postgres 15 |
 
-Vercel environment variables (set in the Vercel project, not in git):
+The API, the worker and the database run on AWS (account 039612844713, us-east-1); the website
+runs on Vercel. What runs where, and the names of every setting: `infra/README.md`.
+
+What the website needs in Vercel, per environment (names only, never values in git):
 
 | Variable | Preview | Production |
 |---|---|---|
 | `NEXT_PUBLIC_APP_ENV` | `development` | `production` |
-| `NEXT_PUBLIC_INSFORGE_URL` | dev API base | prod API base |
-| `NEXT_PUBLIC_INSFORGE_ANON_KEY` | dev anon key | prod anon key |
+| `SIGN_IN_URL` | `https://api-dev.postsocial.xyz/auth` | `https://api.postsocial.xyz/auth` |
+| `API_BASE_URL` | `https://api-dev.postsocial.xyz/api` | `https://api.postsocial.xyz/api` |
+| `CONNECTIONS_BASE_URL` | `https://api-dev.postsocial.xyz/connections` | `https://api.postsocial.xyz/connections` |
+| `FUNCTIONS_BASE_URL` | `https://api-dev.postsocial.xyz/functions` | `https://api.postsocial.xyz/functions` |
+| `INTERNAL_PROXY_SECRET` | the one in AWS dev's API settings | the one in AWS prod's API settings |
 
-Previews show an amber badge with the environment and the InsForge host; production shows
-none. The old Convex variables (`NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL`,
-`CONVEX_SITE_URL`) are no longer read and can be deleted from Vercel.
-
-This folder is linked to **dev** by default. Keys live in `.insforge/project.json` and
-`.env.local`, both gitignored. Never commit them.
-
-## Talking to an environment
-
-Always go through the wrapper. It switches the link to prod only for one command,
-then switches back to dev.
-
-```bash
-scripts/insforge-env.sh dev  db migrations list
-scripts/insforge-env.sh prod db migrations list   # asks you to type "prod"
-```
-
-On prod, read-only commands (lists, logs, diagnostics, `secrets get`) run from any
-branch. Anything that changes prod, such as deploying a function, only runs from a
-`main` that matches GitHub. The CLI version is pinned in the script so dev and prod are
-changed by the same tool.
-
-Do not use `INSFORGE_PROJECT_ID` to pick an environment: the CLI ignores it for
-database commands and silently hits whichever environment is linked.
+Previews show an amber badge with the environment and the API they use; production shows none.
+On your machine these go in `.env.local`, which is gitignored. Never commit it.
 
 ## Deploying to dev
 
-Dev deploys run from GitHub: Actions → **Deploy to dev** → Run workflow (branch `dev`), then pick
-what to deploy (`api`, all functions, migrations, or everything) and optionally a
-commit SHA from `dev` (empty: the tip of `dev`). It refuses commits that aren't on `dev`, runs one
-at a time (dev is shared), uses only the dev branch's own key (`Development` environment secret
-`INSFORGE_DEV_API_KEY`, which the prod backend refuses) with the scripts in their dev-key mode
-(`INSFORGE_DEV_DIRECT=1`, which refuses prod), checks the dev API answers, and records the commit
-in the run summary. The same commands still work by hand from a Mac (`npm run functions:deploy --
-dev <name>`, `npm run db:dev`). A Vercel preview never deploys the backend.
-
-Since 2026-11-26 the dev website (dev.postsocial.xyz) runs on AWS dev, which deploys by itself
-on every push to `dev` (see "Node API service"). InsForge dev stays as it was that day: its
-functions and migrations are kept level with `dev` for the database tests and for
-feature-branch previews, and its worker is stopped. `npm run worker:deploy -- dev` refuses
-to run: a second worker would renew the same platform tokens as the one on AWS.
+Every push to `dev` that touches the backend deploys AWS dev by itself
+(`.github/workflows/deploy-aws-dev.yml`): it builds the two images, applies new migrations,
+rolls the API and the worker, and checks they answer. The dev website builds on Vercel. A Vercel
+preview never deploys the backend.
 
 Production releases only from `main` (the `Production` environment accepts no other branch), and
 `main`, `staging` and `dev` only take pull requests that pass the checks. Releases go out on Aki's
@@ -64,62 +38,38 @@ go-ahead.
 ## Dev to prod
 
 **Releases run on GitHub Actions** (`.github/workflows/release.yml`): every push to `main`
-(the "Release to production" PR, merged with the owner's OK) backs up prod, applies the
-migrations already verified on dev, deploys the four functions, the worker and the website,
-then checks each answers. Nobody types `prod`; the merge is the confirmation. It needs two
-repository secrets, `INSFORGE_USER_API_KEY` (InsForge dashboard → Profile → API Keys) and
-`VERCEL_TOKEN`. A failed step stops the run; fix and re-run it from the Actions tab (it's
-safe to re-run: migrations already applied are skipped and deploys replace the last one).
-The commands below still work from a Mac for a manual release, and still ask for `prod`.
+(the "Release to production" PR, merged with the owner's OK) builds the API and worker images,
+applies the migrations, rolls both services on AWS prod, deploys the website, then checks each
+answers. The merge is the confirmation. It needs one repository secret, `VERCEL_TOKEN`; it signs
+in to AWS with GitHub's own identity. A failed step stops the run, and the website never goes out
+ahead of the backend. Fix and re-run it from the Actions tab (it's safe to re-run: migrations
+already applied are skipped and deploys replace the last one).
 
 Git is the source of truth. Schema changes are SQL files in `migrations/`, applied
 in order to dev, then to prod, exactly the same files.
 
 1. **Write the change on a feature branch.**
    `npm run db:new -- <name>` creates `migrations/<version>_<name>.sql`.
-2. **Apply to dev and test.** `npm run db:dev` applies pending migrations to dev, and
-   `npm run config:dev` applies `insforge.toml` (sign-up, password policy, redirects).
-   `npm run test:db` runs the database tests against dev: they create throwaway users
-   and workspaces, check access rules, and delete everything afterwards. They refuse to
-   run unless the folder is linked to dev.
-3. **Review.** Push, open a pull request, CI runs checks.
-   Fix findings, then merge to `main` with the owner's OK.
-4. **Promote.** On `main`, in sync with GitHub: `npm run db:promote`. It refuses to
-   run from any other branch, refuses if any migration in git was never applied to
-   dev, lists what prod is missing, and asks you to type `prod` before applying it.
-   Before applying anything it takes a named backup of prod
-   (`before-promote-<date>-<commit>`) and waits for it; if the backup fails, nothing is
-   applied. InsForge keeps only the latest nightly backup, so this restore point is what
-   protects us from a bad migration. `npm run db:backup:prod` takes one by hand (also
-   only from a synced `main`).
-   InsForge allows 5 manual backups, so promote first deletes the oldest `before-promote-`
-   backup when all 5 are taken. Backups made by hand, nightly ones and the Nov 16, 2026
-   incident restore point (`KEEP_BACKUPS` in `scripts/lib/backup-rotation.ts`) are never
-   deleted.
-   It then shows any differences between `insforge.toml` and prod's settings and asks
-   again before applying them.
-5. **Deploy the web app.** Previews point at dev and build only when someone will look at
+2. **Test it on your machine.** `npm run db:local` brings a local Postgres up to date with it,
+   and `npm run test:pg` runs the database tests there.
+3. **Review.** Push, open a pull request into `dev`, CI runs the same checks. Merging applies the
+   migration to AWS dev.
+4. **Release.** The "Release to production" PR applies it to prod. Prod has 7 days of automatic
+   backups and a nightly dump ("Nightly backups to S3").
+5. **The web app.** Previews use AWS dev and build only when someone will look at
    them (`scripts/vercel-ignore.mjs`): `dev` builds after each merge unless nothing the
    website uses changed (worker, migrations, functions, tests, docs), or whenever the merge's
    message contains `[preview]` (the way to pick up a changed Vercel setting); a feature branch
    builds only when its latest commit message contains `[preview]`; `staging` never
    builds. Vercel itself doesn't deploy production on a merge (set in `vercel.json`): the
-   release workflow does, after the backend, so the site never goes out ahead of it. By
-   hand: `npm run deploy:prod`, which refuses to run unless you are on a clean `main` that
-   matches GitHub.
-6. **Redeploy code.** Functions and the worker are deployed to each environment
-   separately; deploy prod after the migration lands.
+   release workflow does, after the backend. By hand: `npm run deploy:prod`, which refuses to
+   run unless you are on a clean `main` that matches GitHub.
 
 Rules:
 - Never edit a migration that has been applied anywhere. Write a new one.
-- Never change prod schema by hand (dashboard or `db query`). If it happens, write a
-  migration that matches, so dev and prod stay identical.
+- Never change a schema by hand. If it happens, write a migration that matches, so dev and prod
+  stay identical.
 - Data never moves between environments. Dev uses its own test data.
-
-We do not use `branch merge` to promote. A merge leaves the branch dormant, and the
-only way to reuse it is `branch reset`, which rewinds dev to the day it was created
-and drops every migration since. Replaying git migrations keeps dev long-lived.
-If dev ever drifts, reset it and run `npm run db:dev` to replay all migrations.
 
 ### Pages left open across a release
 
@@ -164,8 +114,8 @@ the part that is wrong. Prod steps wait for Aki's word, like any release.
 
 ## Looking at the data
 
-The databases on AWS have no public address, so there is no dashboard with a table browser
-the way InsForge had one. To look at tables and rows from your own machine:
+The databases on AWS have no public address, so there is no dashboard with a table browser.
+To look at tables and rows from your own machine:
 
 ```bash
 npm run db:view -- prod            # or dev; add --psql to open psql instead of using an app
@@ -213,8 +163,8 @@ dumps in our own bucket, which outlive the database and can be loaded into any P
   save a monthly copy. It signs in as `postsocial-github-backup` (trusts only `main`), which
   can start that one task and watch it. Or, signed in to AWS:
   `node scripts/aws-backup.mjs prod`.
-- **History:** until 2026-11-27 this job dumped InsForge's prod database from a GitHub
-  runner. The file `daily/postsocial-prod-2026-11-26.dump` is that last InsForge dump.
+- **History:** until 2026-11-27 this job dumped the old backend's prod database from a GitHub
+  runner. The file `daily/postsocial-prod-2026-11-26.dump` was the last of those (PEN-168).
 
 ### Restoring
 
@@ -274,29 +224,23 @@ Nothing failed. Prod runs two API containers and had at most about 7,100 request
 that month. This measures the service and its database connections, not heavy pages, uploads or
 publishing, and one person or key is held to 120 calls a minute anyway (`backend/lib/rate-limit.ts`).
 
-## Node API service (for the move to AWS)
+## Node API service
 
-Being built alongside InsForge; nothing in production uses it yet. The same four handlers that
-run as InsForge functions (`api`, `connections`, `media`, `posts`) also run as one Node
-service, built from the same code, so the two can't drift apart: each function's settings are
-read in its `deps.ts`, used by both the function's `index.ts` and `backend/service.ts`.
+The API is one Node service (`backend/server.ts`, `backend/service.ts`). It mounts the four
+handlers in `backend/functions/` (`api`, `connections`, `media`, `posts`); each one's settings
+are read in its `deps.ts`.
 
 | Path on the service | What it is |
 |---|---|
 | `/api/...` | REST API, MCP server, OAuth for AI apps, Stripe webhook, tracked links |
 | `/connections/...` | Connecting accounts, platform callbacks, Meta's calls |
-| `/media`, `/posts` | Media and post actions (also at `/functions/media` and `/functions/posts`, the paths the web app uses today) |
+| `/media`, `/posts` | Media and post actions (also at `/functions/media` and `/functions/posts`, the paths the web app uses) |
 | `/healthz` | The service is up. The load balancer's check; it doesn't touch the database |
 | `/readyz` | The service can reach the database. Checked after a deploy |
 
-So on AWS the web environment's `API_BASE_URL` becomes `https://api.postsocial.xyz/api` and
-`CONNECTIONS_BASE_URL` becomes `https://api.postsocial.xyz/connections`.
-
-**Database.** The service and the worker talk to Postgres directly (`backend/lib/database.ts`)
-and get back exactly what InsForge's SQL endpoint returned, so no query changed. The worker
-switches by itself: with `DATABASE_URL` set it uses Postgres, without it InsForge.
-`database/bootstrap.sql` creates what InsForge used to provide (the `auth` schema and the
-roles our migrations name), and `backend/migrate.ts` applies `migrations/` in order.
+**Database.** The service and the worker talk to Postgres directly (`backend/lib/database.ts`).
+`database/bootstrap.sql` creates the `auth` schema and the roles our migrations name, and
+`backend/migrate.ts` applies `migrations/` in order.
 
 | Setting | Login | Used by |
 |---|---|---|
@@ -318,8 +262,7 @@ that touches the backend, once the repository variable `AWS_DEV_DEPLOY` is `on`.
 the two images, runs the migration task inside the network, rolls the API and the worker
 (`scripts/aws-deploy.mjs`), and checks `https://api-dev.postsocial.xyz` answers. A build
 that doesn't come up healthy is rolled back by AWS and fails the run. Setting an environment
-up the first time, and copying its settings (`scripts/aws-copy-settings.mjs`) and its data
-(`scripts/aws-copy-database.mjs`) from InsForge: `infra/aws/README.md`.
+up the first time: `infra/aws/README.md`.
 
 **Prod runs on AWS (since 2026-11-26, about 8 pm US Eastern).** www.postsocial.xyz signs
 people in, reads and writes through `https://api.postsocial.xyz` (two API containers, one
@@ -329,48 +272,35 @@ worker, its own Postgres). What prod's website has in Vercel (Production): `SIGN
 `CONNECTIONS_PUBLIC_URL=https://www.postsocial.xyz`, so platforms come back to our domain
 (Bluesky accounts reconnect once). Stripe's webhook and Meta's three webhooks (Instagram,
 Pages, Threads) call `https://www.postsocial.xyz/stripe/webhook` and `/meta/webhooks`. A
-release rolls AWS and skips InsForge (repository variables `AWS_PROD_DEPLOY=on`,
-`PROD_BACKEND=aws`, see `.github/workflows/release.yml`). InsForge prod's database and
-functions are kept untouched as the way back until about 2026-12-10; its worker was deleted,
-because a compute service that is only stopped starts again when anything requests its
-address. To go back: the four Vercel settings to InsForge's function addresses (remove
-`SIGN_IN_URL` and `FUNCTIONS_BASE_URL`) and a website deploy, `PROD_BACKEND` unset, AWS prod's
-worker to 0, `INSFORGE_ROLLBACK=prod npm run worker:deploy -- prod`, and Stripe's and Meta's
-addresses back; anything saved on AWS since the cutover would need carrying back by hand.
+release needs the repository variable `AWS_PROD_DEPLOY=on`.
 
-**Dev runs on AWS (since 2026-11-26).** dev.postsocial.xyz signs people in, reads and
-publishes through `api-dev.postsocial.xyz`, and dev's worker is the AWS one. The last copy
-from InsForge dev was taken that day; from then on AWS dev's database is the real one, and
-`scripts/aws-copy-database.mjs` refuses to copy over it. The InsForge dev worker is stopped
-and must stay stopped: two workers on the same accounts would both renew the same platform
-tokens. What the dev website has in Vercel (Preview, branch `dev`): `SIGN_IN_URL`,
-`API_BASE_URL`, `CONNECTIONS_BASE_URL`, `FUNCTIONS_BASE_URL`, AWS dev's
-`INTERNAL_PROXY_SECRET` and, since 2026-12-12, `ADMIN_EMAILS` (it only shows our admins the
-link to billing across all customers; the same list in AWS dev's API settings is what lets
-them open it). AWS dev's settings also hold `CONNECTIONS_PUBLIC_URL`
+**Dev runs on AWS too (since 2026-11-26).** dev.postsocial.xyz and every feature-branch preview
+sign people in, read and publish through `api-dev.postsocial.xyz`, and there is one dev worker.
+Never start a second worker on an environment: two on the same accounts would both renew the
+same platform tokens. The branch `dev` also has `ADMIN_EMAILS` in Vercel (it only shows our
+admins the link to billing across all customers; the same list in AWS dev's API settings is what
+lets them open it). AWS dev's settings also hold `CONNECTIONS_PUBLIC_URL`
 (`https://dev.postsocial.xyz`), so platforms send people back to our own domain, and TikTok's
-test app (the live app can't take a dev address without a review). To go back: remove those
-five Vercel settings, rebuild dev, stop the AWS worker (`workerTasks: 0`) and start the
-InsForge one; what was done on AWS dev in between stays there. Feature-branch previews
-still use InsForge dev (the settings Vercel gives every preview).
+test app (the live app can't take a dev address without a review). On a feature-branch preview,
+email sign-in works; connecting accounts and Continue with Google end on dev.postsocial.xyz or
+are refused, because platforms only know that address.
 
-**Sign-in.** On AWS the service runs sign-in itself (Better Auth, `backend/lib/auth`), switched
-on by the `AUTH_SECRET` it is given there:
+**Sign-in.** The service runs sign-in itself (Better Auth, `backend/lib/auth`), with the
+`AUTH_SECRET` it is given on AWS:
 
 - People stay in `auth.users` with the ids they always had. Beside them are `auth.accounts`
   (a password's hash, or a Google link), `auth.sessions` and `auth.verifications` (emailed
   codes, stored hashed). `database/bootstrap.sql` creates them.
-- Passwords are the bcrypt hashes InsForge made, checked as they are, so nobody resets
-  anything. `database/migrate-auth.sql` carries InsForge's records over; the migration task
-  runs it on every deploy and after every data copy, and it changes nothing when there is
-  nothing to carry.
+- Passwords are bcrypt hashes. `database/migrate-auth.sql` carried the records from before the
+  move to AWS over; the migration task still runs it on every deploy, and it changes nothing
+  when there is nothing to carry.
 - An email is confirmed, and a password reset, with a 6-digit code sent through Resend
   (`backend/lib/auth/emails.ts`): good for 10 minutes and 5 tries. Sessions last 30 days,
   extended while in use.
 - The routes live under `/auth` and answer only our website's server (the shared
   `INTERNAL_PROXY_SECRET`), which checks the attempt limits before each call. A browser
   never talks to them. Only the routes listed in `backend/lib/auth/auth.ts` exist.
-- **Continue with Google.** On whenever an environment uses our own sign-in and the API has
+- **Continue with Google.** On whenever the API has
   `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (the same "Post Social Web" client YouTube
   uses) and `CONNECTIONS_PUBLIC_URL`. Google sends people back to the website's
   `/beta/auth/google`, which must be an authorized redirect URI on that client for each
@@ -385,37 +315,21 @@ on by the `AUTH_SECRET` it is given there:
   a new email gets an account only while sign-up is open (`PUBLIC_SIGNUP=on`). To hide the
   button without a deploy of code, set `GOOGLE_SIGN_IN=off` in the environment's web
   settings and rebuild.
-- The website signs people in with InsForge until an environment is switched over. The
-  switch is `SIGN_IN_URL` in that environment's web settings (Vercel), set to the API's
-  sign-in address, e.g. `https://api-dev.postsocial.xyz/auth`. With it set, the sign-in
-  pages, the session check on every `/beta` page and every call the pages make to the API
-  use our own sign-in (`src/lib/sign-in/`); the forms, limits and messages don't change.
-  The browser then holds one cookie, `ps_session`, which page scripts can't read.
-- The same environment must point at our API everywhere, because that session is only good
-  there: `API_BASE_URL` (`…/api`), `CONNECTIONS_BASE_URL` (`…/connections`),
-  `FUNCTIONS_BASE_URL` (`…/functions`, for posts and media), and the same
-  `INTERNAL_PROXY_SECRET` the API has. Until the pages' own data reads go through the API
-  too, an environment can't be switched: they still read through InsForge.
-- **Page reads.** The app's pages have always read what they show straight from the
-  database, with the person's InsForge session. `PAGE_READS=api` in an environment's web
-  settings makes the pages that have been moved ask our API instead
-  (`backend/lib/api/pages.ts`: one action per page, each checking the person belongs to the
-  workspace). It works on InsForge and on AWS alike, so it is tried on dev, then prod,
-  before sign-in moves. Setting `SIGN_IN_URL` implies it. Every read has been moved:
-  the person's workspaces, the app frame (plan, posts this month, getting-started steps),
-  the Accounts page, the composer, the Inbox's account list, the calendar, drafts, the
-  media library, the activity log and the API page. The direct reads stay in the code only
-  for environments where the setting is still off.
+- The website finds sign-in at `SIGN_IN_URL` (`src/lib/sign-in/`) and must point at the same API
+  everywhere, because the session is only good there: `API_BASE_URL`, `CONNECTIONS_BASE_URL`,
+  `FUNCTIONS_BASE_URL` (for posts and media) and `INTERNAL_PROXY_SECRET`. The browser holds one
+  cookie, `ps_session`, which page scripts can't read.
+- **Page reads.** The app's pages get what they show from our API (`backend/lib/api/pages.ts`:
+  one action per page, each checking the person belongs to the workspace).
 
-Without `AUTH_SECRET`, the service checks tokens with InsForge while `INSFORGE_BASE_URL` is
-set, as the functions do. With neither, nobody can sign in through it (API keys and AI app
-sign-ins still work; they live in our database).
+Without `AUTH_SECRET`, nobody can sign in through the service (API keys and AI app sign-ins
+still work; they live in our database).
 
 **On your machine** (needs Docker):
 
 ```bash
 npm run db:local      # a Postgres 15 set up like the AWS one, with every migration
-npm run test:pg       # the backend's database tests on it (all of backend/tests but the two media storage ones)
+npm run test:pg       # the backend's database tests on it (all of backend/tests)
 npm run api:build     # backend/dist: server.mjs, migrate.mjs and the SQL they read
 docker build -t postsocial-api backend
 ```
@@ -447,60 +361,34 @@ is `on`).
 
 ## Accounts
 
-Public sign-up is off. Accounts are created with a script; the password is typed in when
-it runs and never stored:
-
-```bash
-npm run account:create -- dev owner --email you@example.com --name "Your Name" --workspace "Workspace Name"
-npm run account:create -- dev reviewer --email reviewer@example.com --name "Reviewer" --workspace-slug workspace-name
-```
-
-Run it in a Terminal window: it needs typed input, which the `!` prefix in Claude Code
-cannot give. Use `prod` instead of `dev` for prod (asks you to type `prod`). The web app runs at
-`/beta` (sign-in at `/beta/login`); the old `/app` and `/login` addresses redirect there.
+People sign up themselves at `/beta/signup`, with an email or Google, while `PUBLIC_SIGNUP=on`
+is set for the website. A test account on dev is made the same way, on dev.postsocial.xyz.
 
 ## TikTok sign-in and photo posts
 
-- **Sign-in address.** TikTok's live app has only approved the old Convex callback
-  (`https://vibrant-donkey-218.convex.site/api/oauth/tiktok/callback`). Until it approves
-  prod's own address, prod sets `TIKTOK_REDIRECT_URI` to that Convex address and Convex
-  (`TIKTOK_FORWARD_URL`) forwards every TikTok sign-in it didn't start to
-  `https://syydd6ck.function2.insforge.app/connections/oauth/tiktok/callback`. Once TikTok
-  approves prod's address, delete `TIKTOK_REDIRECT_URI` on prod. **Update (2026-11-11):**
-  the address submitted to TikTok is our own page, `https://www.postsocial.xyz/oauth/tiktok/callback`
-  (`src/app/oauth/tiktok/callback/route.ts`), which hands the sign-in to `/beta/connect/finish`
-  like YouTube's. Once TikTok approves it, set prod `TIKTOK_REDIRECT_URI` to that address
-  (instead of deleting it), so TikTok never has to approve a backend address. This is the last thing
-  the Convex deployment does: its code has left this repo, but keep the deployment running
-  until `TIKTOK_REDIRECT_URI` is gone from prod, or TikTok sign-in breaks.
+- **Sign-in address.** TikTok sends people back to our own page,
+  `https://www.postsocial.xyz/oauth/tiktok/callback` (`src/app/oauth/tiktok/callback/route.ts`,
+  approved 2026-11-20), which hands the sign-in to `/beta/connect/finish` like YouTube's. Prod's
+  `TIKTOK_REDIRECT_URI` holds that address.
 - **Photo posts.** TikTok fetches photos itself, only from a verified domain and without
   following redirects, so it reads them from `https://www.postsocial.xyz/tiktok-media/...`
   (the website passes a signed storage link through). `postsocial.xyz` is verified in
   TikTok's portal for both the live app and the sandbox (TXT records on the root domain;
   `www` is a CNAME and can't hold one). Dev uses the same website address.
 
-## Switching off the old Convex deployment
+## Old addresses still to remove
 
-The old app's code is gone from this repo. The deployment (`vibrant-donkey-218`) now runs only
-the forwarder in `ops/convex-forwarder` (TikTok sign-in and Meta's deletion callbacks go on to
-InsForge; see its README), and keeps running until it is paused in Convex's dashboard. Before pausing it, make sure no platform still
-sends people to a `convex.site` address:
-
-- **TikTok:** prod's own callback (`https://syydd6ck.function2.insforge.app/connections/oauth/tiktok/callback`)
-  is approved in the TikTok portal, and `TIKTOK_REDIRECT_URI` is deleted from prod secrets.
-- **Meta (Instagram, Facebook, Threads):** the redirect URIs, the data deletion callback and
-  the deauthorize callback point at `https://syydd6ck.function2.insforge.app/connections/...`
-  (`/meta/data-deletion`, `/meta/deauthorize`), not at `convex.site`.
-- **Google (YouTube):** the redirect URI is `https://www.postsocial.xyz/oauth/youtube/callback`.
-- **Vercel:** delete `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL` and `CONVEX_SITE_URL`.
+The backends before AWS are gone from this repo. PEN-168 switches them off: before that, take any
+`insforge.app` or `convex.site` address out of the platform dashboards (TikTok, LinkedIn, X, Meta,
+Google). The Convex deployment `vibrant-donkey-218` runs only a small forwarder, whose code left
+the repo with PEN-167.
 
 ## LinkedIn sign-in
 
 - **Secrets.** `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET`, on the `connections`
   function (sign-in, disconnect) and the worker (posting), in each environment.
 - **Redirect URLs** (LinkedIn app, Auth tab): `{CONNECTIONS_BASE_URL}/oauth/linkedin/callback`
-  for dev and prod, i.e. `https://syydd6ck-zqc.function2.insforge.app/connections/oauth/linkedin/callback`
-  and `https://syydd6ck.function2.insforge.app/connections/oauth/linkedin/callback`.
+  for dev and prod, on our own domain ("Platform addresses on our own domain").
 - **Permissions.** `openid`, `profile` and `w_member_social`: posting to the member's own
   profile. Company Pages need the separately reviewed Community Management API
   (`w_organization_social`). Without a refresh token, access lasts 60 days and the account
@@ -535,8 +423,7 @@ Bluesky account reconnect once; this happened to accounts connected before the m
 - **App** (console.x.com, the project's app → User authentication settings): app
   permissions **Read and write**, type **Web App, Automated App or Bot** (a confidential
   client), callback URLs `{CONNECTIONS_BASE_URL}/oauth/x/callback` for dev and prod
-  (`https://syydd6ck-zqc.function2.insforge.app/connections/oauth/x/callback` and
-  `https://syydd6ck.function2.insforge.app/connections/oauth/x/callback`), website
+  (on our own domain: "Platform addresses on our own domain"), website
   `https://www.postsocial.xyz`.
 - **Secrets.** The OAuth 2.0 `X_CLIENT_ID` and `X_CLIENT_SECRET` (not the API key and
   secret), on the `connections` function and the worker, in each environment.
@@ -603,40 +490,25 @@ website; nothing changes for the platforms.
 |---|---|---|
 | R2 bucket | `postsocial-media-dev` (private) | `postsocial-media-prod` (private) |
 | Uploads allowed from | `http://localhost:3333`, `https://post-social-*-app-build-26.vercel.app` | `https://www.postsocial.xyz`, `https://postsocial.xyz` |
-| Worker | On AWS (`postsocial-dev-worker`, 1 GB). The InsForge one was deleted | On AWS (`postsocial-prod-worker`, 1 GB). The InsForge one was deleted |
+| Worker | `postsocial-dev-worker`, 1 GB | `postsocial-prod-worker`, 1 GB |
 
 - Media files live in Cloudflare R2 and are never public: browsers upload with short-lived
   signed part links, and readers get short-lived signed links.
-- The R2 key is a Cloudflare token limited to one bucket. It is stored only as InsForge
-  secrets (`R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`), plus
-  `WEB_APP_ORIGINS` for the browser origins allowed to call functions.
-- Functions are bundled and deployed with `npm run functions:deploy -- <dev|prod> <name>`
-  (for example `media`). Branches do not carry function code, so deploy to each environment.
-- The worker (`worker/`) processes media jobs and runs the retention and orphan sweeps.
-  On prod, deploy with `npm run worker:deploy -- prod`; it reads its settings from prod's
-  secrets and must stay `--always-on` (it gets no web traffic to wake it). Dev's worker runs
-  on AWS and deploys with the API on every push to `dev`.
-  InsForge Compute has no log viewer yet; failed jobs keep their error in
-  `media_jobs.last_error`.
-
-Before media goes to prod: create `postsocial-media-prod` with CORS for the prod web
-origin, a bucket-scoped token stored as prod secrets, set prod `WEB_APP_ORIGINS`, then
-deploy the `media` function and the worker to prod after `db:promote`.
+- The R2 key is a Cloudflare token limited to one bucket. It is stored only in the services'
+  settings (`R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`), plus
+  `WEB_APP_ORIGINS` for the browser origins allowed to call the API.
+- The worker (`worker/`) processes media jobs and runs the retention and orphan sweeps. It deploys
+  with the API. Its logs are in CloudWatch (`/postsocial/<env>/worker`); failed jobs also keep
+  their error in `media_jobs.last_error`.
 
 ## REST API and MCP server
 
-The `api` function serves the REST API (`/v1/...`, description at `/v1/openapi.json`), the
-MCP server (`/mcp`) and key management for the web app (`/keys`). Deploy it like the
-other functions: `npm run functions:deploy -- <dev|prod> api`. It uses the existing
-secrets (database, R2, `WEB_APP_HOME`, `WEB_APP_ORIGINS`).
+The `api` handler serves the REST API (`/v1/...`, description at `/v1/openapi.json`), the
+MCP server (`/mcp`) and key management for the web app (`/keys`).
 
 The website gives it public addresses through rewrites in `next.config.ts`:
 `https://www.postsocial.xyz/api/v1/...` and `https://www.postsocial.xyz/mcp`. They need
-`API_BASE_URL` in the web environment (the function URL plus `/api`):
-
-| | Prod (Vercel Production) | Dev (Vercel Preview, `.env.local`) |
-|---|---|---|
-| `API_BASE_URL` | `https://syydd6ck.function2.insforge.app/api` | `https://syydd6ck-zqc.function2.insforge.app/api` |
+`API_BASE_URL` in the web environment (the table at the top).
 
 Rewrites are read at build time, so redeploy the site after changing it.
 
@@ -744,11 +616,6 @@ wrong or expired.
 
 ## Known limits (security review, 2026-10-05)
 
-- **InsForge sign-in has no throttling of its own.** Our website limits sign-in and
-  password-reset attempts (per visitor, per email and address), but the InsForge auth API
-  is public and anyone can call it directly; 26 rapid wrong-password attempts on dev all
-  answered normally. Until InsForge adds limits, rely on the password policy (12+
-  characters with a number) and closed sign-up. Must be solved before public sign-up.
 - **Dev allows a wildcard origin** for Vercel previews (`WEB_APP_ORIGINS` on dev). A
   stranger could register a matching Vercel name; it only affects dev, which holds test
   data. Prod lists exact addresses only; never add a pattern there.

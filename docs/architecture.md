@@ -8,16 +8,16 @@ connecting accounts stay with a person). Environments and promotion: `environmen
 ```
  People ──► www.postsocial.xyz (Next.js on Vercel)
               │  landing, waitlist, /beta web app, /docs, /llms.txt
-              │  rewrites /api/v1, /mcp, /oauth/*, /.well-known/* to the api function
+              │  rewrites /api/v1, /mcp, /oauth/*, /.well-known/* to the API
               │
  AIs, CLI ────┤
               ▼
- InsForge (Postgres + Auth + Functions)            Cloudflare R2 (media, private)
-   functions: api · posts · media · connections ──► signed upload / view links
-   tables with row-level security                    ▲
+ API on AWS (Node, with sign-in)                   Cloudflare R2 (media, private)
+   api · posts · media · connections ────────────► signed upload / view links
+   Postgres 15 with row-level security               ▲
               ▲                                       │
               │ claims jobs                           │
- Worker (InsForge Compute, always on) ────────────────┘
+ Worker on AWS (always on) ───────────────────────────┘
    publishes posts · checks media · imports links · refreshes tokens · sweeps
               │
               ▼
@@ -29,21 +29,21 @@ connecting accounts stay with a person). Environments and promotion: `environmen
 | Piece | Where | What it does |
 |---|---|---|
 | Website | `src/app` | Landing and waitlist, legal pages, `/docs` and `/llms.txt` (generated from the operations list), the AI sign-in consent page (`/oauth/authorize`). |
-| Web app | `src/app/beta` | Set up (accounts, keys), Create, Calendar, Activity, Media, Stats, Usage. Runs at `/beta`; the old Convex app's addresses (`/app`, `/login`) redirect there. |
-| `api` function | `backend/functions/api` | REST `/v1/...`, MCP `/mcp`, OAuth for AI apps, API keys and connected apps, the waitlist, sign-in limit checks. |
-| `posts`, `media`, `connections` functions | `backend/functions/*` | The web app's routes: posts, uploads, and connecting social accounts (plus the Meta data-deletion and deauthorize callbacks). |
-| Shared logic | `backend/lib` | Everything the functions and worker share: `publishing/` (posts, approvals, checks per platform), `media/`, `connections/` (platform sign-in, encrypted tokens), `oauth/` (our OAuth server), `api/` (operations, REST, MCP, OpenAPI), `rate-limit.ts`, `telemetry.ts`. Runtime-neutral, so it runs in Deno (functions), Node (worker, tests) and later a mobile app. |
+| Web app | `src/app/beta` | Set up (accounts, keys), Create, Calendar, Activity, Media, Stats, Usage. Runs at `/beta`; the first app's addresses (`/app`, `/login`) redirect there. |
+| `api` handler | `backend/functions/api` | REST `/v1/...`, MCP `/mcp`, OAuth for AI apps, API keys and connected apps, the waitlist, sign-in limit checks. |
+| `posts`, `media`, `connections` handlers | `backend/functions/*` | The web app's routes: posts, uploads, and connecting social accounts (plus the Meta data-deletion and deauthorize callbacks). |
+| Shared logic | `backend/lib` | Everything the API and worker share: `publishing/` (posts, approvals, checks per platform), `media/`, `connections/` (platform sign-in, encrypted tokens), `oauth/` (our OAuth server), `api/` (operations, REST, MCP, OpenAPI), `rate-limit.ts`, `telemetry.ts`. Plain TypeScript with few Node-only parts, so a mobile app could share it later. |
 | Worker | `worker/` | Node container. Job loops (3 slots) plus timed sweeps; see below. |
 | CLI | `cli/` | `postsocial` (npm, not published yet): sign in, post, upload, everything the API offers. |
 | Claude plugin | Its own public repo, [`sirakinb/post-social-claude-plugin`](https://github.com/sirakinb/post-social-claude-plugin) | MCP connection plus a skill. Submitted to Claude's plugin directory on 2026-12-01. |
 | Plugin for other marketplaces | `integrations/plugin-repo/`, copied into the public repo `sirakinb/post-social-plugin` by `npm run plugin:repo` | The same MCP connection and skill for marketplaces that read a Git repo (Grok Build, Cursor, the Gemini CLI extension gallery and the Hermes Marketplace today). Repo created and the marketplace application submitted on 2026-12-06; in Cursor's review. |
-| Database | `migrations/` | SQL migrations, applied to dev then promoted. |
+| Database | `migrations/` | SQL migrations, applied to dev on merge and to prod by the release. |
 
 ## Accounts and access
 
-- **Sign-in:** InsForge Auth, email and password. Public sign-up is off; accounts are made
-  with `scripts/create-account.ts`. Our website limits sign-in and reset attempts, but
-  InsForge's own sign-in has no limit, so this must be fixed before public sign-up.
+- **Sign-in:** our own, inside the API (`backend/lib/auth`): email and password with an emailed
+  code, or Google. Sign-up is open. The website limits sign-in and reset attempts, and only the
+  website's server can call the sign-in routes.
 - **Workspaces:** everything belongs to a workspace. Members are owners, admins, members or reviewers
   (read-only, for platform reviews). Row-level security enforces it in the database.
 - **Who did what:** every person, API key and AI app is an *actor*. Posts, approvals,
@@ -117,7 +117,7 @@ every write is tied to the claim, so two workers can never send the same post.
 
 ## Safety and operations
 
-- **Secrets:** InsForge secrets (functions, worker) and Vercel environment variables (website).
+- **Secrets:** AWS Secrets Manager (API, worker) and Vercel environment variables (website).
   Platform tokens are encrypted in the database (AES-256-GCM).
 - **Rate limits:** per visitor, key, app and person (`backend/lib/rate-limit.ts`), plus per
   social account so we stay inside each platform's limits.
@@ -132,20 +132,13 @@ every write is tied to the claim, so two workers can never send the same post.
   every half minute and the API reports it at `/readyz/worker`
   (`backend/lib/worker-heartbeat.ts`).
 - **New-user funnel:** five PostHog events, each credited to the person's id (never their
-  email): `user_invited` (`npm run beta:invite`), `$identify` (first sign-in in a browser),
+  email): `user_invited` (closed beta only, no longer sent), `$identify` (first sign-in in a browser),
   `account_connected` (a new account, not a reconnect), `post_submitted` (scheduled, sent
   now, or sent for approval; `when` says which) and `post_published` (worker).
-- **Moving to AWS (in progress):** the backend also builds as one Node service that talks to
-  Postgres directly (`backend/server.ts`, `backend/lib/database.ts`), from the same handlers
-  the InsForge functions run. Not serving anyone yet (`environments.md`, "Node API service").
-- **Backups:** prod is backed up automatically before every promotion; `npm run db:backup:prod`
-  makes one by hand. A nightly job also saves a full copy of the prod database to our own S3
-  bucket, outside InsForge (`environments.md`, "Nightly backups to S3").
+- **Backups:** AWS keeps 7 days of automatic backups of prod's database, and a nightly task saves a
+  full copy to our own S3 bucket (`environments.md`, "Nightly backups to S3").
 - **Checks:** every change runs typecheck, lint, tests and build in CI, and the database
-  tests on a plain Postgres set up like the AWS one (`npm run test:pg`: every file in
-  `backend/tests` except the two below). The older `npm run test:db` runs only the two media
-  tests that need real file storage (`media-function`, `media-worker`), against InsForge
-  dev, by hand.
+  tests on a plain Postgres set up like the AWS one (`npm run test:pg`).
 
 ## Not built yet
 
