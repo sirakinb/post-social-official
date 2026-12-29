@@ -1,0 +1,27 @@
+import type { Scheduler } from "@/components/scheduler-logo";
+
+// The pricing guides at /guides/<tool>-pricing: what another tool costs, plan by plan. Adding a
+// guide here lists it in the directory at /guides, the sitemap, llms.txt and the related links
+// of its neighbours. Its text is one file in src/content/pricing-guides; a test keeps the two
+// lists the same.
+// `rival` is the tool's name in addresses, the same as in /alternatives/<rival> and
+// /compare/<rival>, so those pages and this one link to each other.
+// `updated` is the day the page last changed (YYYY-MM-DD), for the sitemap: set it to the day
+// you change the page's text or figures.
+export const GUIDES_PATH = "/guides";
+export const GUIDES_TITLE = "Pricing guides";
+export const GUIDES_DESCRIPTION = "What social media tools cost, plan by plan: free plans, trials and the fees on top, read from each tool's own pricing page, with the same accounts priced on Post Social.";
+export const GUIDES_UPDATED = "2026-12-29"; // the day the list page itself last changed
+
+export const PRICING_GUIDES: { href: string; rival: string; title: string; summary: string; logos: Scheduler[]; updated: string }[] = [
+  {
+    href: "/guides/manychat-pricing",
+    rival: "manychat",
+    title: "ManyChat pricing",
+    logos: ["ManyChat"],
+    updated: "2026-12-29",
+    summary: "What each ManyChat plan costs billed monthly and yearly, what the free plan and the 14-day trial cover, and what extra contacts and inbox seats add.",
+  },
+];
+
+export const guidePath = (slug: string) => `${GUIDES_PATH}/${slug}`;
