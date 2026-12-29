@@ -311,7 +311,7 @@ describe.each(ENV_NAMES)("%s services", (envName) => {
 
   it("gives the containers themselves no AWS rights, but for the way in's session channels", () => {
     const taskRoles = Object.keys(template.findResources("AWS::IAM::Role")).filter((id) => id.includes("TaskTaskRole"));
-    expect(taskRoles).toHaveLength(5);
+    expect(taskRoles).toHaveLength(4);
     // The one exception is checked in full under "looking at the data".
     for (const policy of resources(template, "AWS::IAM::Policy")) expect(JSON.stringify(policy.Properties.Roles)).not.toMatch(/(?<!tunnel)TaskTaskRole/);
     for (const role of resources(template, "AWS::IAM::Role")) expect(role.Properties.ManagedPolicyArns).toBeUndefined();
