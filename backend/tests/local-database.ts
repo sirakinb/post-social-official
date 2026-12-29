@@ -4,7 +4,7 @@
 import pg from "pg";
 import type { Sql } from "../lib/access";
 import { poolConfig, poolSql, userSql } from "../lib/database";
-import { ownerSetupSql, reviewerSetupSql, slugify } from "../../scripts/lib/accounts";
+import { ownerSetupSql, reviewerSetupSql, slugify } from "./accounts";
 
 export const pgTestsEnabled = process.env.POSTSOCIAL_PG_TESTS === "1";
 
@@ -58,13 +58,13 @@ export function localDatabase(): LocalDatabase {
     },
     createOwner: async (email, displayName, workspaceName) => {
       const [user] = await sql<{ id: string }>(`INSERT INTO auth.users (email, email_verified, profile) VALUES ($1, true, $2) RETURNING id`, [email, { name: displayName }]);
-      const setup = ownerSetupSql(user.id, { role: "owner", email, displayName, password: "", workspaceName, workspaceSlug: slugify(workspaceName) });
+      const setup = ownerSetupSql(user.id, { role: "owner", email, displayName, workspaceName, workspaceSlug: slugify(workspaceName) });
       const [workspace] = await sql<{ workspace_id: string }>(setup.query, setup.params);
       return { userId: user.id, workspaceId: workspace.workspace_id, workspaceSlug: setup.slug, email };
     },
     createReviewer: async (email, displayName, owner) => {
       const [user] = await sql<{ id: string }>(`INSERT INTO auth.users (email, email_verified, profile) VALUES ($1, true, $2) RETURNING id`, [email, { name: displayName }]);
-      const setup = reviewerSetupSql(user.id, { role: "reviewer", email, displayName, password: "", workspaceSlug: owner.workspaceSlug });
+      const setup = reviewerSetupSql(user.id, { role: "reviewer", email, displayName, workspaceSlug: owner.workspaceSlug });
       const [workspace] = await sql<{ workspace_id: string }>(setup.query, setup.params);
       return { userId: user.id, workspaceId: workspace.workspace_id, workspaceSlug: owner.workspaceSlug, email };
     },

@@ -1,10 +1,8 @@
-// What the web app's pages read, for the signed-in person. The pages used to read these
-// straight from the database with the person's own session, which only works while the
-// database is InsForge's. Here the server reads for them, after checking they belong to the
-// workspace, the same way it does for everything else a person does in the app.
+// What the web app's pages read, for the signed-in person, after checking they belong to the
+// workspace, the same way as for everything else a person does in the app.
 //
 // One action per page (or per piece several pages share), each answered with as few
-// statements as it can: on InsForge every statement is a round trip.
+// statements as it can.
 import { ApiError, isAgentCaller, membership, requireUuid, type Caller, type Sql } from "../access";
 import { YOUTUBE_MANAGE_SCOPE } from "../connections/youtube-access";
 import { isReadOnly } from "../oauth/server";

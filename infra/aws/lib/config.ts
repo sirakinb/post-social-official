@@ -32,11 +32,8 @@ export type EnvConfig = {
   apiTasks: number;
   // The worker's share of a processor, in 1024ths (256 is a quarter). It has 1 GB of memory.
   workerCpu: 256 | 512;
-  // 1, or 0 while this environment's worker still runs on InsForge. Never both at once on
-  // the same data: two workers would renew the same platform tokens and publish the same
-  // posts. Dev went to 1 on 2026-11-26, when the dev website moved to this backend and the
-  // InsForge dev worker was stopped. Prod went to 1 at its cutover on 2026-11-26, after the
-  // InsForge prod worker was stopped and the final copy was in.
+  // Never more than one: two workers would renew the same platform tokens and publish the
+  // same posts. 0 stops it.
   workerTasks: 0 | 1;
   // Where this environment's rule sits on the shared HTTPS listener. Must differ per environment.
   listenerPriority: number;
@@ -58,11 +55,6 @@ export const DATABASE_NAME = "postsocial";
 // reads it, so changing the stack never moves a service to a different build. It is not
 // created here on purpose: a stack that owned it would reset it.
 export const imageTagParameter = (envName: EnvName) => `/postsocial/${envName}/image-tag`;
-
-// The secret that holds InsForge's database address while a copy runs, and at no other
-// time: scripts/aws-copy-database.mjs creates it, and deletes it when the copy ends. (The
-// name must not end in a hyphen and six characters, which AWS would read as its own suffix.)
-export const copySourceSecret = (envName: EnvName) => `postsocial/${envName}/insforge-address`;
 
 // Names other stacks and the deploy script refer to, so they are fixed here.
 export const CLUSTER_NAME = "postsocial";

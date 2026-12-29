@@ -2,7 +2,7 @@
 # Debian 13 (trixie), the current stable release, so ffmpeg stays on a maintained version.
 FROM node:24-trixie-slim
 WORKDIR /app
-# UTC so dates read from the database come out as they did on InsForge (backend/lib/database.ts).
+# UTC so dates read from the database come out the same everywhere (backend/lib/database.ts).
 ENV NODE_ENV=production PORT=8080 TZ=UTC DATABASE_CA_FILE=/app/rds-ca.pem
 # AWS's certificate authorities for RDS, used only when the worker connects to Postgres itself.
 ADD --chmod=444 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /app/rds-ca.pem
