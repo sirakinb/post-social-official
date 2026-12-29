@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Waitlist } from "@/components/landing/waitlist";
 import { CONNECT_APPS } from "@/lib/connect-apps";
-import { BETA_LOGIN, BETA_SIGNUP, signupOpen } from "@/lib/insforge/auth-rules";
+import { BETA_LOGIN, BETA_SIGNUP, signupOpen } from "@/lib/sign-in/auth-rules";
 import { cn } from "@/lib/utils";
 
 // The landing's header, footer and main button, shared with the pricing page so both look the same.

@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Block, BlogShell, JsonLd, Rich } from "@/components/blog/blog-parts";
 import { PrimaryCta } from "@/components/landing/site-chrome";
 import { CopyPrompt } from "@/components/skills/copy-prompt";
-import { BETA_SIGNUP, signupOpen } from "@/lib/insforge/auth-rules";
+import { BETA_SIGNUP, signupOpen } from "@/lib/sign-in/auth-rules";
 import { markdownPath } from "@/lib/public-pages";
 import { SITE } from "@/lib/site";
 import { SKILL_PAGES, SKILLS_PATH, skillJsonLd, skillPage, skillPath } from "@/lib/skill-pages";

@@ -3,7 +3,6 @@ import { LogsTable } from "@/components/beta/logs-table";
 import { Card } from "@/components/beta/ui";
 import { AREAS, SOURCES, loadLogs, type Area, type LogFilters, type Source } from "@/lib/beta/logs";
 import { callServer, loadViewer } from "@/lib/beta/workspace";
-import { pageReadsViaApi } from "@/lib/sign-in/rules";
 import { LogsFilters } from "./logs-filters";
 
 export const metadata = { title: "Logs · Post Social" };
@@ -15,7 +14,7 @@ type Params = { level?: string; area?: string; source?: string; who?: string; be
 
 export default async function LogsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
-  const { workspace, client } = await loadViewer("/beta/activity");
+  const { workspace } = await loadViewer("/beta/activity");
   if (!workspace) return <p className="p-8 text-ps-muted">You are not a member of any workspace yet.</p>;
 
   const filters: LogFilters = {
@@ -25,13 +24,7 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
     actorId: params.who && UUID.test(params.who) ? params.who : null,
     before: params.before && !Number.isNaN(Date.parse(params.before)) ? params.before : null,
   };
-  const viaApi = pageReadsViaApi();
-  const [{ logs, hasMore, failed, people }, { data: actorRows }] = await Promise.all([
-    loadLogs(client, workspace.id, filters, PAGE, viaApi ? callServer : null),
-    // Through our API the people to filter by come with the log itself.
-    viaApi ? { data: null } : client.database.from("actors").select("id, display_name").eq("workspace_id", workspace.id).in("kind", ["user", "api_key", "oauth_grant"]).order("display_name"),
-  ]);
-  const actors = (people ?? actorRows ?? []) as Array<{ id: string; display_name: string }>;
+  const { logs, hasMore, failed, people: actors } = await loadLogs(callServer, workspace.id, filters, PAGE);
 
   // A link to this page with some filters changed (paging starts over unless given).
   const href = (change: Partial<Record<keyof Params, string | null>>) => {

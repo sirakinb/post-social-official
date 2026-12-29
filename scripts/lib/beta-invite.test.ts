@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { passwordProblem } from "../../src/lib/insforge/auth-rules";
+import { passwordProblem } from "../../src/lib/sign-in/auth-rules";
 import { BETA_FROM, BETA_REPLY_TO, generatePassword, renderWelcomeEmail, sendWelcomeEmail } from "./beta-invite";
 
 const template = readFileSync(path.resolve(__dirname, "../../emails/closed-beta-welcome.html"), "utf8");

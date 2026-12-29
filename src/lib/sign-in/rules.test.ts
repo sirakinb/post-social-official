@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { addGoogleTrip, functionsBaseUrl, googleFailureLog, googleFailureReason, googleSignInOn, ownSignInUrl, pageReadsViaApi, readGoogleTrips, SESSION_COOKIE, SESSION_SECONDS, sessionCookieOptions } from "./rules";
+import { addGoogleTrip, functionsBaseUrl, googleFailureLog, googleFailureReason, googleSignInOn, ownSignInUrl, readGoogleTrips, SESSION_COOKIE, SESSION_SECONDS, sessionCookieOptions } from "./rules";
 
 describe("Continue with Google", () => {
   const own = { SIGN_IN_URL: "https://api.postsocial.xyz/auth" };
-  it("comes with our own sign-in, and can be switched off", () => {
+  it("needs a sign-in address, and can be switched off", () => {
     expect(googleSignInOn({})).toBe(false);
     expect(googleSignInOn(own)).toBe(true);
     expect(googleSignInOn({ ...own, GOOGLE_SIGN_IN: "off" })).toBe(false);
@@ -42,8 +42,8 @@ describe("Continue with Google", () => {
   });
 });
 
-describe("which sign-in the website uses", () => {
-  it("is InsForge's unless SIGN_IN_URL names our own API", () => {
+describe("where the website's sign-in lives", () => {
+  it("is the address in SIGN_IN_URL, or none when it isn't a usable one", () => {
     expect(ownSignInUrl({})).toBeNull();
     expect(ownSignInUrl({ SIGN_IN_URL: "" })).toBeNull();
     expect(ownSignInUrl({ SIGN_IN_URL: "on" })).toBeNull();
@@ -51,17 +51,9 @@ describe("which sign-in the website uses", () => {
     expect(ownSignInUrl({ SIGN_IN_URL: " https://api.postsocial.xyz/auth/ " })).toBe("https://api.postsocial.xyz/auth");
   });
 
-  it("finds the posts and media functions on InsForge, or on our own API when told", () => {
-    expect(functionsBaseUrl({ NEXT_PUBLIC_INSFORGE_URL: "https://abc.insforge.app" })).toBe("https://abc.insforge.app/functions");
-    expect(functionsBaseUrl({ NEXT_PUBLIC_INSFORGE_URL: "https://abc.insforge.app", FUNCTIONS_BASE_URL: "https://api-dev.postsocial.xyz/functions/" })).toBe("https://api-dev.postsocial.xyz/functions");
-  });
-
-  it("has the pages read through our API when told to, and always once sign-in is our own", () => {
-    expect(pageReadsViaApi({})).toBe(false);
-    expect(pageReadsViaApi({ PAGE_READS: "on" })).toBe(false);
-    expect(pageReadsViaApi({ PAGE_READS: "api" })).toBe(true);
-    // InsForge's database doesn't know our own sessions, so there is no other way then.
-    expect(pageReadsViaApi({ SIGN_IN_URL: "https://api-dev.postsocial.xyz/auth" })).toBe(true);
+  it("finds the posts and media handlers on the API", () => {
+    expect(functionsBaseUrl({ FUNCTIONS_BASE_URL: "https://api-dev.postsocial.xyz/functions/" })).toBe("https://api-dev.postsocial.xyz/functions");
+    expect(functionsBaseUrl({})).toBe("");
   });
 
   it("keeps the session in a cookie page scripts can't read, for as long as the API keeps the session", () => {

@@ -82,7 +82,7 @@ describe("Google sign-in's page and messages", () => {
 });
 
 describe("passwordProblem", () => {
-  it("matches the policy in insforge.toml", () => {
+  it("matches the API's password rule", () => {
     expect(passwordProblem("short1")).toMatch(/at least 12/);
     expect(passwordProblem("no-numbers-here")).toMatch(/number/);
     expect(passwordProblem("long-enough-1")).toBeNull();
@@ -97,7 +97,7 @@ describe("error messages", () => {
   });
 
   it("says so when the password is right but the email is unconfirmed, instead of 'do not match'", () => {
-    // What InsForge returns when require_email_verification is on (seen on prod 2026-10-21).
+    // What the API returns for a right password with an unconfirmed email.
     const unverified = { statusCode: 403, error: "FORBIDDEN", message: "Email verification required" };
     expect(needsEmailVerification(unverified)).toBe(true);
     expect(signInErrorMessage(unverified)).toMatch(/Confirm your email/);
@@ -123,7 +123,6 @@ describe("open sign-up", () => {
   });
   it("lets signed-out visitors reach the sign-up page and Google's return address", () => {
     expect(isPublicBetaPath("/beta/signup")).toBe(true);
-    expect(isPublicBetaPath("/beta/auth/callback")).toBe(true);
   });
   it("never says whether an email already has an account", () => {
     expect(signUpErrorMessage({ statusCode: 409 })).toBe(signUpErrorMessage({ statusCode: 400 }));

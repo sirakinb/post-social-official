@@ -6,7 +6,7 @@ import { BioGenerator } from "@/components/free-tools/bio-generator";
 import { Label, PrimaryCta } from "@/components/landing/site-chrome";
 import { RelatedPages, toolRelated } from "@/components/related-pages";
 import { FREE_TOOLS, freeTool, toolJsonLd, toolName, toolPath, toolSubject } from "@/lib/free-tools";
-import { BETA_SIGNUP, signupOpen } from "@/lib/insforge/auth-rules";
+import { BETA_SIGNUP, signupOpen } from "@/lib/sign-in/auth-rules";
 import { markdownPath } from "@/lib/public-pages";
 import { SITE } from "@/lib/site";
 

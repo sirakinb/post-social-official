@@ -7,7 +7,7 @@ import { ParticleWordmark } from "@/components/landing/particle-wordmark";
 import { Label, PrimaryCta, SiteFooter, SiteHeader } from "@/components/landing/site-chrome";
 import { PlatformCardIcon } from "@/components/platform-logos";
 import { PUBLISHER } from "@/lib/blog";
-import { BETA_LOGIN, signupOpen } from "@/lib/insforge/auth-rules";
+import { BETA_LOGIN, signupOpen } from "@/lib/sign-in/auth-rules";
 import { FREE_ACCOUNTS } from "@/lib/pricing";
 import { SITE } from "@/lib/site";
 import { cn } from "@/lib/utils";

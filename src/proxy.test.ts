@@ -83,7 +83,7 @@ describe("proxy: Link headers", () => {
   });
 });
 
-describe("proxy: the app under /beta with our own sign-in", () => {
+describe("proxy: the app under /beta", () => {
   beforeEach(() => {
     vi.stubEnv("SIGN_IN_URL", "https://api.postsocial.test/auth");
     vi.stubEnv("NODE_ENV", "production");
@@ -129,7 +129,7 @@ describe("proxy: the app under /beta with our own sign-in", () => {
     expect((await proxy(new NextRequest("https://www.postsocial.xyz/beta/auth/ended?next=/beta", withSession))).headers.get("location")).toBeNull();
   });
 
-  it("takes no notice of InsForge's cookies", async () => {
+  it("takes no notice of cookies left from the old sign-in", async () => {
     const response = await proxy(new NextRequest("https://www.postsocial.xyz/beta/calendar", { headers: { cookie: "insforge_access_token=abc; insforge_refresh_token=def" } }));
     expect(new URL(response.headers.get("location")!).pathname).toBe("/beta/login");
   });
