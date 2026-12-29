@@ -6,15 +6,16 @@ import { CONNECT_GUIDES, CONNECT_PATH, connectPath } from "@/lib/connect-guides"
 import { DOCS_PAGES } from "@/lib/docs-nav";
 import { FREE_TOOLS, TOOLS_PATH, toolPath } from "@/lib/free-tools";
 import { MCP_PAGES, MCP_PATH, MCP_UPDATED, mcpPath } from "@/lib/mcp-pages";
+import { GUIDES_PATH, GUIDES_UPDATED, PRICING_GUIDES } from "@/lib/pricing-guides";
 import { SKILL_PAGES, SKILLS_PATH, skillPath } from "@/lib/skill-pages";
 
 // When each public page last changed, for the sitemap (src/app/sitemap.ts). Search engines use
 // the date to decide what to read again, so it has to be true: it is written down beside the
 // page and changed by hand with the page, never taken from the time the site was built.
 //
-// Pages that come from a list (comparisons, alternatives, connect guides, free tools, skills,
-// MCP pages, docs, blog posts) carry their own day in that list. The pages below have no list,
-// so their days live here. Each was first read from the last commit to the page's file
+// Pages that come from a list (comparisons, alternatives, pricing guides, connect guides, free
+// tools, skills, MCP pages, docs, blog posts) carry their own day in that list. The pages below
+// have no list, so their days live here. Each was first read from the last commit to the page's file
 // (`git log -1 --format=%cs -- src/app/<page>/page.tsx`); set it to the day you change the page.
 const PAGES: Record<string, string> = {
   "/": "2026-12-25",
@@ -49,6 +50,7 @@ function build(): Map<string, string> {
 
   listing("/compare", PAGES["/compare"], COMPARISONS.map(({ href, updated }) => [href, updated]));
   listing("/alternatives", PAGES["/alternatives"], ALTERNATIVES.map(({ href, updated }) => [href, updated]));
+  listing(GUIDES_PATH, GUIDES_UPDATED, PRICING_GUIDES.map(({ href, updated }) => [href, updated]));
   listing(CONNECT_PATH, PAGES[CONNECT_PATH], CONNECT_GUIDES.map((guide) => [connectPath(guide.slug), guide.updated]));
   listing(TOOLS_PATH, PAGES[TOOLS_PATH], FREE_TOOLS.map((tool) => [toolPath(tool.slug), tool.updated]));
   listing(SKILLS_PATH, PAGES[SKILLS_PATH], SKILL_PAGES.map((skill) => [skillPath(skill.slug), skill.updated]));

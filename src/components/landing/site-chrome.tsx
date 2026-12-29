@@ -101,12 +101,14 @@ const FOOTER_COLUMNS: { title: string; links: { label: string; href: string; mor
       { label: "Affiliates", href: "/affiliates" },
       { label: "Compare", href: "/compare" },
       { label: "Alternatives", href: "/alternatives" },
+      { label: "Pricing guides", href: "/guides" },
     ],
   },
 ];
 
-// Two bands: where things are (the brand and four columns), then the small print. Compare and
-// Alternatives are one link each, to their directory pages, which list every page.
+// Two bands: where things are (the brand and four columns), then the small print. Compare,
+// Alternatives and Pricing guides are one link each, to their directory pages, which list
+// every page.
 export function SiteFooter() {
   return (
     <footer className="border-t border-white/[0.07]">

@@ -11,6 +11,7 @@ import { DOCS_PAGES } from "./docs-nav";
 import { FREE_TOOLS, toolPath } from "./free-tools";
 import { MCP_PAGES, MCP_PATH, mcpPath } from "./mcp-pages";
 import { newest, pageDate } from "./page-dates";
+import { GUIDES_PATH, GUIDES_UPDATED, PRICING_GUIDES } from "./pricing-guides";
 import { PUBLIC_PATHS } from "./public-pages";
 import { SITE } from "./site";
 import { SKILL_PAGES, skillPath } from "./skill-pages";
@@ -40,6 +41,7 @@ describe("when each page last changed", () => {
     const listed: [string, string][] = [
       ...COMPARISONS.map(({ href, updated }): [string, string] => [href, updated]),
       ...ALTERNATIVES.map(({ href, updated }): [string, string] => [href, updated]),
+      ...PRICING_GUIDES.map(({ href, updated }): [string, string] => [href, updated]),
       ...CONNECT_GUIDES.map((guide): [string, string] => [connectPath(guide.slug), guide.updated]),
       ...FREE_TOOLS.map((tool): [string, string] => [toolPath(tool.slug), tool.updated]),
       ...SKILL_PAGES.map((skill): [string, string] => [skillPath(skill.slug), skill.updated]),
@@ -61,7 +63,7 @@ describe("when each page last changed", () => {
     const release = [...CHANGELOG].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
     expect(pageDate("/changelog")).toBe(release.at.slice(0, 10));
     expect(pageDate("/blog")).toBe(newest(BLOG_POSTS.map((post) => post.updatedAt ?? post.publishedAt)));
-    for (const [directory, days] of [["/compare", COMPARISONS.map(({ updated }) => updated)], ["/alternatives", ALTERNATIVES.map(({ updated }) => updated)], ["/connect", CONNECT_GUIDES.map(({ updated }) => updated)], ["/tools", FREE_TOOLS.map(({ updated }) => updated)], ["/skills", SKILL_PAGES.map(({ updated }) => updated)], [MCP_PATH, MCP_PAGES.map(({ updated }) => updated)]] as const) {
+    for (const [directory, days] of [["/compare", COMPARISONS.map(({ updated }) => updated)], ["/alternatives", ALTERNATIVES.map(({ updated }) => updated)], [GUIDES_PATH, [GUIDES_UPDATED, ...PRICING_GUIDES.map(({ updated }) => updated)]], ["/connect", CONNECT_GUIDES.map(({ updated }) => updated)], ["/tools", FREE_TOOLS.map(({ updated }) => updated)], ["/skills", SKILL_PAGES.map(({ updated }) => updated)], [MCP_PATH, MCP_PAGES.map(({ updated }) => updated)]] as const) {
       for (const updated of days) expect(pageDate(directory)! >= updated, directory).toBe(true);
     }
   });
