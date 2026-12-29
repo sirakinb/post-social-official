@@ -1,4 +1,5 @@
 import type { AlternativesContent } from "@/components/compare/alternatives-article";
+import { MANYCHAT_PLANS } from "@/lib/manychat-facts";
 import { AUTOMATION_PRICES, FREE_ACCOUNTS, automationBill, automationPriceText } from "@/lib/pricing";
 import { CHECKED, OUR_NETWORKS, OURS } from "./shared";
 
@@ -8,13 +9,8 @@ const GUIDE = "www.featurebase.app/blog/manychat-pricing";
 const BILLING = "www.postsocial.xyz/docs/billing";
 const AUTOMATIONS = "www.postsocial.xyz/docs/automations";
 
-export const MANYCHAT_PLANS = [
-  { name: "Free", price: 0, contacts: 25 },
-  { name: "Essential", price: 17, contacts: 250 },
-  { name: "Pro", price: 39, contacts: 2500 },
-  { name: "Business", price: 99, contacts: 7500 },
-  { name: "Advanced", price: 199, contacts: 25000 },
-] as const;
+// The plans, shared with /guides/manychat-pricing so the two pages cannot disagree.
+export { MANYCHAT_PLANS };
 
 const people = (n: number) => n.toLocaleString("en-US");
 export const forPeople = (n: number) => {

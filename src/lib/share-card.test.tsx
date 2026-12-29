@@ -5,11 +5,14 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { alternativesName } from "@/components/compare/alternatives-article";
+import { pricingName } from "@/components/compare/pricing-article";
 import { ALTERNATIVES_CONTENT } from "@/content/alternatives";
+import { PRICING_CONTENT } from "@/content/pricing-guides";
 import { BLOG_POSTS, BLOG_TITLE, postDay } from "./blog";
 import { CONNECT_GUIDES, CONNECT_TITLE, connectName } from "./connect-guides";
 import { FREE_TOOLS, TOOLS_TITLE, toolName } from "./free-tools";
 import { MCP_PAGES, MCP_TITLE, mcpName } from "./mcp-pages";
+import { GUIDES_TITLE } from "./pricing-guides";
 import { ShareCardArt, contentType, size } from "./share-card";
 import { SKILL_PAGES, SKILLS_TITLE } from "./skill-pages";
 
@@ -44,6 +47,16 @@ describe("each page's share card", () => {
     const page = await card(import("@/app/alternatives/[slug]/opengraph-image"));
     expect(page.generateStaticParams!()).toEqual(ALTERNATIVES_CONTENT.map(({ slug }) => ({ slug })));
     for (const content of ALTERNATIVES_CONTENT) expect(await draw(page, content.slug)).toContain(alternativesName(content));
+  });
+
+  it("names every pricing guide", async () => {
+    const page = await card(import("@/app/guides/[slug]/opengraph-image"));
+    expect(page.generateStaticParams!()).toEqual(PRICING_CONTENT.map(({ slug }) => ({ slug })));
+    for (const content of PRICING_CONTENT) {
+      const text = await draw(page, content.slug);
+      for (const part of [pricingName(content), GUIDES_TITLE, "postsocial.xyz/guides"]) expect(text).toContain(part);
+    }
+    expect(await draw(page, "nope")).toContain(GUIDES_TITLE);
   });
 
   it("names every connect guide, and the list", async () => {
@@ -107,7 +120,7 @@ describe("pages that write their own share text", () => {
 
   it("each card says its size, its type and what it shows", async () => {
     const cards = import.meta.glob<CardModule>("/src/app/**/{opengraph,twitter}-image.tsx");
-    expect(Object.keys(cards).length).toBeGreaterThanOrEqual(22);
+    expect(Object.keys(cards).length).toBeGreaterThanOrEqual(24);
     for (const [file, load] of Object.entries(cards)) {
       const card = await load();
       expect(card.size, file).toEqual(size);

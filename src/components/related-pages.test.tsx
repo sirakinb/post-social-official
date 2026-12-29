@@ -6,36 +6,50 @@ import { ALTERNATIVES_CONTENT } from "@/content/alternatives";
 import { ALTERNATIVES } from "@/lib/alternatives";
 import { COMPARISONS } from "@/lib/comparisons";
 import { FREE_TOOLS, toolName, toolPath } from "@/lib/free-tools";
+import { PRICING_GUIDES } from "@/lib/pricing-guides";
 import { PUBLIC_PATHS } from "@/lib/public-pages";
-import { RelatedPages, alternativesRelated, comparisonRelated, toolRelated } from "./related-pages";
+import { RelatedPages, alternativesRelated, comparisonRelated, pricingGuideRelated, toolRelated } from "./related-pages";
 
 vi.mock("@/app/fonts", () => ({ Fraunces: { variable: "" }, GeistPixelGrid: { variable: "" } }));
 vi.mock("@/app/waitlist-action", () => ({ joinWaitlist: vi.fn() }));
 
 const slug = (href: string) => href.slice(href.lastIndexOf("/") + 1);
 const hrefs = (links: { href: string }[]) => links.map(({ href }) => href);
+// The pricing guide about the same tool as an alternatives page or a comparison, when there is one.
+const guides = (href: string) => PRICING_GUIDES.filter(({ rival }) => rival === slug(href)).map(({ href }) => href);
 
 describe("related pages, built from the lists the pages come from", () => {
-  it("gives each alternatives page every other alternatives page, and its comparison when there is one", () => {
+  it("gives each alternatives page every other alternatives page, and its comparison and pricing guide when there are any", () => {
     for (const page of ALTERNATIVES) {
       const links = alternativesRelated(page.href);
       const comparison = COMPARISONS.find(({ href }) => slug(href) === slug(page.href));
-      expect(hrefs(links), page.href).toEqual([...(comparison ? [comparison.href] : []), ...ALTERNATIVES.filter(({ href }) => href !== page.href).map(({ href }) => href)]);
+      expect(hrefs(links), page.href).toEqual([...(comparison ? [comparison.href] : []), ...guides(page.href), ...ALTERNATIVES.filter(({ href }) => href !== page.href).map(({ href }) => href)]);
       expect(hrefs(links)).not.toContain(page.href);
     }
     // One with a comparison and one without, by name, so an empty match would be noticed.
     expect(alternativesRelated("/alternatives/buffer")[0]).toEqual({ href: "/compare/buffer", label: "Post Social vs. Buffer" });
     expect(hrefs(alternativesRelated("/alternatives/manychat")).some((href) => href.startsWith("/compare/"))).toBe(false);
+    expect(alternativesRelated("/alternatives/manychat")[0]).toEqual({ href: "/guides/manychat-pricing", label: "ManyChat pricing" });
   });
 
-  it("gives each comparison every other comparison, and its alternatives page when there is one", () => {
+  it("gives each comparison every other comparison, and its alternatives page and pricing guide when there are any", () => {
     for (const page of COMPARISONS) {
       const links = comparisonRelated(page.href);
       const alternatives = ALTERNATIVES.find(({ href }) => slug(href) === slug(page.href));
-      expect(hrefs(links), page.href).toEqual([...(alternatives ? [alternatives.href] : []), ...COMPARISONS.filter(({ href }) => href !== page.href).map(({ href }) => href)]);
+      expect(hrefs(links), page.href).toEqual([...(alternatives ? [alternatives.href] : []), ...guides(page.href), ...COMPARISONS.filter(({ href }) => href !== page.href).map(({ href }) => href)]);
       expect(hrefs(links)).not.toContain(page.href);
     }
     expect(comparisonRelated("/compare/buffer")[0]).toEqual({ href: "/alternatives/buffer", label: "Buffer alternatives" });
+  });
+
+  it("gives each pricing guide the pages about the same tool, the other guides, then our own prices", () => {
+    for (const guide of PRICING_GUIDES) {
+      const links = pricingGuideRelated(guide.href);
+      const same = [...ALTERNATIVES, ...COMPARISONS].filter(({ href }) => slug(href) === guide.rival).map(({ href }) => href);
+      expect(hrefs(links), guide.href).toEqual([...same, ...PRICING_GUIDES.filter(({ href }) => href !== guide.href).map(({ href }) => href), "/pricing"]);
+      expect(hrefs(links)).not.toContain(guide.href);
+    }
+    expect(pricingGuideRelated("/guides/manychat-pricing")).toEqual([{ href: "/alternatives/manychat", label: "ManyChat alternatives" }, { href: "/pricing", label: "Post Social pricing" }]);
   });
 
   it("gives each free tool every other tool, then the connect guides", () => {
@@ -47,13 +61,13 @@ describe("related pages, built from the lists the pages come from", () => {
   });
 
   it("links only to public pages, so every one of these pages is linked from its neighbours", () => {
-    const all = [...ALTERNATIVES.flatMap(({ href }) => alternativesRelated(href)), ...COMPARISONS.flatMap(({ href }) => comparisonRelated(href)), ...FREE_TOOLS.flatMap(({ slug }) => toolRelated(slug))];
+    const all = [...ALTERNATIVES.flatMap(({ href }) => alternativesRelated(href)), ...COMPARISONS.flatMap(({ href }) => comparisonRelated(href)), ...PRICING_GUIDES.flatMap(({ href }) => pricingGuideRelated(href)), ...FREE_TOOLS.flatMap(({ slug }) => toolRelated(slug))];
     for (const { href, label } of all) {
       expect(PUBLIC_PATHS, href).toContain(href);
       expect(label.length).toBeGreaterThan(3);
     }
     const linked = new Set(hrefs(all));
-    for (const href of [...ALTERNATIVES.map(({ href }) => href), ...COMPARISONS.map(({ href }) => href), ...FREE_TOOLS.map(({ slug }) => toolPath(slug))]) expect(linked, href).toContain(href);
+    for (const href of [...ALTERNATIVES.map(({ href }) => href), ...COMPARISONS.map(({ href }) => href), ...PRICING_GUIDES.map(({ href }) => href), ...FREE_TOOLS.map(({ slug }) => toolPath(slug))]) expect(linked, href).toContain(href);
   });
 });
 
@@ -92,6 +106,16 @@ describe("where the block sits", () => {
     const { default: PostizAlternatives } = await import("@/app/alternatives/postiz/page");
     render(<PostizAlternatives />);
     expect(inPlace(screen.getByRole("main"))).toEqual(hrefs(alternativesRelated("/alternatives/postiz")));
+  });
+
+  it("is on every pricing guide, just above the last call to action", async () => {
+    const { PricingArticle, pricingPath } = await import("@/components/compare/pricing-article");
+    const { PRICING_CONTENT } = await import("@/content/pricing-guides");
+    for (const content of PRICING_CONTENT) {
+      const { unmount } = render(<PricingArticle content={content} />);
+      expect(inPlace(screen.getByRole("main"))).toEqual(hrefs(pricingGuideRelated(pricingPath(content))));
+      unmount();
+    }
   });
 
   // Each comparison is a page of its own, so the list of them is read from the folder: a new

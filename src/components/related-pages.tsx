@@ -4,11 +4,13 @@ import { ALTERNATIVES } from "@/lib/alternatives";
 import { COMPARISONS } from "@/lib/comparisons";
 import { CONNECT_GUIDES, CONNECT_PATH } from "@/lib/connect-guides";
 import { FREE_TOOLS, toolName, toolPath } from "@/lib/free-tools";
+import { PRICING_GUIDES } from "@/lib/pricing-guides";
 
-// The "Related pages" list near the end of an alternatives page, a comparison page and a free
-// tool page, just above the last button band. It gives each of those pages links from its
-// neighbours, so readers and search engines can get from one to the next. The lists are built
-// from the same lists the pages come from, so a new page is linked without another change.
+// The "Related pages" list near the end of an alternatives page, a comparison page, a pricing
+// guide and a free tool page, just above the last button band. It gives each of those pages
+// links from its neighbours, so readers and search engines can get from one to the next. The
+// lists are built from the same lists the pages come from, so a new page is linked without
+// another change.
 
 export type RelatedLink = { href: string; label: string };
 
@@ -16,14 +18,27 @@ export type RelatedLink = { href: string; label: string };
 const tool = (href: string) => href.slice(href.lastIndexOf("/") + 1);
 const link = ({ href, title }: { href: string; title: string }): RelatedLink => ({ href, label: title });
 
-/** For /alternatives/<tool>: the comparison with that tool when there is one, then the other alternatives pages. */
+// What the tool costs: "/guides/buffer-pricing" for "/compare/buffer" and "/alternatives/buffer".
+const pricing = (path: string) => PRICING_GUIDES.filter(({ rival }) => rival === tool(path));
+
+/** For /alternatives/<tool>: the comparison with that tool and its pricing guide when there are any, then the other alternatives pages. */
 export function alternativesRelated(path: string): RelatedLink[] {
-  return [...COMPARISONS.filter(({ href }) => tool(href) === tool(path)), ...ALTERNATIVES.filter(({ href }) => href !== path)].map(link);
+  return [...COMPARISONS.filter(({ href }) => tool(href) === tool(path)), ...pricing(path), ...ALTERNATIVES.filter(({ href }) => href !== path)].map(link);
 }
 
-/** For /compare/<tool>: that tool's alternatives page when there is one, then the other comparisons. */
+/** For /compare/<tool>: that tool's alternatives page and its pricing guide when there are any, then the other comparisons. */
 export function comparisonRelated(path: string): RelatedLink[] {
-  return [...ALTERNATIVES.filter(({ href }) => tool(href) === tool(path)), ...COMPARISONS.filter(({ href }) => href !== path)].map(link);
+  return [...ALTERNATIVES.filter(({ href }) => tool(href) === tool(path)), ...pricing(path), ...COMPARISONS.filter(({ href }) => href !== path)].map(link);
+}
+
+/** For /guides/<tool>-pricing: that tool's alternatives page and comparison when there are any, the other pricing guides, then Post Social's own prices. */
+export function pricingGuideRelated(path: string): RelatedLink[] {
+  const rival = PRICING_GUIDES.find(({ href }) => href === path)?.rival;
+  return [
+    ...[...ALTERNATIVES, ...COMPARISONS].filter(({ href }) => tool(href) === rival).map(link),
+    ...PRICING_GUIDES.filter(({ href }) => href !== path).map(link),
+    { href: "/pricing", label: "Post Social pricing" },
+  ];
 }
 
 const AND = new Intl.ListFormat("en", { style: "long", type: "conjunction" });

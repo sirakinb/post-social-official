@@ -39,11 +39,11 @@ export const alternativesName = (content: AlternativesContent) => `${content.alt
 
 const NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 
-function Sourced({ fact }: { fact: Fact }) {
+export function Sourced({ fact }: { fact: Fact }) {
   return <><Rich text={fact.text} />{fact.source && <> <Source url={fact.source} /></>}</>;
 }
 
-function Bullets({ facts }: { facts: Fact[] }) {
+export function Bullets({ facts }: { facts: Fact[] }) {
   return <ul className={BULLETS}>{facts.map((fact) => <li key={fact.text}><Sourced fact={fact} /></li>)}</ul>;
 }
 

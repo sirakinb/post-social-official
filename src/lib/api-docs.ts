@@ -9,6 +9,7 @@ import type { Platform } from "../../backend/lib/connections/platforms";
 import { BLOG_POSTS, blogPath } from "@/lib/blog";
 import { FREE_TOOLS, TOOLS_DESCRIPTION, TOOLS_PATH, TOOLS_TITLE, toolName, toolPath } from "@/lib/free-tools";
 import { MCP_DESCRIPTION, MCP_PAGES, MCP_PATH, MCP_TITLE, mcpName, mcpPath } from "@/lib/mcp-pages";
+import { GUIDES_DESCRIPTION, GUIDES_PATH, GUIDES_TITLE, PRICING_GUIDES } from "@/lib/pricing-guides";
 import { SKILL_PAGES, SKILLS_DESCRIPTION, SKILLS_PATH, SKILLS_TITLE, skillPath } from "@/lib/skill-pages";
 import { automationNote, xPriceText } from "@/lib/pricing";
 import { SITE } from "@/lib/site";
@@ -89,6 +90,8 @@ export function llmsText() {
     `- [${MCP_TITLE}](${SITE}${MCP_PATH}): ${MCP_DESCRIPTION}`,
     ...MCP_PAGES.map((page) => `- [${mcpName(page)}](${SITE}${mcpPath(page.slug)}): ${page.description}`),
     ...[...ALTERNATIVES, ...COMPARISONS].map((page) => `- [${page.title}](${SITE}${page.href}): ${page.summary}`),
+    `- [${GUIDES_TITLE}](${SITE}${GUIDES_PATH}): ${GUIDES_DESCRIPTION}`,
+    ...PRICING_GUIDES.map((page) => `- [${page.title}](${SITE}${page.href}): ${page.summary}`),
     "",
     "## Free tools (no account needed)",
     `- [${TOOLS_TITLE}](${SITE}${TOOLS_PATH}): ${TOOLS_DESCRIPTION}`,
