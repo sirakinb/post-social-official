@@ -1,5 +1,6 @@
 import type { Alternative } from "@/components/compare/alternatives-article";
 import { bufferPrice } from "@/lib/buffer-facts";
+import { HOOTSUITE_PLANS, HOOTSUITE_SOURCES, HOOTSUITE_TRIAL } from "@/lib/hootsuite-facts";
 import { NETWORKS, POSTIZ_PLANS, ourPrice } from "@/lib/postiz-facts";
 import { FREE_ACCOUNTS } from "@/lib/pricing";
 
@@ -69,10 +70,12 @@ export const LATER: Alternative = {
   about: [{ text: "Later sells social sets, each with one profile per network, eight in all. Starter covers one set, one user and 30 posts per profile a month, and includes a link in bio page. Extra sets need the Growth plan, at $37.50 a month billed yearly.", source: "later.com/pricing" }],
 };
 
+// Hootsuite's figures come from src/lib/hootsuite-facts.ts, which /guides/hootsuite-pricing reads too.
+const [HS_ESSENTIALS, HS_STANDARD, , HS_ADVANCED] = HOOTSUITE_PLANS;
 export const HOOTSUITE: Alternative = {
   name: "Hootsuite",
   bestFor: "Larger teams with approvals",
-  price: { text: "$69/month on Essentials, billed yearly", source: "www.hootsuite.com/plans" },
-  free: { text: "A 14-day trial.", source: "www.hootsuite.com/plans" },
-  about: [{ text: "Essentials covers one user and up to five accounts. The inbox starts on Standard, at $99 per user a month billed yearly, and content approvals on Advanced, at $399.", source: "www.hootsuite.com/plans" }],
+  price: { text: `$${HS_ESSENTIALS.yearly}/month on ${HS_ESSENTIALS.name}, billed yearly`, source: HOOTSUITE_SOURCES.plans },
+  free: { text: `A ${HOOTSUITE_TRIAL.days}-day trial.`, source: HOOTSUITE_SOURCES.plans },
+  about: [{ text: `${HS_ESSENTIALS.name} covers one user and up to five accounts. The inbox starts on ${HS_STANDARD.name}, at $${HS_STANDARD.yearly} per user a month billed yearly, and content approvals on ${HS_ADVANCED.name}, at $${HS_ADVANCED.yearly}.`, source: HOOTSUITE_SOURCES.plans }],
 };
