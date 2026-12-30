@@ -49,7 +49,9 @@ describe("related pages, built from the lists the pages come from", () => {
       expect(hrefs(links), guide.href).toEqual([...same, ...PRICING_GUIDES.filter(({ href }) => href !== guide.href).map(({ href }) => href), "/pricing"]);
       expect(hrefs(links)).not.toContain(guide.href);
     }
-    expect(pricingGuideRelated("/guides/manychat-pricing")).toEqual([{ href: "/alternatives/manychat", label: "ManyChat alternatives" }, { href: "/pricing", label: "Post Social pricing" }]);
+    expect(pricingGuideRelated("/guides/manychat-pricing")).toEqual([{ href: "/alternatives/manychat", label: "ManyChat alternatives" }, { href: "/guides/hootsuite-pricing", label: "Hootsuite pricing" }, { href: "/pricing", label: "Post Social pricing" }]);
+    // A tool with no alternatives page or comparison yet still links to the other guides.
+    expect(pricingGuideRelated("/guides/hootsuite-pricing")).toEqual([{ href: "/guides/manychat-pricing", label: "ManyChat pricing" }, { href: "/pricing", label: "Post Social pricing" }]);
   });
 
   it("gives each free tool every other tool, then the connect guides", () => {
