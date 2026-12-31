@@ -1,6 +1,7 @@
 import type { Alternative } from "@/components/compare/alternatives-article";
 import { bufferPrice } from "@/lib/buffer-facts";
 import { HOOTSUITE_PLANS, HOOTSUITE_SOURCES, HOOTSUITE_TRIAL } from "@/lib/hootsuite-facts";
+import { METRICOOL_API_PLAN, METRICOOL_FREE, METRICOOL_SOURCES, metricoolPlan } from "@/lib/metricool-facts";
 import { NETWORKS, POSTIZ_PLANS, ourPrice } from "@/lib/postiz-facts";
 import { FREE_ACCOUNTS } from "@/lib/pricing";
 
@@ -30,12 +31,15 @@ export const BUFFER: Alternative = {
   about: [{ text: "Buffer bills per channel, $6 a month each for the first ten on Essentials. The API and the MCP server come with every plan, the free one too, and it also publishes to Pinterest, Mastodon and Google Business Profile.", source: "buffer.com/mcp" }],
 };
 
+// Metricool's figures come from src/lib/metricool-facts.ts, which /guides/metricool-pricing and
+// /compare/metricool read too.
+const MC_STARTER = metricoolPlan(5);
 export const METRICOOL: Alternative = {
   name: "Metricool",
   bestFor: "Analytics, reports and ad campaigns",
-  price: { text: "From $25/month on Starter, for up to 5 brands", source: "metricool.com/pricing" },
-  free: { text: "1 brand and 20 posts a month, without LinkedIn or X.", source: "metricool.com/pricing" },
-  about: [{ text: "Metricool counts brands, not accounts, and a brand holds one profile on each network. It compares you with competitors, builds PDF reports and reads Meta, Google and TikTok ads next to your posts. API access starts on Advanced, from $67 a month.", source: "metricool.com/pricing" }],
+  price: { text: `From $${MC_STARTER.monthly}/month on ${MC_STARTER.name}, for up to ${MC_STARTER.brands} brands`, source: METRICOOL_SOURCES.pricing },
+  free: { text: `${METRICOOL_FREE.brands} brand and ${METRICOOL_FREE.postsPerMonth} posts a month, without LinkedIn or X.`, source: METRICOOL_SOURCES.pricing },
+  about: [{ text: `Metricool counts brands, not accounts, and a brand holds one profile on each network. It compares you with competitors, builds PDF reports and reads Meta, Google and TikTok ads next to your posts. API access starts on ${METRICOOL_API_PLAN.name}, from $${METRICOOL_API_PLAN.monthly} a month.`, source: METRICOOL_SOURCES.pricing }],
 };
 
 export const PUBLER: Alternative = {

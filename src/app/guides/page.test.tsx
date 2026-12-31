@@ -12,7 +12,7 @@ it("links every pricing guide from the directory, the footer and the sitemap", (
   expect(within(screen.getByRole("navigation", { name: "Resources" })).getByRole("link", { name: "Pricing guides" })).toHaveAttribute("href", GUIDES_PATH);
   const links = within(screen.getByRole("main")).getAllByRole("link");
   expect(links.map((link) => link.getAttribute("href"))).toEqual(PRICING_GUIDES.map(({ href }) => href));
-  expect(links.map((link) => [...link.querySelectorAll("img[data-logo]")].map((img) => img.getAttribute("src")))).toEqual([["/icons/schedulers/manychat.png"], ["/icons/schedulers/hootsuite.png"]]);
+  expect(links.map((link) => [...link.querySelectorAll("img[data-logo]")].map((img) => img.getAttribute("src")))).toEqual([["/icons/schedulers/manychat.png"], ["/icons/schedulers/hootsuite.png"], ["/icons/schedulers/metricool.png"]]);
   expect(PUBLIC_PATHS).toEqual(expect.arrayContaining([GUIDES_PATH, ...PRICING_GUIDES.map(({ href }) => href)]));
 });
 
