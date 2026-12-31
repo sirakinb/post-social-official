@@ -109,6 +109,13 @@ describe("OpenAI plugin package", () => {
     expect(openai.review.prompts.length).toBeLessThanOrEqual(20);
   });
 
+  it("describes the inbox tools and links the demo recording", () => {
+    // The server offers inbox and comment-to-DM tools, so the listing has to say so.
+    expect(ui.longDescription).toMatch(/comments and messages/);
+    expect(ui.longDescription).toMatch(/comment-to-DM/);
+    expect(openai.review.demo_recording_url).toMatch(/^https:\/\//);
+  });
+
   it("is published everywhere and declares no commerce", () => {
     // An empty list removes country restrictions; leaving it out would not.
     expect(openai.publication.countries).toEqual([]);
