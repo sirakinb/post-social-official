@@ -30,6 +30,14 @@ export const PRICING_GUIDES: { href: string; rival: string; title: string; summa
     updated: "2026-12-30",
     summary: "What each Hootsuite plan costs billed monthly and yearly, how per-user seats add up, what the 14-day trial covers, and its nonprofit prices.",
   },
+  {
+    href: "/guides/metricool-pricing",
+    rival: "metricool",
+    title: "Metricool pricing",
+    logos: ["Metricool"],
+    updated: "2026-12-31",
+    summary: "What Metricool costs for 5 to 50 brands billed monthly and yearly, what the free plan covers, and what the X, Flows and analytics add-ons put on top.",
+  },
 ];
 
 export const guidePath = (slug: string) => `${GUIDES_PATH}/${slug}`;

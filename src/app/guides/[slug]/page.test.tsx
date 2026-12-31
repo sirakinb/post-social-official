@@ -4,10 +4,12 @@ import { pricingName, pricingPath } from "@/components/compare/pricing-article";
 import { PRICING_CONTENT } from "@/content/pricing-guides";
 import { CHEAPER_FROM, EXAMPLE_ACCOUNTS, EXAMPLE_USERS, hootsuitePricing } from "@/content/pricing-guides/hootsuite";
 import { EXAMPLE_PEOPLE, manychatPricing, proOnPostSocial } from "@/content/pricing-guides/manychat";
+import { AGENCY, EXAMPLE_ACCOUNTS as METRICOOL_ACCOUNTS, PER_BRAND, X_BREAK_EVEN, agencyBill, metricoolPricing } from "@/content/pricing-guides/metricool";
 import { HOOTSUITE_PLANS, hootsuiteCheaperFrom } from "@/lib/hootsuite-facts";
 import { MANYCHAT_PLANS, manychatBill } from "@/lib/manychat-facts";
+import { METRICOOL_SOURCES, metricoolBill } from "@/lib/metricool-facts";
 import { PRICING_GUIDES } from "@/lib/pricing-guides";
-import { automationBill, monthlyBill } from "@/lib/pricing";
+import { X_PRICES, automationBill, monthlyBill } from "@/lib/pricing";
 import { PUBLIC_PATHS } from "@/lib/public-pages";
 import PricingGuidePage, { generateMetadata, generateStaticParams } from "./page";
 
@@ -195,5 +197,75 @@ describe("Hootsuite pricing, in figures", () => {
     expect(answer("How much does Hootsuite cost a month?")).toBe("Billed monthly, Essentials is $99, and Standard is $149, Professional is $299 and Advanced is $499 per user. Billed yearly they work out to $69, $99, $199 and $399 a month, before tax. Enterprise is priced on request.");
     expect(answer("Does Hootsuite charge per user?")).toContain("moving to Standard with two seats, $198 a month billed yearly");
     expect(answer("Does Hootsuite have a nonprofit discount?")).toContain("$27 a month on Essentials, and $39, $79 and $159 per user on Standard, Professional and Advanced");
+  });
+});
+
+// /guides/metricool-pricing, the same way: the figures it prints today.
+describe("Metricool pricing, in figures", () => {
+  it("prints Metricool's plans as its pricing page does", () => {
+    expect(metricoolPricing.plans.table.rows).toEqual([
+      ["Free, 1 brand", "$0", "$0"],
+      ["Starter, up to 5 brands", "$25", "$20 a month"],
+      ["Starter, up to 10 brands", "$45", "$36 a month"],
+      ["Advanced, up to 15 brands", "$67", "$53 a month"],
+      ["Advanced, up to 25 brands", "$107", "$85 a month"],
+      ["Advanced, up to 50 brands", "$210", "$159 a month"],
+      ["Custom, more than 50 brands", "On request", "On request"],
+    ]);
+    // Every row has a name of its own, though two plans share "Starter" and three "Advanced".
+    expect(new Set(metricoolPricing.plans.table.rows.map(([name]) => name)).size).toBe(7);
+    expect(metricoolPricing.free.facts[0].text).toBe("The free plan has no end date and needs no card. It covers 1 brand and publishes up to 20 posts a month.");
+    // The trial's length is not on Metricool's pages, and the page says so instead of guessing.
+    expect(metricoolPricing.free.facts[2].text).toContain("The length of the trial is not listed.");
+  });
+
+  it("works out what the add-ons put on top", () => {
+    expect(metricoolPricing.fees[0]).toEqual({ text: "X is not part of any plan. On a paid plan it is $10 a month for each connected X account, or $120 a year on a yearly plan.", source: METRICOOL_SOURCES.x });
+    expect(metricoolPricing.fees[1].text).toBe("Flows, its comment and DM automations, is $12 a month for 2,500 runs on a paid plan. If you let it run past the pack, each extra run is 1 cent, charged from 100 extra runs in a month.");
+    expect(AGENCY).toEqual({ brands: 10, xAccounts: 4, flowsPacks: 1 });
+    expect(agencyBill()).toBe(97);
+    expect(metricoolPricing.fees[3].text).toBe("An example: 10 client brands, 4 X accounts and one Flows pack are $45 plus $40 plus $12, or $97 a month billed monthly.");
+    expect(metricoolPricing.fees[4]).toEqual({ text: "A first purchase can be refunded in full within 15 calendar days. Renewals are not, and a cancelled yearly plan runs to the end of its year with no part paid back.", source: METRICOOL_SOURCES.refunds });
+  });
+
+  it("prices the same accounts on Post Social, grouped both ways on Metricool", () => {
+    expect(metricoolPricing.ours.table.columns).toEqual(["Social accounts", "Metricool, one account per brand", "Metricool, 5 accounts per brand", "Post Social"]);
+    expect(metricoolPricing.ours.table.rows).toEqual([
+      ["5", "$25", "$0 (Free)", "$15"],
+      ["10", "$45", "$25", "$40"],
+      ["15", "$67", "$25", "$52.50"],
+      ["25", "$107", "$25", "$77.50"],
+      ["50", "$210", "$45", "$140"],
+    ]);
+    expect(METRICOOL_ACCOUNTS.map((accounts) => monthlyBill(accounts).total)).toEqual([15, 40, 52.5, 77.5, 140]);
+    // The note under the table says who costs less in each column, so it has to hold in every row.
+    expect(metricoolPricing.ours.note!.text).toBe("Prices are for one month, billed monthly, before X. With one account per brand, Post Social costs less in every row. With 5 per brand, Metricool does.");
+    for (const accounts of METRICOOL_ACCOUNTS) {
+      expect(Number.isInteger(accounts / PER_BRAND), String(accounts)).toBe(true);
+      expect(monthlyBill(accounts).total, String(accounts)).toBeLessThan(metricoolBill(accounts));
+      expect(metricoolBill(accounts / PER_BRAND), String(accounts)).toBeLessThan(monthlyBill(accounts).total);
+    }
+    expect(metricoolPricing.ours.facts[0].text).toContain("5 cents each, 25 cents with a link");
+    // Metricool's MCP server is said plainly, with nothing claimed about what it cannot do.
+    expect(metricoolPricing.ours.facts.at(-1)).toEqual({ text: "Metricool has an MCP server on every plan too, the free one included, inside that plan's limits.", source: METRICOOL_SOURCES.mcpLimits });
+  });
+
+  it("says where Metricool costs less", () => {
+    expect(metricoolPricing.better[0].text).toBe("Each brand is on many networks. 5 brands with 5 profiles each are 25 accounts: $25 a month on Starter against $77.50 on Post Social.");
+    // The X add-on against posts billed one by one: the same money at this many posts a month.
+    expect(X_BREAK_EVEN).toEqual({ plain: 200, withLink: 40 });
+    expect(X_BREAK_EVEN.plain * X_PRICES.post).toBeCloseTo(10);
+    expect(X_BREAK_EVEN.withLink * X_PRICES.postWithLink).toBeCloseTo(10);
+    expect(metricoolPricing.better[2].text).toBe("You post to X many times a day. The add-on is a flat $10 a month, which costs less than Post Social past 200 posts a month to one account, or 40 with links.");
+    expect(metricoolPricing.better).toHaveLength(4);
+  });
+
+  it("answers the questions people search for", () => {
+    const answer = (q: string) => metricoolPricing.questions.find((item) => item.q === q)!.a;
+    expect(answer("Is Metricool free?")).toBe("Yes. The free plan has no end date and needs no card: 1 brand and 20 published posts a month, without LinkedIn or X.");
+    expect(answer("How much does Metricool cost a month?")).toBe("Billed monthly, Starter is $25 or $45 for up to 5 or 10 brands, and Advanced is $67, $107 or $210 for up to 15, 25 or 50. Billed yearly they work out to $20, $36, $53, $85 and $159 a month, before VAT.");
+    expect(answer("Does Metricool charge extra for X (Twitter)?")).toContain("$10 a month for each connected X account, or $120 a year on a yearly plan");
+    expect(answer("Can I get a refund from Metricool?")).toContain("Within 15 calendar days of a first purchase, yes, in full.");
+    expect(metricoolPricing.fees.at(-1)).toEqual({ text: "Paid plans publish without a set limit, under a fair use threshold of 600 posts a brand a month.", source: METRICOOL_SOURCES.terms });
   });
 });
