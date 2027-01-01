@@ -1,9 +1,9 @@
-// HTTP layer for the `media` InsForge function: POST { action, ...input } with the person's
+// HTTP layer for the `media` part of the API service: POST { action, ...input } with the person's
 // access token as a Bearer token. Runtime-neutral so it can be tested in Node.
 import { enforceLimit, RateLimitError, retryHeaders } from "../../lib/rate-limit";
 import { reportError } from "../../lib/telemetry";
 import { MediaError, mediaActions, type MediaDeps } from "../../lib/media/service";
-import type { SignedInUser } from "../../lib/insforge-admin";
+import type { SignedInUser } from "../../lib/access";
 
 export type HandlerDeps = MediaDeps & {
   userForToken: (token: string | null) => Promise<SignedInUser | null>;

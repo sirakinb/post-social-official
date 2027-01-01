@@ -7,7 +7,7 @@ import { track } from "@/components/analytics/identify";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { completePasswordReset, requestPasswordReset, resendEmailCode, signIn, signUp, startGoogleSignIn, verifyEmailCode, type FormState } from "./actions";
-import { PASSWORD_MIN_LENGTH, passwordProblem, type GoogleError } from "@/lib/insforge/auth-rules";
+import { PASSWORD_MIN_LENGTH, passwordProblem, type GoogleError } from "@/lib/sign-in/auth-rules";
 
 function Alert({ state }: { state: FormState }) {
   if (state.error) {

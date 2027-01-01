@@ -4,16 +4,14 @@
 // Needs the app_admin login (DATABASE_URL, or on AWS DATABASE_HOST, DATABASE_NAME and
 // DATABASE_PASSWORD). On AWS the rest arrive as one JSON object in SETTINGS_JSON.
 //
-// Who is signed in: with AUTH_SECRET set, this service runs sign-in itself (backend/lib/auth)
-// and checks its own sessions. Without it, tokens are checked with InsForge while
-// INSFORGE_BASE_URL is set. With neither, nobody can sign in through this service.
+// Who is signed in: with AUTH_SECRET set, this service runs sign-in (backend/lib/auth) and
+// checks its own sessions. Without it, nobody can sign in through this service.
 import "./lib/load-settings"; // first: spreads SETTINGS_JSON into the environment
 import { createServer } from "node:http";
 import pg from "pg";
 import { AUTH_PATH, createAuth, googleSignIn } from "./lib/auth/auth";
 import { composeCodeEmail, resendCodeSender } from "./lib/auth/emails";
 import { assertUtc, databaseAddress, poolConfig, poolSql } from "./lib/database";
-import { userForToken } from "./lib/insforge-admin";
 import { nodeListener } from "./lib/node-http";
 import { listOf, type Env } from "./lib/settings";
 import { createTelemetry, flushReports, reportError, setErrorReporter } from "./lib/telemetry";
@@ -66,11 +64,9 @@ const auth = authSecret && authPool
     })
   : null;
 
-const insforge = env("INSFORGE_BASE_URL");
-const signIn = auth ? "ours" : insforge ? "insforge" : "off";
 const service = createService({
   env,
-  base: { sql, userForToken: auth ? auth.userForToken : insforge ? (token) => userForToken(insforge, token) : async () => null },
+  base: { sql, userForToken: auth ? auth.userForToken : async () => null },
   ready: async () => (await sql("select 1 as ok", [])).length === 1,
   workerSilence: () => secondsSinceWorkerBeat(sql),
   ...(auth ? { auth: { path: AUTH_PATH, handler: auth.handler } } : {}),
@@ -108,4 +104,4 @@ process.on("SIGTERM", () => void stop("SIGTERM"));
 process.on("SIGINT", () => void stop("SIGINT"));
 
 const port = Number(env("PORT") ?? 8080);
-server.listen(port, () => log("api started", { port, environment: env("APP_ENV") ?? "dev", signIn }));
+server.listen(port, () => log("api started", { port, environment: env("APP_ENV") ?? "dev", signIn: auth ? "on" : "off" }));

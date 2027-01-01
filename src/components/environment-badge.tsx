@@ -13,16 +13,13 @@ export function resolveAppEnv(
   return nodeEnv === "production" ? "production" : "development";
 }
 
-// ownApiUrl: our own API's sign-in address when this deployment runs on it (SIGN_IN_URL, see
-// src/lib/sign-in/rules.ts). The badge then names that backend, not InsForge.
+// apiUrl: the API this deployment runs on (SIGN_IN_URL, see src/lib/sign-in/rules.ts).
 export function EnvironmentBadge({
   appEnv = resolveAppEnv(),
-  insforgeUrl = process.env.NEXT_PUBLIC_INSFORGE_URL,
-  ownApiUrl = ownSignInUrl(),
+  apiUrl = ownSignInUrl(),
 }: {
   appEnv?: string;
-  insforgeUrl?: string;
-  ownApiUrl?: string | null;
+  apiUrl?: string | null;
 }) {
   if (appEnv === "production") return null;
 
@@ -32,16 +29,7 @@ export function EnvironmentBadge({
       aria-label={`Environment: ${appEnv}`}
       className="fixed bottom-3 left-3 z-50 rounded-full bg-amber-400 px-3 py-1 font-mono text-xs font-semibold text-black shadow"
     >
-      {appEnv} · {ownApiUrl ? `AWS ${hostOf(ownApiUrl)}` : `InsForge ${hostOf(insforgeUrl)}`}
+      {appEnv} · {apiUrl ? `AWS ${new URL(apiUrl).host}` : "no backend set"}
     </div>
   );
-}
-
-function hostOf(url: string | undefined) {
-  if (!url) return "not set";
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
 }

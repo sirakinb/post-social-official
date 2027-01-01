@@ -3,11 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   check: { ok: true, client_name: "Claude", client_uri: null, redirect_host: "claude.ai", read_only: false } as Record<string, unknown>,
-  insforgeRows: [] as Array<{ role: string; workspace_id: string; workspaces: { name: string } }>,
 }));
-vi.mock("@/lib/insforge/server", () => ({
+vi.mock("@/lib/sign-in/current-user", () => ({
   currentUser: async () => ({ id: "u1", email: "ada@example.com" }),
-  insforgeServerClient: async () => ({ database: { from: () => ({ select: () => ({ eq: async () => ({ data: state.insforgeRows }) }) }) } }),
 }));
 vi.mock("@/lib/sign-in/session", () => ({ sessionToken: async () => "person-token", signedOutPath: async (next: string) => `/beta/login?next=${encodeURIComponent(next)}` }));
 vi.mock("next/navigation", () => ({
@@ -36,16 +34,13 @@ beforeEach(() => {
   provision = "creates";
   asked.length = 0;
   state.check = { ok: true, client_name: "Claude", client_uri: null, redirect_host: "claude.ai", read_only: false };
-  state.insforgeRows = [];
   vi.stubEnv("API_BASE_URL", "https://api.postsocial.test/api");
-  vi.stubEnv("PAGE_READS", "api");
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
     const { action } = JSON.parse(String(init.body)) as { action: string };
     asked.push(action);
     if (action === "my_workspaces") return new Response(JSON.stringify({ workspaces: mine }), { status: 200 });
     if (action === "provision_workspace" && provision === "creates") {
       mine = [FIRST];
-      state.insforgeRows = [{ role: "owner", workspace_id: FIRST.id, workspaces: { name: FIRST.name } }];
       return new Response(JSON.stringify({ workspace_id: FIRST.id }), { status: 200 });
     }
     return new Response(JSON.stringify({ error: { message: "Setting up your workspace failed. Try again." } }), { status: 500 });
@@ -62,13 +57,6 @@ describe("the screen an AI app sends people to", () => {
     expect(screen.getByRole("heading", { name: "Connect Claude to Post Social?" })).toBeInTheDocument();
     expect(screen.getByText("Allow Claude into Ada's workspace")).toBeInTheDocument();
     expect(asked).toEqual(["my_workspaces", "provision_workspace", "my_workspaces"]);
-  });
-
-  it("does the same while the pages still read workspaces from InsForge", async () => {
-    vi.stubEnv("PAGE_READS", "");
-    await page();
-    expect(screen.getByText("Allow Claude into Ada's workspace")).toBeInTheDocument();
-    expect(asked).toEqual(["provision_workspace"]);
   });
 
   it("creates nothing for someone who already has a workspace", async () => {

@@ -1,5 +1,5 @@
 // Error reports and a few product events, sent to PostHog over plain HTTPS so the same code
-// runs in the worker (Node) and the InsForge functions (Deno) without an SDK. Never throws,
+// runs in the API and the worker without an SDK. Never throws,
 // never blocks for long, and does nothing without a key (tests, local runs).
 //
 // Only what is needed to find a bug leaves: the error's type, message and stack, plus the
@@ -134,20 +134,4 @@ export function trackEvent(event: string, properties: Record<string, unknown> = 
 
 export async function flushReports() {
   await Promise.allSettled([...pending]);
-}
-
-// For a function's entry point: turn on reporting from its secrets, and make each request
-// wait for its error reports before answering.
-export function withReporting(service: string, env: (name: string) => string | undefined, handler: (request: Request) => Promise<Response>) {
-  setErrorReporter(createTelemetry({ key: env("POSTHOG_KEY"), host: env("POSTHOG_HOST"), service, environment: env("APP_ENV") ?? "dev" }));
-  return async (request: Request) => {
-    try {
-      return await handler(request);
-    } catch (error) {
-      reportError(error, { area: `${service} function` });
-      return new Response(JSON.stringify({ error: "Something went wrong on our side. Try again in a moment." }), { status: 500, headers: { "Content-Type": "application/json" } });
-    } finally {
-      await flushReports();
-    }
-  };
 }

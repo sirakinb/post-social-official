@@ -27,9 +27,9 @@ type Contact = {
 
 export default async function ContactsPage({ searchParams }: { searchParams: Promise<{ workspace?: string; account?: string; q?: string; tag?: string }> }) {
   const params = await searchParams;
-  const { workspace, client } = await loadViewer("/beta/inbox/contacts", params.workspace);
+  const { workspace } = await loadViewer("/beta/inbox/contacts", params.workspace);
   if (!workspace) return <p className="p-8 text-ps-muted">You are not a member of any workspace yet.</p>;
-  const { accounts, account } = await inboxAccounts(client, workspace.id, params.account);
+  const { accounts, account } = await inboxAccounts(workspace.id, params.account);
   const data = await callServer<{ contacts: Contact[] }>("contacts", { workspace_id: workspace.id, ...(account ? { account_id: account } : {}), search: params.q ?? "", tag: params.tag ?? "", limit: 100 });
   if (!data) notFound();
   const ws = inboxQuery(params.workspace, account);

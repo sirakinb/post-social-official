@@ -1,5 +1,5 @@
 // Runs our request handlers on Node's HTTP server. The handlers speak the web standard
-// (Request in, Response out), as they did as InsForge functions; this turns Node's request
+// (Request in, Response out); this turns Node's request
 // into a Request and writes the Response back. Node only.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";

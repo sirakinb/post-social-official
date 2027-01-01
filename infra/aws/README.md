@@ -3,8 +3,7 @@
 Post Social's AWS setup, written as code with the AWS CDK (TypeScript). Nothing in AWS is
 clicked together by hand: this folder describes it, and a deploy makes AWS match.
 
-Account `039612844713`, region `us-east-1` (Virginia). The plan and where we are in the move
-from InsForge: `tasks/aws-migration.md`. What runs where today: `infra/README.md`.
+Account `039612844713`, region `us-east-1` (Virginia). What runs where today: `infra/README.md`.
 
 **No secrets live here.** Settings are created empty and filled in by hand in AWS.
 
@@ -16,7 +15,7 @@ from InsForge: `tasks/aws-migration.md`. What runs where today: `infra/README.md
 | `PostSocialEdge` | One public load balancer shared by dev and prod, and the HTTPS certificate for `api.postsocial.xyz` and `api-dev.postsocial.xyz` | About $25 a month |
 | `PostSocialData-dev` | Dev's Postgres 15 database (private, encrypted), the firewall groups for its API and worker, its settings (`postsocial/dev/api`, `postsocial/dev/worker`), the keys made inside AWS (database logins, the sign-in key) and logs | About $17 a month |
 | `PostSocialData-prod` | The same for prod, with deletion protection and 7 days of automatic backups | About $16 a month |
-| `PostSocialServices-dev` | Dev's API (1 container behind the load balancer at `api-dev.postsocial.xyz`), its worker (running since 2026-11-26, when dev's website moved to this backend), the migration task, the task that fills the database from InsForge, and what dev's GitHub role may roll out | About $23 a month |
+| `PostSocialServices-dev` | Dev's API (1 container behind the load balancer at `api-dev.postsocial.xyz`), its worker (running since 2026-11-26, when dev's website moved to this backend), the migration task, and what dev's GitHub role may roll out | About $23 a month |
 | `PostSocialServices-prod` | The same for prod: 2 API containers at `api.postsocial.xyz` and a larger worker (created 2026-11-26; prod has lived here since its cutover that evening) | About $40 a month |
 | `PostSocialBackup-prod` | The nightly backup of prod's database: a task that dumps it inside the network and uploads the file to the backup bucket, the nightly schedule that starts it, a topic that gets a message when a run fails, and the right for the `postsocial-github-backup` role to start a run by hand | Cents a month |
 | `PostSocialUptime-prod` | The uptime check: a small function that asks prod's website, API and worker every minute, and three alarms (`postsocial-prod-website-down`, `-api-down`, `-worker-down`) that send to the alerts topic after three bad minutes in a row, and again on recovery | About $1 a month |
@@ -118,8 +117,8 @@ The services stack starts containers, so it needs images to start and settings t
 
 1. Deploy the shared and data stacks from this branch (adds the app login's password and
    lets the GitHub role record a build): `npx cdk deploy PostSocialFoundation PostSocialEdge PostSocialData-dev --profile postsocial`.
-2. Fill in the settings: `node scripts/aws-copy-settings.mjs dev --dry-run`, read the list of
-   names, then run it without `--dry-run`. Values go from InsForge to AWS without being shown.
+2. Fill in the settings by hand in Secrets Manager (`postsocial/<env>/api` and `/worker`); the
+   names are in `infra/README.md`.
 3. Turn the deploy on (repository variable `AWS_DEV_DEPLOY` = `on`) and let it run once on
    `dev`. With no services yet it pushes the images and records the build, nothing else.
 4. `npx cdk deploy PostSocialServices-dev --exclusively --profile postsocial`. The API starts
@@ -133,40 +132,8 @@ After that every push to `dev` that touches the backend deploys by itself
 
 Prod's services were brought up the same way on 2026-11-26, with two differences: the first
 build was recorded and rolled out by hand (the build dev had tested), and its deploys come
-from the release workflow (`.github/workflows/release.yml`), switched by two repository
-variables. `AWS_PROD_DEPLOY=on` makes a release also roll out AWS prod. `PROD_BACKEND=aws`,
-set at the cutover, makes it skip InsForge's database, functions and worker, so a release
-can never start InsForge's worker again next to ours.
-
-### Filling an environment's database from InsForge
-
-`node scripts/aws-copy-database.mjs dev`, from the main checkout, signed in to AWS as the
-`postsocial` profile. It checks InsForge and the build on AWS have the same migrations, stops
-the AWS services, runs the task `postsocial-dev-copy` inside the network
-(`database/copy-from-insforge.sh`: everything in `public`, the people in `auth.users` and
-their Google links), records the migrations as applied, and starts the API again. InsForge is
-only read. The copy is one transaction: a run that fails leaves the AWS database as it was.
-
-- **It refuses a database that already holds people** unless you add `--replace`, which
-  swaps everything there for a fresh copy.
-- **It refuses an environment whose worker runs on AWS.** That environment lives on AWS
-  now, and a copy would put InsForge's old data over the real one. Dev is in that state
-  since 2026-11-26, so dev is not copied again.
-- **InsForge's database address** reaches the task through the secret
-  `postsocial/<env>/insforge-address`, which the script creates for the run and deletes
-  when it ends, with no recovery copy. It is never printed or written to a file.
-- **The worker stays stopped afterwards.** Two workers on copies of the same data would both
-  renew the same platform tokens and publish the same posts. An environment's AWS worker
-  starts (`workerTasks` in `lib/config.ts`) only once its InsForge worker is stopped for good.
-- **What is left behind:** InsForge's own tables (its sign-in settings, storage, logs), its
-  default of giving every new table to everyone signed in, and the tokens Google returned at
-  past sign-ins. `auth.user_providers` comes along only for `database/migrate-auth.sql`, which carries its
-  rows over and removes it.
-- **Prod** is copied at its cutover, and was copied once before as a rehearsal (2026-11-26,
-  with its AWS worker off and nothing pointing at it). The cutover copy needs `--replace`.
-
-To try a change to the copy on your machine: `npm run db:local`, then run
-`database/copy-from-insforge.sh` in a `postgres:15` container against it.
+from the release workflow (`.github/workflows/release.yml`), switched on by the repository
+variable `AWS_PROD_DEPLOY=on`.
 
 ### Rotating the app login's password
 

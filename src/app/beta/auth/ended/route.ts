@@ -2,15 +2,14 @@
 // only; see signedOutPath). Clears the cookie and goes on to the sign-in page. It checks
 // the session itself first, so a link to this address can't sign anyone out.
 import { NextResponse, type NextRequest } from "next/server";
-import { BETA_LOGIN, safeNextPath } from "@/lib/insforge/auth-rules";
+import { BETA_LOGIN, safeNextPath } from "@/lib/sign-in/auth-rules";
 import { ownSession } from "@/lib/sign-in/ours";
-import { ownSignInUrl, SESSION_COOKIE } from "@/lib/sign-in/rules";
+import { SESSION_COOKIE } from "@/lib/sign-in/rules";
 
 export async function GET(request: NextRequest) {
   const next = safeNextPath(request.nextUrl.searchParams.get("next"));
   const login = new URL(BETA_LOGIN, request.url);
   login.searchParams.set("next", next);
-  if (!ownSignInUrl()) return NextResponse.redirect(login);
 
   const session = await ownSession();
   if (session.state === "signed-in") return NextResponse.redirect(new URL(next, request.url));

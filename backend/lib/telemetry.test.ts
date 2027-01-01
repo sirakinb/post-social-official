@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createTelemetry, flushReports, parseStack, reportError, scrub, setErrorReporter, trackEvent, withReporting } from "./telemetry";
+import { createTelemetry, flushReports, parseStack, reportError, scrub, setErrorReporter, trackEvent } from "./telemetry";
 
 describe("scrub", () => {
   it("removes tokens and keys from messages", () => {
@@ -52,32 +52,7 @@ describe("createTelemetry", () => {
   });
 });
 
-describe("function reporting", () => {
-  it("reports unexpected errors and waits for them before answering", async () => {
-    const sent: string[] = [];
-    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
-      await new Promise((r) => setTimeout(r, 20));
-      sent.push(JSON.parse(String(init.body)).properties.area);
-      return new Response("ok");
-    });
-    vi.stubGlobal("fetch", fetchImpl);
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const env = (name: string) => ({ POSTHOG_KEY: "phc_test", APP_ENV: "prod" })[name];
-    const handler = withReporting("api", env, async (request) => {
-      if (request.url.endsWith("/boom")) throw new Error("boom");
-      reportError(new Error("handled but unexpected"), { area: "api" });
-      return new Response("fine");
-    });
-    expect(await (await handler(new Request("https://fn/ok"))).text()).toBe("fine");
-    expect(sent).toEqual(["api"]); // already delivered when the response came back
-    const crashed = await handler(new Request("https://fn/boom"));
-    expect(crashed.status).toBe(500);
-    expect(sent).toEqual(["api", "api function"]);
-    setErrorReporter(null);
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
-
+describe("waiting for reports", () => {
   it("sends product events credited to the person, and waits for them", async () => {
     const bodies: Array<{ event: string; distinct_id: string; properties: Record<string, unknown> }> = [];
     const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {

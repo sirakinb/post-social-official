@@ -1,8 +1,7 @@
 # Infrastructure
 
 What Post Social runs on today. Since 2026-11-26 the backend runs on AWS (account
-039612844713, us-east-1); the website stays on Vercel. `docker-compose.yml` here describes
-the same services in one file; it is a description, not our deploy path. How we deploy:
+039612844713, us-east-1); the website stays on Vercel. How we deploy:
 `docs/environments.md`. How the code fits together: `docs/architecture.md`.
 
 The AWS setup itself, as code: `infra/aws/` (its README lists every stack and what it costs).
@@ -31,10 +30,8 @@ The AWS setup itself, as code: `infra/aws/` (its README lists every stack and wh
 Two environments, prod and dev, each with its own database, API, worker and settings. They
 share the load balancer and the image registry, nothing else.
 
-**InsForge**, where all of this ran until the move, is kept as the way back until about
-2026-12-10: prod's database and functions are untouched and idle, and its workers are
-deleted. After that it is wound down and its code leaves the repo. Feature-branch previews
-of the website still read InsForge dev until then.
+Feature-branch previews of the website use dev's API and database. The backends from before the
+move are out of the code (PEN-167) and wait to be switched off (PEN-168).
 
 ## Worker schedule
 
@@ -61,15 +58,15 @@ hosts without anything changing for a platform. The full list of paths:
 
 | Platform | What is registered | Points at | Changing it |
 |---|---|---|---|
-| Meta (Facebook, Instagram, Threads) | OAuth redirect URLs, webhook URL, data-deletion and deauthorize URLs | `www.postsocial.xyz` (`/oauth/.../callback`, `/meta/webhooks`); the data-deletion and deauthorize URLs still hold an old address, to fix at the wind-down | Editable in the dashboard, no review |
+| Meta (Facebook, Instagram, Threads) | OAuth redirect URLs, webhook URL, data-deletion and deauthorize URLs | `www.postsocial.xyz` (`/oauth/.../callback`, `/meta/webhooks`, `/meta/data-deletion`, `/meta/deauthorize`; the last two since 2026-11-26) | Editable in the dashboard, no review |
 | TikTok | Login Kit redirect URIs | `www.postsocial.xyz/oauth/tiktok/callback` (approved Nov 20, 2026) | Needs a TikTok revision review |
 | Google (YouTube, and Continue with Google) | OAuth redirect URIs | `www.postsocial.xyz/oauth/youtube/callback` and `/beta/auth/google` (plus the same on `dev.`) | Editable, no review |
 | LinkedIn, X | OAuth redirect URLs | `www.postsocial.xyz/oauth/.../callback` | Editable, no review |
 | Bluesky | Client id (a URL to our client metadata) | `www.postsocial.xyz/oauth/bluesky/client-metadata.json` | Changing it makes every Bluesky user reconnect |
 | Stripe | Webhook endpoint | `www.postsocial.xyz/stripe/webhook` | Editable, no review |
 
-The old InsForge and Convex addresses are still listed beside these in some dashboards;
-they are removed at the wind-down.
+Older addresses (`insforge.app`, `convex.site`) are still listed beside these in some
+dashboards; PEN-168 removes them.
 
 ## Settings (names only)
 

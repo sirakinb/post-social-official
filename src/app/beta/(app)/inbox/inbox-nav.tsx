@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { callServer } from "@/lib/beta/workspace";
-import { pageReadsViaApi } from "@/lib/sign-in/rules";
 import { cn } from "@/lib/utils";
 import { AccountPicker } from "./account-picker";
 import type { AccountOption } from "./automations/types";
@@ -13,16 +12,12 @@ const TABS = [
 ] as const;
 export type InboxTab = (typeof TABS)[number]["id"];
 
-type Client = Awaited<ReturnType<typeof import("@/lib/beta/workspace").loadViewer>>["client"];
-
 // The workspace's Instagram accounts, Facebook Pages, Threads accounts, LinkedIn Pages and YouTube channels, and the one picked in ?account= (null means all of them).
-export async function inboxAccounts(client: Client, workspaceId: string, picked?: string) {
-  const data = pageReadsViaApi()
-    ? ((await callServer<{ accounts: Array<AccountOption & { external_account_id: string }> }>("inbox_accounts", { workspace_id: workspaceId }))?.accounts ?? [])
-    : (await client.database.from("connected_accounts").select("id, platform, handle, display_name, external_account_id").eq("workspace_id", workspaceId).in("platform", ["instagram", "facebook", "threads", "linkedin"]).neq("health", "disconnected").order("display_name")).data;
+export async function inboxAccounts(workspaceId: string, picked?: string) {
+  const data = (await callServer<{ accounts: Array<AccountOption & { external_account_id: string }> }>("inbox_accounts", { workspace_id: workspaceId }))?.accounts ?? [];
   // LinkedIn: Company Pages only (their comments); a member profile has no inbox. YouTube
-  // channels come from the API only, where they allowed managing comments.
-  const accounts = ((data ?? []) as Array<AccountOption & { external_account_id: string }>)
+  // channels are listed where they allowed managing comments.
+  const accounts = data
     .filter((a) => a.platform !== "linkedin" || a.external_account_id.startsWith("organization:"))
     .map(({ external_account_id: _, ...a }) => a as AccountOption);
   return { accounts, account: accounts.some((a) => a.id === picked) ? picked! : null };

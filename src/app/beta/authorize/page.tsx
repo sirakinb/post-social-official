@@ -1,9 +1,8 @@
 import { redirect } from "next/navigation";
 import { Brand } from "@/components/brand";
 import { myWorkspaces, withFirstWorkspace } from "@/lib/beta/workspace";
-import { pageReadsViaApi } from "@/lib/sign-in/rules";
 import { signedOutPath } from "@/lib/sign-in/session";
-import { currentUser, insforgeServerClient } from "@/lib/insforge/server";
+import { currentUser } from "@/lib/sign-in/current-user";
 import { withSupport } from "../../../../backend/lib/support";
 import { checkRequest, type AuthorizeParams } from "./actions";
 import { ConsentForm } from "./consent-form";
@@ -12,14 +11,6 @@ export const metadata = { title: "Connect an app · Post Social" };
 
 // Shown only when creating the person's first workspace failed: reloading tries again.
 const NO_WORKSPACE = withSupport("Post Social couldn't set up your workspace, so there is nothing to connect yet. Reload this page to try again.");
-
-type Membership = { role: string; workspace_id: string; workspaces: { name: string } | null };
-
-async function insforgeWorkspaces(userId: string) {
-  const client = await insforgeServerClient();
-  const { data } = await client.database.from("workspace_members").select("role, workspace_id, workspaces(name)").eq("user_id", userId);
-  return ((data ?? []) as unknown as Membership[]).map((m) => ({ id: m.workspace_id, name: m.workspaces?.name ?? "Workspace", role: m.role }));
-}
 
 // The consent screen AI apps send people to (OAuth authorization endpoint).
 export default async function AuthorizePage({ searchParams }: { searchParams: Promise<AuthorizeParams> }) {
@@ -33,7 +24,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
   const check = await checkRequest(params);
   if (check.ok && "redirect" in check) redirect(check.redirect);
 
-  const readWorkspaces = async () => (pageReadsViaApi() ? (await myWorkspaces()).map((w) => ({ id: w.id, name: w.name, role: w.role })) : insforgeWorkspaces(user.id));
+  const readWorkspaces = async () => (await myWorkspaces()).map((w) => ({ id: w.id, name: w.name, role: w.role }));
   // Someone an AI app sends here before they have ever opened Post Social has a login but no
   // workspace. Theirs is created now, as the app does on first open, so there is one to connect.
   const workspaces = check.ok ? await withFirstWorkspace(readWorkspaces) : [];

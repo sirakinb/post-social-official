@@ -1,9 +1,9 @@
 // Applies the SQL files in migrations/ to a plain Postgres database (AWS RDS, or a local
 // one), in name order, each in its own transaction, and remembers which ones are done in
-// app_meta.migrations. On InsForge its own CLI does this; the files are the same.
+// app_meta.migrations.
 //
 // Run as the database's owner login. Each file runs as project_admin, so what it creates is
-// owned by project_admin, as on InsForge (database/bootstrap.sql explains the roles).
+// owned by project_admin (database/bootstrap.sql explains the roles).
 import type { Queryable } from "./database";
 
 export type MigrationFile = { version: string; name: string; sql: string };

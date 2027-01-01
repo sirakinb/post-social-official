@@ -21,10 +21,10 @@ const BY: Record<string, string> = { automation: "Automation", person: "You", ag
 
 export default async function MessagesPage({ searchParams }: { searchParams: Promise<{ workspace?: string; account?: string; c?: string; status?: string }> }) {
   const params = await searchParams;
-  const { workspace, client } = await loadViewer("/beta/inbox/messages", params.workspace);
+  const { workspace } = await loadViewer("/beta/inbox/messages", params.workspace);
   if (!workspace) return <p className="p-8 text-ps-muted">You are not a member of any workspace yet.</p>;
   const status = params.status === "done" || params.status === "archived" ? params.status : "open";
-  const { accounts, account } = await inboxAccounts(client, workspace.id, params.account);
+  const { accounts, account } = await inboxAccounts(workspace.id, params.account);
   const list = await callServer<{ conversations: Conversation[] }>("conversations", { workspace_id: workspace.id, status, ...(account ? { account_id: account } : {}) });
   if (!list) notFound();
   const selectedId = params.c ?? list.conversations[0]?.id;

@@ -1,4 +1,4 @@
-import { googleErrorMessage, isGoogleError, signupOpen } from "@/lib/insforge/auth-rules";
+import { googleErrorMessage, isGoogleError, signupOpen } from "@/lib/sign-in/auth-rules";
 import { googleSignInOn } from "@/lib/sign-in/rules";
 import { AuthCard } from "../auth-card";
 import { GoogleButton, GoogleFailureNote, OrDivider, SignInForm } from "../forms";

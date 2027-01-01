@@ -2,16 +2,12 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { createServerClient } from "@insforge/sdk/ssr";
-import { insforgeAuthActions } from "@/lib/insforge/server";
 import {
   BETA_HOME,
   BETA_LOGIN,
   GOOGLE_TRIPS_COOKIE,
   googleFailedPath,
   needsEmailVerification,
-  OAUTH_CALLBACK,
-  OAUTH_VERIFIER_COOKIE,
   passwordProblem,
   resetErrorMessage,
   safeNextPath,
@@ -20,14 +16,12 @@ import {
   signUpFailureLog,
   signupOpen,
   verifyErrorMessage,
-} from "@/lib/insforge/auth-rules";
+} from "@/lib/sign-in/auth-rules";
 import { checkAuthLimit, recordAuthFailure } from "@/lib/security/limits";
 import * as own from "@/lib/sign-in/ours";
-import { addGoogleTrip, GOOGLE_TRIPS_SECONDS, googleFailureLog, googleSignInOn, ownSignInUrl } from "@/lib/sign-in/rules";
+import { addGoogleTrip, GOOGLE_TRIPS_SECONDS, googleFailureLog, googleSignInOn } from "@/lib/sign-in/rules";
 
-// Each action below does the same thing with whichever sign-in this environment uses:
-// InsForge's, or our own API's when SIGN_IN_URL is set (src/lib/sign-in/rules.ts). The
-// limits, the messages and the screens are the same either way.
+// Every action here asks our own API's sign-in (src/lib/sign-in/ours.ts).
 
 // codeRejected: the email code didn't work. The backend says the same for a typo and an expired
 // code, so the form words it by how long ago the code was sent.
@@ -46,7 +40,7 @@ export async function signIn(_previous: FormState, formData: FormData): Promise<
   const limit = await checkAuthLimit("signin", email);
   if (limit.blocked) return { error: limit.blocked };
 
-  const { signedIn, error } = ownSignInUrl() ? await own.signInWithPassword(email, password) : await insforgeSignIn(email, password);
+  const { signedIn, error } = await own.signInWithPassword(email, password);
   if (needsEmailVerification(error)) return sendVerificationCode(email);
   if (error || !signedIn) {
     if (wrongAnswer(error)) await recordAuthFailure("signin", email);
@@ -54,12 +48,6 @@ export async function signIn(_previous: FormState, formData: FormData): Promise<
   }
 
   redirect(safeNextPath(field(formData, "next")));
-}
-
-async function insforgeSignIn(email: string, password: string) {
-  const auth = await insforgeAuthActions();
-  const { data, error } = await auth.signInWithPassword({ email, password });
-  return { signedIn: Boolean(data?.user), error };
 }
 
 // A wrong password or code (not the service being busy or down).
@@ -75,7 +63,7 @@ async function sendVerificationCode(email: string): Promise<FormState> {
   const limit = await checkAuthLimit("reset_request", email);
   if (limit.blocked) return { error: limit.blocked };
   if (limit.send) {
-    const { error } = ownSignInUrl() ? await own.sendVerificationCode(email) : await createServerClient().auth.resendVerificationEmail({ email });
+    const { error } = await own.sendVerificationCode(email);
     if (error && error.statusCode !== undefined && (error.statusCode === 429 || error.statusCode >= 500)) {
       return { error: verifyErrorMessage(error) ?? undefined };
     }
@@ -105,7 +93,7 @@ async function checkEmailCode(_previous: FormState, formData: FormData): Promise
   const limit = await checkAuthLimit("reset_complete", email);
   if (limit.blocked) return { step: "verify", email, error: limit.blocked };
 
-  const { signedIn, error } = ownSignInUrl() ? await own.verifyEmail(email, code) : await insforgeVerifyEmail(email, code);
+  const { signedIn, error } = await own.verifyEmail(email, code);
   if (error?.statusCode === 400 || (!error && !signedIn)) {
     await recordAuthFailure("reset_complete", email);
     return { step: "verify", email, codeRejected: true };
@@ -113,12 +101,6 @@ async function checkEmailCode(_previous: FormState, formData: FormData): Promise
   if (error || !signedIn) return { step: "verify", email, error: verifyErrorMessage(error) ?? undefined };
 
   redirect(safeNextPath(field(formData, "next")));
-}
-
-async function insforgeVerifyEmail(email: string, code: string) {
-  const auth = await insforgeAuthActions();
-  const { data, error } = await auth.verifyEmail({ email, otp: code });
-  return { signedIn: Boolean(data?.user), error };
 }
 
 // Open sign-up with an email and password. The workspace is created on the first visit to
@@ -134,86 +116,61 @@ export async function signUp(_previous: FormState, formData: FormData): Promise<
   const limit = await checkAuthLimit("signup", email);
   if (limit.blocked) return { error: limit.blocked };
 
-  // Our own sign-in always asks for the emailed code before anyone is signed in.
-  const { data, error } = ownSignInUrl() ? { data: null, error: (await own.signUp(email, password, name)).error } : await (await insforgeAuthActions()).signUp({ email, password, name });
+  // Sign-up always asks for the emailed code before anyone is signed in.
+  const { error } = await own.signUp(email, password, name);
   if (error) {
     // Status and error code only, so a rejected site key or an outage shows up in the logs
     // without recording who tried to sign up.
     console.warn(signUpFailureLog(error));
     return { error: signUpErrorMessage(error) ?? undefined };
   }
-  if (!data?.user || (data as { requireEmailVerification?: boolean }).requireEmailVerification) {
-    return { step: "verify", email, notice: `We sent a code to ${email}. Enter it to finish creating your account.`, sentAt: Date.now() };
-  }
-  redirect(safeNextPath(field(formData, "next")));
+  return { step: "verify", email, notice: `We sent a code to ${email}. Enter it to finish creating your account.`, sentAt: Date.now() };
 }
 
 // Google sign-in (and sign-up for a new email, while sign-up is open).
 //
-// With our own sign-in: the API makes the Google address (with a PKCE challenge it keeps
+// The API makes the Google address (with a PKCE challenge it keeps
 // itself), and the trip's state waits in a short-lived httpOnly cookie on this browser, so
 // the page Google returns to (GOOGLE_CALLBACK) only finishes a trip this browser started.
 // Trips add up in that cookie: a second press doesn't undo the first.
-//
-// On InsForge (button hidden): the PKCE verifier waits in a cookie for OAUTH_CALLBACK.
 export async function startGoogleSignIn(formData: FormData) {
   const requestHeaders = await headers();
   const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host");
   const proto = requestHeaders.get("x-forwarded-proto") ?? (host?.startsWith("localhost") ? "http" : "https");
   const next = safeNextPath(field(formData, "next"));
 
-  if (ownSignInUrl()) {
-    if (!googleSignInOn() || !host) redirect(BETA_LOGIN);
-    // Each start is remembered on the API for ten minutes, so starts are limited per
-    // network like any other sign-in try (no email is known yet).
-    const limit = await checkAuthLimit("signin", "");
-    if (limit.blocked) {
-      console.warn(googleFailureLog("too_many_attempts"));
-      redirect(googleFailedPath("google-wait", next));
-    }
-    const started = await own.startGoogle(`${proto}://${host}`, signupOpen());
-    if (!started) {
-      console.warn(googleFailureLog("not_started"));
-      redirect(googleFailedPath("google", next));
-    }
-    const jar = await cookies();
-    jar.set(GOOGLE_TRIPS_COOKIE, addGoogleTrip(jar.get(GOOGLE_TRIPS_COOKIE)?.value, { state: started.state, next }), {
-      httpOnly: true,
-      secure: proto === "https",
-      // Google's return is a top-level visit, which "lax" cookies go along with.
-      sameSite: "lax",
-      // Read back here on a second press, and on the page Google returns to.
-      path: BETA_HOME,
-      maxAge: GOOGLE_TRIPS_SECONDS,
-    });
-    redirect(started.url);
+  if (!googleSignInOn() || !host) redirect(BETA_LOGIN);
+  // Each start is remembered on the API for ten minutes, so starts are limited per
+  // network like any other sign-in try (no email is known yet).
+  const limit = await checkAuthLimit("signin", "");
+  if (limit.blocked) {
+    console.warn(googleFailureLog("too_many_attempts"));
+    redirect(googleFailedPath("google-wait", next));
   }
-
-  // Google sign-in through InsForge (its button is hidden).
-  if (!signupOpen()) redirect(BETA_LOGIN);
-  const callback = new URL(OAUTH_CALLBACK, `${proto}://${host}`);
-  if (next !== "/beta") callback.searchParams.set("next", next);
-
-  const auth = await insforgeAuthActions();
-  const { data, error } = await auth.signInWithOAuth("google", { redirectTo: callback.toString(), skipBrowserRedirect: true });
-  if (error || !data?.url || !data.codeVerifier) redirect(`${BETA_LOGIN}?error=google`);
-  (await cookies()).set(OAUTH_VERIFIER_COOKIE, data.codeVerifier, {
+  const started = await own.startGoogle(`${proto}://${host}`, signupOpen());
+  if (!started) {
+    console.warn(googleFailureLog("not_started"));
+    redirect(googleFailedPath("google", next));
+  }
+  const jar = await cookies();
+  jar.set(GOOGLE_TRIPS_COOKIE, addGoogleTrip(jar.get(GOOGLE_TRIPS_COOKIE)?.value, { state: started.state, next }), {
     httpOnly: true,
     secure: proto === "https",
+    // Google's return is a top-level visit, which "lax" cookies go along with.
     sameSite: "lax",
-    path: OAUTH_CALLBACK,
-    maxAge: 600,
+    // Read back here on a second press, and on the page Google returns to.
+    path: BETA_HOME,
+    maxAge: GOOGLE_TRIPS_SECONDS,
   });
-  redirect(data.url);
+  redirect(started.url);
 }
 
 export async function signOut() {
-  if (ownSignInUrl()) await own.signOut();
-  else await (await insforgeAuthActions()).signOut();
+  await own.signOut();
   redirect(BETA_LOGIN);
 }
 
-// Password reset uses a one-time code sent by email (reset_password_method = "code").
+// Password reset uses a one-time code sent by email (backend/lib/auth).
 export async function requestPasswordReset(_previous: FormState, formData: FormData): Promise<FormState> {
   const email = field(formData, "email");
   if (!email) return { step: "request", error: "Enter the email you sign in with." };
@@ -223,7 +180,7 @@ export async function requestPasswordReset(_previous: FormState, formData: FormD
   // Too many reset emails for this address already: answer the same, send nothing more.
   if (!limit.send) return { step: "complete", email, notice: sent };
 
-  const { error } = ownSignInUrl() ? await own.sendResetCode(email) : await createServerClient().auth.sendResetPasswordEmail({ email });
+  const { error } = await own.sendResetCode(email);
   // Same answer whether or not the account exists, so the form cannot be used to find accounts.
   if (error && error.statusCode !== undefined && (error.statusCode === 429 || error.statusCode >= 500)) {
     return { step: "request", email, error: resetErrorMessage(error) ?? undefined };
@@ -245,31 +202,13 @@ export async function completePasswordReset(_previous: FormState, formData: Form
   const limit = await checkAuthLimit("reset_complete", email);
   if (limit.blocked) return { step: "complete", email, error: limit.blocked };
 
-  if (ownSignInUrl()) {
-    // One call checks the code and sets the password. It also ends every session the
-    // person had, so only this browser's cookie is left to clear.
-    const reset = await own.resetPassword(email, code, newPassword);
-    if (reset.error) {
-      if (reset.wrongCode) await recordAuthFailure("reset_complete", email);
-      return { step: "complete", email, error: resetErrorMessage(reset.error) ?? undefined };
-    }
-    await own.signOut();
-    redirect(`${BETA_LOGIN}?reset=done`);
-  }
-
-  const client = createServerClient();
-  const exchange = await client.auth.exchangeResetPasswordToken({ email, code });
-  if (exchange.error || !exchange.data?.token) {
-    if (wrongAnswer(exchange.error)) await recordAuthFailure("reset_complete", email);
-    return { step: "complete", email, error: resetErrorMessage(exchange.error ?? { statusCode: 400 }) ?? undefined };
-  }
-  const reset = await client.auth.resetPassword({ newPassword, otp: exchange.data.token });
+  // One call checks the code and sets the password. It also ends every session the
+  // person had, so only this browser's cookie is left to clear.
+  const reset = await own.resetPassword(email, code, newPassword);
   if (reset.error) {
+    if (reset.wrongCode) await recordAuthFailure("reset_complete", email);
     return { step: "complete", email, error: resetErrorMessage(reset.error) ?? undefined };
   }
-  // End any session in this browser so the person lands on the sign-in page and sees the
-  // confirmation, instead of being bounced into the app by the proxy.
-  const auth = await insforgeAuthActions();
-  await auth.signOut();
+  await own.signOut();
   redirect(`${BETA_LOGIN}?reset=done`);
 }
