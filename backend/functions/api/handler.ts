@@ -1,4 +1,4 @@
-// HTTP layer for the `api` InsForge function:
+// HTTP layer for the `api` part of the API service:
 //   /v1/...            REST API (Authorization: Bearer <API key or OAuth access token>)
 //   /v1/openapi.json   the API description (public)
 //   /mcp               MCP server (streamable HTTP), same credentials (the tool list alone is public)
@@ -17,7 +17,7 @@ import { handleMcp, toolListWithoutSignIn } from "../../lib/api/mcp";
 import { openApiDocument } from "../../lib/api/openapi";
 import { bodyInput, describeError, errorBody, handleRest } from "../../lib/api/rest";
 import { availableOperations, type ApiDeps } from "../../lib/api/operations";
-import type { SignedInUser } from "../../lib/insforge-admin";
+import type { SignedInUser } from "../../lib/access";
 import { trimTrailingSlashes } from "../../lib/text";
 import {
   authorizationServerMetadata,

@@ -2,9 +2,8 @@
 //
 // The statements the admin account script runs (scripts/lib/accounts.ts), on a plain
 // Postgres: `npm run test:pg`. Each sets up a person's workspace in one go, or not at all.
-// The script's own call to make the sign-in is not covered here: that part talks to InsForge.
 import { afterAll, describe, expect, it } from "vitest";
-import { ownerSetupSql, reviewerSetupSql } from "../../scripts/lib/accounts";
+import { ownerSetupSql, reviewerSetupSql } from "./accounts";
 import { localDatabase, pgTestsEnabled, uniqueSuffix, type Owner } from "./local-database";
 
 describe.skipIf(!pgTestsEnabled)("account script on plain Postgres (US-012)", () => {
@@ -62,11 +61,11 @@ describe.skipIf(!pgTestsEnabled)("account script on plain Postgres (US-012)", ()
         [stray],
       ))[0];
 
-    const duplicate = ownerSetupSql(stray, { role: "owner", email: "dup@postsocial.test", displayName: "Dup", password: "", workspaceName: "Whatever", workspaceSlug: owner.workspaceSlug });
+    const duplicate = ownerSetupSql(stray, { role: "owner", email: "dup@postsocial.test", displayName: "Dup", workspaceName: "Whatever", workspaceSlug: owner.workspaceSlug });
     await expect(sql(duplicate.query, duplicate.params)).rejects.toMatchObject({ code: "23505" });
     expect(await counts()).toEqual({ members: 0, actors: 0, workspaces: 0 });
 
-    const unknown = reviewerSetupSql(stray, { role: "reviewer", email: "none@postsocial.test", displayName: "None", password: "", workspaceSlug: `missing-${suffix}` });
+    const unknown = reviewerSetupSql(stray, { role: "reviewer", email: "none@postsocial.test", displayName: "None", workspaceSlug: `missing-${suffix}` });
     expect(await sql(unknown.query, unknown.params)).toEqual([]);
     expect(await counts()).toEqual({ members: 0, actors: 0, workspaces: 0 });
   });

@@ -116,7 +116,7 @@ describe("the page Google sends people back to", () => {
     }
   });
 
-  it("does nothing on InsForge's sign-in, or with Google switched off", async () => {
+  it("does nothing without a sign-in address, or with Google switched off", async () => {
     vi.stubEnv("SIGN_IN_URL", "");
     expect(landing(await visit("?code=c&state=trip-1", trips(["trip-1"])))[1]).toBe("google");
     vi.stubEnv("SIGN_IN_URL", "https://api.postsocial.test/auth");

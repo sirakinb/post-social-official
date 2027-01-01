@@ -1,5 +1,5 @@
-// HTTP layer for the `connections` InsForge function, served on the function host so each
-// path is stable for platform dashboards:
+// HTTP layer for the `connections` part of the API service, at addresses that stay the same
+// path by path for platform dashboards:
 //   POST /start                         { workspace_id, platform, return_to } -> { url }
 //   POST /disconnect                    { account_id }
 //   POST /profiles/create               { workspace_id, name, description?, color?, timezone? }
@@ -21,7 +21,7 @@
 import { ApiError, type Caller } from "../../lib/access";
 import { accountLimitMessage } from "../../lib/billing";
 import { trimTrailingSlashes } from "../../lib/text";
-import type { SignedInUser } from "../../lib/insforge-admin";
+import type { SignedInUser } from "../../lib/access";
 import { callbackUrl, chooseAccounts, completeConnection, disconnectAccount, finishingOrigin, isPlatform, pendingChoices, startConnection, type ConnectionDeps } from "../../lib/connections/service";
 import { deletionStatus, handleDataDeletion, handleDeauthorize } from "../../lib/connections/meta-deletion";
 import { createProfile, deleteProfile, moveAccount, setTiktokDelivery, updateProfile } from "../../lib/connections/profiles";

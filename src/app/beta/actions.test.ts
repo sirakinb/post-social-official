@@ -1,7 +1,6 @@
 // @vitest-environment node
 //
-// The sign-in actions with our own sign-in switched on (SIGN_IN_URL). The forms, limits and
-// messages are the same as with InsForge; what differs is who is asked.
+// The sign-in actions: their forms, limits and messages, and what they ask the API.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const own = vi.hoisted(() => ({
@@ -15,13 +14,10 @@ const own = vi.hoisted(() => ({
   startGoogle: vi.fn(),
 }));
 const limits = vi.hoisted(() => ({ checkAuthLimit: vi.fn(), recordAuthFailure: vi.fn() }));
-const insforge = vi.hoisted(() => ({ used: vi.fn() }));
 // What the visitor's browser sent, and the cookies the action sets on it.
 const browser = vi.hoisted(() => ({ headers: new Map<string, string>(), setCookie: vi.fn(), cookies: new Map<string, string>() }));
 vi.mock("@/lib/sign-in/ours", () => own);
 vi.mock("@/lib/security/limits", () => limits);
-vi.mock("@/lib/insforge/server", () => ({ insforgeAuthActions: async () => insforge.used() }));
-vi.mock("@insforge/sdk/ssr", () => ({ createServerClient: () => insforge.used() }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ set: browser.setCookie, get: (name: string) => (browser.cookies.has(name) ? { name, value: browser.cookies.get(name) } : undefined) }), headers: async () => new Headers([...browser.headers]) }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
@@ -54,7 +50,6 @@ describe("signing in with our own sign-in", () => {
     own.signInWithPassword.mockResolvedValue({ signedIn: true, error: null });
     await expect(signIn({}, form({ email: "ada@example.com", password: "a-good-password-1", next: "/beta/calendar" }))).rejects.toThrow("REDIRECT /beta/calendar");
     expect(own.signInWithPassword).toHaveBeenCalledWith("ada@example.com", "a-good-password-1");
-    expect(insforge.used).not.toHaveBeenCalled();
   });
 
   it("checks the attempt limit first and asks nobody when it is used up", async () => {
@@ -127,7 +122,6 @@ describe("resetting a password with our own sign-in", () => {
     await expect(completePasswordReset({}, form({ email: "ada@example.com", code: "482913", password: "a-new-password-22" }))).rejects.toThrow("REDIRECT /beta/login?reset=done");
     expect(own.resetPassword).toHaveBeenCalledWith("ada@example.com", "482913", "a-new-password-22");
     expect(own.signOut).toHaveBeenCalled();
-    expect(insforge.used).not.toHaveBeenCalled();
   });
 
   it("counts a wrong code, and not a service problem", async () => {
@@ -144,7 +138,6 @@ describe("signing out and Google with our own sign-in", () => {
   it("ends the session and goes to the sign-in page", async () => {
     await expect(signOut()).rejects.toThrow("REDIRECT /beta/login");
     expect(own.signOut).toHaveBeenCalled();
-    expect(insforge.used).not.toHaveBeenCalled();
   });
 
   const GOOGLE = "https://accounts.google.com/o/oauth2/v2/auth?client_id=x&state=trip-1";
@@ -165,7 +158,6 @@ describe("signing out and Google with our own sign-in", () => {
     expect(name).toBe("ps_google_trips");
     expect(JSON.parse(value)).toEqual([{ state: "trip-1", next: "/beta/calendar" }]);
     expect(options).toEqual({ httpOnly: true, secure: true, sameSite: "lax", path: "/beta", maxAge: 1800 });
-    expect(insforge.used).not.toHaveBeenCalled();
   });
 
   it("signs existing people in but makes no new account while invite-only, and never lands off-site", async () => {
@@ -213,16 +205,5 @@ describe("signing out and Google with our own sign-in", () => {
     own.startGoogle.mockClear();
     await expect(startGoogleSignIn(form({}))).rejects.toThrow("REDIRECT /beta/login");
     expect(own.startGoogle).not.toHaveBeenCalled();
-    expect(insforge.used).not.toHaveBeenCalled();
-  });
-});
-
-describe("with the switch off", () => {
-  it("asks InsForge, as before", async () => {
-    vi.stubEnv("SIGN_IN_URL", "");
-    insforge.used.mockReturnValue({ signInWithPassword: async () => ({ data: { user: { id: "u1" } }, error: null }) });
-    await expect(signIn({}, form({ email: "ada@example.com", password: "a-good-password-1" }))).rejects.toThrow("REDIRECT /beta");
-    expect(insforge.used).toHaveBeenCalled();
-    expect(own.signInWithPassword).not.toHaveBeenCalled();
   });
 });

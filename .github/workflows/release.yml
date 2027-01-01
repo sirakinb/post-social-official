@@ -1,29 +1,18 @@
 # Release to production. Runs on every push to main (main only changes through the
 # "Release to production" PR, merged once Aki says ship it) and can be re-run by hand.
-# It does what used to be typed on Aki's Mac, in the same order:
-#   1. database: back up prod, then apply migrations already verified on dev (db:promote)
-#   2. InsForge functions: api, connections, media, posts
-#   3. the publishing worker
-#   4. the website (Vercel, production)
-#   5. checks that each part answers
-# The scripts skip their "Type 'prod'" prompts only here (POST_SOCIAL_RELEASE=prod on GitHub
-# Actions, ref main); everywhere else they still ask.
+# In order:
+#   1. the backend on AWS: build the API and worker images, apply the migrations, roll out
+#   2. the website (Vercel, production)
+#   3. checks that each part answers
 #
-# Prod's move to AWS, by two repository variables (Settings → Variables → Actions):
-#   AWS_PROD_DEPLOY = on    also builds the API and worker images and rolls them out on AWS
-#                           prod (api.postsocial.xyz), before anything else. Safe before the
-#                           cutover: nothing points at AWS prod and its worker is off.
-#   PROD_BACKEND    = aws   set at the cutover: prod lives on AWS, so steps 1 to 3 (InsForge's
-#                           database, functions and worker) are skipped. This matters most for
-#                           the worker: deploying InsForge's would start it again, and two
-#                           workers would publish the same posts and renew the same tokens.
+# AWS_PROD_DEPLOY (repository variable, Settings → Variables → Actions) must be "on". Without
+# the AWS job a release would change the website and leave the backend behind, so it stops.
 # The AWS job signs in as postsocial-github-deploy-prod through GitHub's own identity (no
 # stored keys); that role trusts only `main` and can only push images and roll prod's services.
 # This repository is public, so are these logs: the AWS steps print names and states only.
 #
 # Secrets (Settings → Secrets and variables → Actions), added by Aki:
-#   INSFORGE_USER_API_KEY  InsForge dashboard → Profile → API Keys (a uak_ key)
-#   VERCEL_TOKEN           Vercel → Account Settings → Tokens
+#   VERCEL_TOKEN  Vercel → Account Settings → Tokens
 # Optional: Settings → Environments → production → Required reviewers (Aki) adds an Approve
 # click on each run before anything is deployed.
 name: Release to production
@@ -42,16 +31,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  POST_SOCIAL_RELEASE: prod
-  INSFORGE_PROJECT_ID: 33078020-21bd-4dcc-b3b5-c8033c84a097
-  INSFORGE_ORG_ID: d27676cf-6600-4e47-9fdc-efef807ff6ce
-  INSFORGE_CLI: "@insforge/cli@0.2.8"
-  FLYCTL_VERSION: 0.4.111
   VERCEL_TEAM_ID: team_eEUXbDFXnVAXxi9YfyUl8lym
   VERCEL_PROJECT_ID: prj_Y1Fyu6SRy4vtGwsZekrqS1EC55R6
   GITHUB_REPO_ID: "1394110583"
   SITE_URL: https://www.postsocial.xyz
-  API_URL: https://syydd6ck.function2.insforge.app/api/v1/openapi.json
   AWS_REGION: us-east-1
   AWS_ROLE: arn:aws:iam::039612844713:role/postsocial-github-deploy-prod
   REGISTRY: 039612844713.dkr.ecr.us-east-1.amazonaws.com
@@ -135,10 +118,8 @@ jobs:
           python3 -c "import json; d=json.load(open('openapi.json')); n=sum(len(m) for m in d['paths'].values()); print(f'The API answers with {n} operations'); assert n > 0"
 
   release:
-    # After the AWS job when it runs; straight away when it is switched off. A failed AWS
-    # deploy stops the release before the website changes.
+    # After the AWS job. If that failed or was switched off, the website doesn't change.
     needs: aws
-    if: ${{ !cancelled() && (needs.aws.result == 'success' || needs.aws.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 60
@@ -152,71 +133,11 @@ jobs:
           cache: npm
       - run: npm ci
 
-      - name: Check the secrets are set
+      - name: Check the secret is set
         run: |
-          missing=""
-          [[ "$PROD_BACKEND" == "aws" || -n "$INSFORGE_USER_API_KEY" ]] || missing="$missing INSFORGE_USER_API_KEY"
-          [[ -n "$VERCEL_TOKEN" ]] || missing="$missing VERCEL_TOKEN"
-          if [[ -n "$missing" ]]; then echo "::error::Add these repository secrets first:$missing"; exit 1; fi
-          # Once prod lives on AWS, a release without the AWS job would change the website
-          # and leave the backend behind.
-          if [[ "$PROD_BACKEND" == "aws" && "$AWS_RESULT" != "success" ]]; then echo "::error::PROD_BACKEND is aws, so AWS_PROD_DEPLOY must be on."; exit 1; fi
+          [[ -n "$VERCEL_TOKEN" ]] || { echo "::error::Add the repository secret VERCEL_TOKEN first."; exit 1; }
         env:
-          INSFORGE_USER_API_KEY: ${{ secrets.INSFORGE_USER_API_KEY }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          PROD_BACKEND: ${{ vars.PROD_BACKEND }}
-          AWS_RESULT: ${{ needs.aws.result }}
-
-      - name: Install flyctl (the worker is built with it)
-        if: vars.PROD_BACKEND != 'aws'
-        run: |
-          curl -fsSL https://fly.io/install.sh | sh -s "$FLYCTL_VERSION"
-          echo "$HOME/.fly/bin" >> "$GITHUB_PATH"
-
-      - name: Sign in to InsForge and link the project
-        if: vars.PROD_BACKEND != 'aws'
-        run: |
-          npx -y "$INSFORGE_CLI" login --user-api-key "$INSFORGE_USER_API_KEY"
-          npx -y "$INSFORGE_CLI" link --project-id "$INSFORGE_PROJECT_ID" --org-id "$INSFORGE_ORG_ID"
-          # The scripts expect the dev branch linked by default and switch to prod themselves.
-          npx -y "$INSFORGE_CLI" branch switch dev
-        env:
-          INSFORGE_USER_API_KEY: ${{ secrets.INSFORGE_USER_API_KEY }}
-
-      - name: Database (back up prod, then apply migrations verified on dev)
-        if: vars.PROD_BACKEND != 'aws'
-        run: npm run db:promote
-
-      # InsForge's deploy command sometimes prints success and then never exits (on a Mac
-      # that's Ctrl+C). So each deploy runs in its own process group, counts as done once
-      # InsForge reports success, and is then stopped; no success in 4 minutes fails the run.
-      - name: Functions
-        if: vars.PROD_BACKEND != 'aws'
-        run: |
-          for fn in api connections media posts; do
-            echo "::group::$fn"
-            log=$(mktemp)
-            setsid npm run functions:deploy -- prod "$fn" > "$log" 2>&1 &
-            pid=$!
-            ok=""
-            for _ in $(seq 1 120); do
-              if grep -qE "Function \"$fn\" (updation|creation) success" "$log"; then ok=1; break; fi
-              kill -0 "$pid" 2>/dev/null || break
-              sleep 2
-            done
-            grep -qE "Function \"$fn\" (updation|creation) success" "$log" && ok=1
-            kill -- "-$pid" 2>/dev/null || true
-            sleep 2
-            cat "$log"
-            # Stopping it can cut off its own switch back to dev; put the link back on dev.
-            npx -y "$INSFORGE_CLI" branch switch dev >/dev/null 2>&1 || true
-            echo "::endgroup::"
-            [[ -n "$ok" ]] || { echo "::error::The $fn function didn't report a successful deploy."; exit 1; }
-          done
-
-      - name: Worker
-        if: vars.PROD_BACKEND != 'aws'
-        run: npm run worker:deploy -- prod
 
       - name: Website (Vercel production)
         run: |
@@ -242,10 +163,6 @@ jobs:
       - name: Check prod answers
         run: |
           curl -fsS --retry 3 --retry-delay 10 --max-time 20 -o /dev/null "$SITE_URL/"
-          # The backend prod lives on: InsForge's function, or our API on AWS after the cutover.
-          if [[ "$PROD_BACKEND" == "aws" ]]; then backend="$AWS_API_URL/readyz"; else backend="$API_URL"; fi
-          curl -fsS --retry 3 --retry-delay 10 --max-time 20 -o /dev/null "$backend"
+          curl -fsS --retry 3 --retry-delay 10 --max-time 20 -o /dev/null "$AWS_API_URL/readyz"
           curl -fsS --retry 3 --retry-delay 10 --max-time 20 -o /dev/null "$SITE_URL/api/v1/openapi.json"
           echo "Website, API and worker (checked by its deploy) are up."
-        env:
-          PROD_BACKEND: ${{ vars.PROD_BACKEND }}

@@ -4,9 +4,8 @@ import BetaUsagePage from "./page";
 
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "token" }) }) }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`REDIRECT ${to}`); } }));
-vi.mock("@/lib/insforge/server", () => ({
+vi.mock("@/lib/sign-in/current-user", () => ({
   currentUser: async () => ({ id: "u1" }),
-  insforgeServerClient: async () => ({ database: { from: () => ({ select: () => ({ eq: async () => ({ data: [{ workspace_id: "w1", workspaces: { name: "Ada", slug: "ada" } }] }) }) }) } }),
 }));
 
 const limit = (used: number, max: number) => ({ used, limit: max, unit: "count", percent: (used / max) * 100 });
@@ -19,6 +18,13 @@ const report = (plan: string, accountsMax: number) => ({
   daily: [],
 });
 
+// The API: the person's workspaces, and the usage report given.
+const answer = (usage: unknown) =>
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    const { action } = JSON.parse(String(init.body)) as { action: string };
+    return new Response(JSON.stringify(action === "my_workspaces" ? { workspaces: [{ id: "w1", name: "Ada", slug: "ada", role: "owner" }] } : usage));
+  });
+
 beforeEach(() => vi.stubEnv("API_BASE_URL", "https://api.test"));
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -27,7 +33,7 @@ afterEach(() => {
 
 describe("BetaUsagePage", () => {
   it("shows accounts as connected with the first 2 free, and keeps the jargon in a footnote", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(report("Free", 2)))));
+    answer(report("Free", 2));
     render(await BetaUsagePage({ searchParams: Promise.resolve({}) }));
     expect(screen.getByText("Free plan")).toBeInTheDocument();
     expect(screen.getByText("connected · first 2 free")).toBeInTheDocument();
@@ -36,7 +42,7 @@ describe("BetaUsagePage", () => {
   });
 
   it("keeps the cap for unbilled Tester workspaces", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(report("Tester", 50)))));
+    answer(report("Tester", 50));
     render(await BetaUsagePage({ searchParams: Promise.resolve({}) }));
     expect(screen.getByText("of 50")).toBeInTheDocument();
   });

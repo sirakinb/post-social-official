@@ -323,7 +323,7 @@ describe("the post on schedulers inside Claude or ChatGPT", () => {
     for (const name of SCHEDULERS_LISTED) expect(picks).toContain(name);
     const gaps = missing.blocks.map((block) => ("p" in block ? block.p : "")).join("\n");
     expect(gaps).toContain("is not listed on");
-    for (const page of ["https://later.com/pricing/", "https://sproutsocial.com/pricing/", "https://help.hootsuite.com/s/article/perch-mcp-connector"]) expect(gaps).toContain(`](${page})`);
+    for (const page of ["https://later.com/pricing/", "https://sproutsocial.com/pricing/", "https://help.hootsuite.com/s/article/perch-mcp-connector", "https://help.hootsuite.com/s/article/parliament-mcp-connector"]) expect(gaps).toContain(`](${page})`);
     expect(plain(entries().get("Publer")!)).toContain("not listed");
   });
 });
@@ -437,7 +437,7 @@ describe("the post on schedulers that have an MCP server", () => {
     const gaps = missing.blocks.map((block) => ("p" in block ? block.p : "")).join("\n");
     expect(gaps).toContain("is not listed on");
     expect(gaps).toContain(`${HOOTSUITE.servers} servers`);
-    for (const page of ["https://help.hootsuite.com/s/article/perch-mcp-connector", "https://later.com/social-media-ai-tools/", "https://sproutsocial.com/integrations/"]) expect(gaps).toContain(`](${page})`);
+    for (const page of ["https://help.hootsuite.com/s/article/perch-mcp-connector", "https://help.hootsuite.com/s/article/parliament-mcp-connector", "https://later.com/social-media-ai-tools/", "https://sproutsocial.com/integrations/"]) expect(gaps).toContain(`](${page})`);
   });
 
   it("says how you sign in, which you can run yourself and where each tool is the better pick", () => {

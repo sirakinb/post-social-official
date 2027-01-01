@@ -4,7 +4,7 @@
 // opens the app, which creates a workspace for first-time visitors. A try that doesn't work
 // goes back to the sign-in page, which still knows where the person was headed.
 import { NextResponse, type NextRequest } from "next/server";
-import { BETA_HOME, GOOGLE_TRIPS_COOKIE, googleFailedPath, safeNextPath, type GoogleError } from "@/lib/insforge/auth-rules";
+import { BETA_HOME, GOOGLE_TRIPS_COOKIE, googleFailedPath, safeNextPath, type GoogleError } from "@/lib/sign-in/auth-rules";
 import { finishGoogle } from "@/lib/sign-in/ours";
 import { googleFailureLog, googleFailureReason, googleSignInOn, readGoogleTrips, SESSION_COOKIE, sessionCookieOptions } from "@/lib/sign-in/rules";
 

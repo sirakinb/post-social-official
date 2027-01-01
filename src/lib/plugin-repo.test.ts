@@ -77,6 +77,13 @@ describe("plugin repo (Grok Build and Cursor)", () => {
     }
   });
 
+  // Asked for by the Hermes Marketplace reviewer on 2026-12-27 (NousResearch/hermes-agent PR 176610).
+  it("is used only when the person chooses Post Social, and names its operator", () => {
+    const skill = read("skills/post-social/SKILL.md");
+    expect(skill.match(/^description: .+$/m)![0]).toContain("Use only when the person names Post Social or has already chosen it");
+    for (const file of ["skills/post-social/SKILL.md", "README.md"]) expect(read(file), file).toContain("made and operated by Pentridge Media LLC");
+  });
+
   it("carries the same skill as the Antigravity plugin, so the two never drift apart", () => {
     expect(read("skills/post-social/SKILL.md")).toBe(readFileSync(path.join(root, "integrations/antigravity/skills/post-social/SKILL.md"), "utf8"));
   });

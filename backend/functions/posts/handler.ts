@@ -1,7 +1,7 @@
-// HTTP layer for the `posts` InsForge function: POST { action, ...input } with the
+// HTTP layer for the `posts` part of the API service: POST { action, ...input } with the
 // person's access token. Phase 5 adds REST routes and MCP tools over the same actions.
 import { ApiError, type Caller } from "../../lib/access";
-import type { SignedInUser } from "../../lib/insforge-admin";
+import type { SignedInUser } from "../../lib/access";
 import { postActions, type PostsDeps } from "../../lib/publishing/service";
 import { enforceLimit, RateLimitError, retryHeaders } from "../../lib/rate-limit";
 import { originAllowed } from "../media/handler";

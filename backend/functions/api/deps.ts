@@ -1,12 +1,11 @@
-// Everything the `api` handler needs, built from settings. Shared by the InsForge function
-// (index.ts) and the Node service (backend/service.ts), so the two can't drift apart.
-import type { Sql } from "../../lib/access";
+// Everything the `api` handler needs, built from settings
+// (used by backend/service.ts).
+import type { Sql, SignedInUser } from "../../lib/access";
 import { callerForKey } from "../../lib/api/keys";
 import { createStripe } from "../../lib/billing";
 import { adminList } from "../../lib/billing-overview";
 import { statsPlatforms } from "../../lib/connections/platforms";
 import { inboxSwitch } from "../../lib/inbox/automations";
-import type { SignedInUser } from "../../lib/insforge-admin";
 import { createR2 } from "../../lib/media/r2";
 import { callerForAccessToken } from "../../lib/oauth/server";
 import { listOf, required, type Env } from "../../lib/settings";

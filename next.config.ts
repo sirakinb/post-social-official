@@ -61,7 +61,7 @@ const nextConfig: NextConfig = {
       { source: "/login", destination: "/beta/login", permanent: false },
     ];
   },
-  // The REST API and MCP server run as an InsForge function; this site gives them their
+  // The REST API and MCP server run on AWS (backend/service.ts); this site gives them their
   // public addresses (/api/v1/..., /mcp).
   // PostHog (analytics, replays, error tracking) is reached through this site, so the strict
   // content policy above still holds and blockers don't drop error reports.

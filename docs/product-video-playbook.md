@@ -68,7 +68,7 @@ a one-line rule there. This file is what makes the tenth video good on the first
 
 ## 3. Capture the real UI kit
 
-1. **Use the existing demo workspace.** `scripts/seed-demo-workspace.ts` in the product
+1. **Use the existing demo workspace.** `scripts/seed-demo-workspace.ts` (removed with PEN-167; it wrote to the old backend) in the product
    repo builds one on **dev** (never prod): "Lantern Studio", a small pottery studio run
    by **Maya Okafor**, with five fake connected accounts, Claude and ChatGPT connected,
    and posts in every state (published, scheduled, partly failed). Publishing is paused,
@@ -84,8 +84,8 @@ a one-line rule there. This file is what makes the tenth video good on the first
    match the real component's source (text, classes), never invented.
 4. **Audit every snapshot for leaks** before committing:
    - Real people: Aki, Emmanuel, any real handle such as @Defi__Papi, real emails.
-   - The amber dev environment badge and dev hostnames (`syydd6ck-zqc…`). Hide the badge
-     in captures; no InsForge address should appear on screen.
+   - The amber dev environment badge and dev hostnames (`api-dev.postsocial.xyz`). Hide the badge
+     in captures; no dev address should appear on screen.
    - API keys (even `ps_test_` ones), sign-in links, workspace and user ids.
    - The capture machine's **timezone and locale**: Aki's Mac is in Philadelphia. Set a
      fixed timezone and locale in Playwright.

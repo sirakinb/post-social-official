@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "post-social",
   "displayName": "Post Social",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Schedule, publish and track posts on Instagram, Facebook Pages, Threads, YouTube Shorts, TikTok, LinkedIn, Bluesky and X from your Post Social account.",
   "logo": "assets/logo.png",
   "suggestedPrompts": [

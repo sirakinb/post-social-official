@@ -2,7 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Card } from "@/components/beta/ui";
 import { callServer, loadViewer } from "@/lib/beta/workspace";
-import { pageReadsViaApi } from "@/lib/sign-in/rules";
 import { AutomationForm } from "../automation-form";
 import type { AccountOption } from "../types";
 import type { IntegrationRow } from "../../../integrations/types";
@@ -11,17 +10,15 @@ export const metadata = { title: "New automation · Post Social" };
 
 export default async function NewAutomationPage({ searchParams }: { searchParams: Promise<{ workspace?: string }> }) {
   const params = await searchParams;
-  const { workspace, client } = await loadViewer("/beta/inbox/automations/new", params.workspace);
+  const { workspace } = await loadViewer("/beta/inbox/automations/new", params.workspace);
   if (!workspace) return <p className="p-8 text-ps-muted">You are not a member of any workspace yet.</p>;
   const status = await callServer<{ enabled: boolean }>("inbox_status", { workspace_id: workspace.id });
   if (!status?.enabled || workspace.role === "reviewer") notFound();
   // Automations run on Instagram, Facebook Pages and Threads (the Inbox also lists LinkedIn
   // and YouTube, where a person answers each comment).
-  const accounts = pageReadsViaApi()
-    ? ((await callServer<{ accounts: Array<AccountOption & { external_account_id?: string }> }>("inbox_accounts", { workspace_id: workspace.id }))?.accounts ?? [])
-        .filter((a) => ["instagram", "facebook", "threads"].includes(String(a.platform)))
-        .map(({ external_account_id: _, ...a }) => a as AccountOption)
-    : (((await client.database.from("connected_accounts").select("id, platform, handle, display_name").eq("workspace_id", workspace.id).in("platform", ["instagram", "facebook", "threads"]).neq("health", "disconnected").order("display_name")).data ?? []) as AccountOption[]);
+  const accounts = ((await callServer<{ accounts: Array<AccountOption & { external_account_id?: string }> }>("inbox_accounts", { workspace_id: workspace.id }))?.accounts ?? [])
+    .filter((a) => ["instagram", "facebook", "threads"].includes(String(a.platform)))
+    .map(({ external_account_id: _, ...a }) => a as AccountOption);
   const integrations = (await callServer<{ integrations: IntegrationRow[] }>("integrations", { workspace_id: workspace.id }))?.integrations ?? [];
   const back = `/beta/inbox/automations${params.workspace ? `?workspace=${encodeURIComponent(params.workspace)}` : ""}`;
 

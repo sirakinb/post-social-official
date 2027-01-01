@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { GOOGLE_CALLBACK as WEBSITE_GOOGLE_PAGE, PASSWORD_MIN_LENGTH as WEBSITE_MIN, passwordProblem as websiteProblem } from "../../../src/lib/insforge/auth-rules";
+import { GOOGLE_CALLBACK as WEBSITE_GOOGLE_PAGE, PASSWORD_MIN_LENGTH as WEBSITE_MIN, passwordProblem as websiteProblem } from "../../../src/lib/sign-in/auth-rules";
 import { ALLOWED, createAuth, GOOGLE_SIGN_IN_PATH, googleSignIn, PASSWORD_MIN_LENGTH, passwordProblem, SESSION_SECONDS, sessionTokenFrom, socialStartProblem } from "./auth";
 import { CODE_MINUTES, composeCodeEmail, resendCodeSender, SIGN_IN_FROM } from "./emails";
 

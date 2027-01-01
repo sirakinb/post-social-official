@@ -21,8 +21,7 @@ next-env.d.ts
 submission/**/*.mp4
 submission/**/*.ass
 
-# InsForge & AI agent skills
-.insforge
+# AI agent skills
 .agent
 .agents
 .augment
@@ -36,7 +35,7 @@ submission/**/*.ass
 .trae
 .windsurf
 
-# bundled InsForge functions
+# bundled code
 .build/
 worker/dist/
 

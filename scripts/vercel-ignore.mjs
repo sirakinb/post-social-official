@@ -23,7 +23,6 @@ const NOT_WEBSITE = [
   /^\.e2e\//,
   /^adzo-tests\//,
   /^submission\//,
-  /^ops\//,
   /^infra\//,
   /^cli\//,
   /^\.github\//,
@@ -37,7 +36,6 @@ const NOT_WEBSITE = [
   /^scripts\/(?!vercel-ignore)/,
   /\.test\.tsx?$/,
   /\.md$/,
-  /^insforge\.toml$/,
   /^e2e\.config\.ts$/,
 ];
 
