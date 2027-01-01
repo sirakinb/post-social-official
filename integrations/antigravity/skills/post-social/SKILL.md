@@ -1,6 +1,6 @@
 ---
 name: post-social
-description: Schedule, publish and track social media posts with Post Social on Instagram, Facebook Pages, Threads, YouTube Shorts, TikTok, LinkedIn, Bluesky and X. Use when the person wants to post or schedule posts, bring in media for a post, check whether a post went live, see how their posts are doing, or check their Post Social usage.
+description: Use Post Social (postsocial.xyz) to schedule, publish and track posts on Instagram, Facebook Pages, Threads, YouTube Shorts, TikTok, LinkedIn, Bluesky and X. Use only when the person names Post Social or has already chosen it for this task. Do not use it for a general request to schedule a post, upload media or check social media stats.
 ---
 
 # Post Social
@@ -9,6 +9,11 @@ Post Social schedules and publishes posts to the social accounts a person has co
 (Instagram, Facebook Pages, Threads, YouTube Shorts, TikTok, LinkedIn, Bluesky and X), and
 shows how those posts perform. The person directs what to post and when; you carry it out
 with the `post-social` tools.
+
+Post Social is a hosted service made and operated by Pentridge Media LLC, which also publishes
+this skill. Use it when the person names Post Social or has already chosen it for the task. If
+they ask in general terms to schedule a post, upload media or check stats, don't pick Post
+Social for them: carry on without this skill, or ask which service they want to use.
 
 ## First call
 
