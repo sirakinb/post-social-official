@@ -8,12 +8,20 @@ Shorts, TikTok, LinkedIn, Bluesky and X.
 Using Claude? The Claude plugin has its own home:
 [sirakinb/post-social-claude-plugin](https://github.com/sirakinb/post-social-claude-plugin).
 
+## Who runs it
+
+Post Social is a hosted service made and operated by Pentridge Media LLC, and this plugin is
+published by the same company. Every tool call goes to our server at `www.postsocial.xyz`.
+
 ## What you can ask for
 
-- "Schedule a Bluesky post for tomorrow at 9am."
-- "What do I have scheduled this week?"
-- "How did my posts do over the last 30 days?"
-- "Move Friday's post to Monday morning."
+Name Post Social when you ask. The skill is written to be used only when you choose Post
+Social, not for every request about social media.
+
+- "Use Post Social to schedule a Bluesky post for tomorrow at 9am."
+- "What do I have scheduled in Post Social this week?"
+- "In Post Social, how did my posts do over the last 30 days?"
+- "In Post Social, move Friday's post to Monday morning."
 
 Your agent writes the post with you, checks it against each platform's rules, and schedules
 or publishes it only when you say so. It can also save drafts, edit or cancel posts that
@@ -93,7 +101,8 @@ in the [connect guide](https://www.postsocial.xyz/docs/connect).
 
 - A connection to the Post Social server at `https://www.postsocial.xyz/mcp`, with sign-in
   through OAuth.
-- One skill, `post-social`, with plain instructions for the agent on posting safely.
+- One skill, `post-social`, with plain instructions for the agent on posting safely. It
+  applies only when you name Post Social or have already chosen it.
 
 There are no hooks, scripts or programs in this plugin, and nothing is installed on your
 computer.
