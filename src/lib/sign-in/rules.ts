@@ -1,22 +1,21 @@
-// Which sign-in the website uses, and how it remembers a signed-in browser. No framework
+// Where the website's sign-in lives, and how it remembers a signed-in browser. No framework
 // imports, so the proxy, the server actions and tests can all use it.
 //
-// Today that is InsForge. When SIGN_IN_URL is set (per environment, in Vercel), it is our
-// own API instead (backend/lib/auth), e.g. https://api.postsocial.xyz/auth. The same
-// environment must then point API_BASE_URL, CONNECTIONS_BASE_URL and FUNCTIONS_BASE_URL at
-// that API too, because the session it hands out is only good there.
+// Sign-in is our own API's (backend/lib/auth). SIGN_IN_URL (per environment, in Vercel) is its
+// address, e.g. https://api.postsocial.xyz/auth. The same environment must point API_BASE_URL,
+// CONNECTIONS_BASE_URL and FUNCTIONS_BASE_URL at that API too, because the session it hands
+// out is only good there.
 import { trimTrailingSlashes } from "../../../backend/lib/text";
 
 type Env = Record<string, string | undefined>;
 
-// Our own API's sign-in address, or null while sign-in is InsForge's.
+// The API's sign-in address, or null when it isn't set: then nobody can sign in.
 export function ownSignInUrl(env: Env = process.env): string | null {
   const url = trimTrailingSlashes((env.SIGN_IN_URL ?? "").trim());
   return /^https?:\/\/[^\s/]+\/\S*$/.test(url) ? url : null;
 }
 
-// "Continue with Google" comes with our own sign-in, which has Post Social's verified Google
-// app. GOOGLE_SIGN_IN=off (web settings) hides it without a code change.
+// "Continue with Google" uses Post Social's verified Google app. GOOGLE_SIGN_IN=off (web settings) hides it without a code change.
 export function googleSignInOn(env: Env = process.env): boolean {
   return ownSignInUrl(env) !== null && (env.GOOGLE_SIGN_IN ?? "").trim().toLowerCase() !== "off";
 }
@@ -65,22 +64,12 @@ export function googleFailureReason(code: string | null | undefined): "google" |
   return "google";
 }
 
-// Where the `posts` and `media` functions answer: InsForge's function addresses, or the
-// same paths on our own API.
+// Where the `posts` and `media` handlers answer on our API (FUNCTIONS_BASE_URL).
 export function functionsBaseUrl(env: Env = process.env): string {
-  const own = trimTrailingSlashes((env.FUNCTIONS_BASE_URL ?? "").trim());
-  return own || `${trimTrailingSlashes(env.NEXT_PUBLIC_INSFORGE_URL ?? "")}/functions`;
+  return trimTrailingSlashes((env.FUNCTIONS_BASE_URL ?? "").trim());
 }
 
-// Where the pages get what they show. Today they read the database directly, with the
-// person's InsForge session. With PAGE_READS=api they ask our API instead
-// (backend/lib/api/pages.ts), which is the only way once sign-in is our own: the session
-// is no longer one InsForge's database knows.
-export function pageReadsViaApi(env: Env = process.env): boolean {
-  return env.PAGE_READS === "api" || ownSignInUrl(env) !== null;
-}
-
-// With our own sign-in the browser holds one cookie: the session token, which page scripts
+// The browser holds one cookie: the session token, which page scripts
 // can't read. It lasts as long as the session does on the API (backend/lib/auth/auth.ts),
 // and both are pushed out again while the person keeps using the app.
 export const SESSION_COOKIE = "ps_session";

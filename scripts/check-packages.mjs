@@ -12,14 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const ACCEPTED = [
-  {
-    advisory: "GHSA-mrhx-c7xc-m3w5",
-    package: "zod",
-    reason: "Only inside InsForge's SDK, which has no fixed version. It leaves with the SDK (PEN-167).",
-    until: "2027-02-28",
-  },
-];
+export const ACCEPTED = [];
 
 // The serious warnings in an `npm audit --json` report that nobody has accepted.
 export function problems(report, accepted = ACCEPTED, today = new Date().toISOString().slice(0, 10)) {

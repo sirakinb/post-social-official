@@ -92,3 +92,6 @@ export function apiLimitMessage(row: { over_limit?: boolean; plan_name?: string;
   if (!row.over_limit) return undefined;
   return `Your ${row.plan_name} plan allows ${Number(row.max_api_calls_per_day).toLocaleString("en-US")} API calls a day, and today's are used up. Calls work again after midnight UTC.`;
 }
+
+// Who a session token belongs to (backend/lib/auth).
+export type SignedInUser = { id: string; email: string; name: string };

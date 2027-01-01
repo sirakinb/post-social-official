@@ -726,7 +726,7 @@ describe.skipIf(!enabled)("the backend on plain Postgres", () => {
       expect((await call("/readyz")).status).toBe(200);
     });
 
-    it("is ready, and answers an API key the way the InsForge function does", async () => {
+    it("is ready, and answers an API key", async () => {
       expect((await call("/readyz")).status).toBe(200);
       const { key } = await createKey(sql, { userId: people.ada.id, displayName: "Ada", entryPoint: "ui" }, { workspace_id: people.ada.workspaceId, name: "pg test", mode: "live" });
 

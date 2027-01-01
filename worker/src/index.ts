@@ -1,11 +1,10 @@
-// Post Social worker: background media jobs and storage sweeps. Runs as a container (InsForge
-// Compute today, AWS next); settings come from environment variables.
+// Post Social worker: background media jobs and storage sweeps. Runs as a container
+// on AWS; settings come from environment variables.
 import "../../backend/lib/load-settings"; // first: spreads SETTINGS_JSON (AWS) into the environment
 import { createServer } from "node:http";
 import pg from "pg";
 import { assertUtc, databaseAddress, poolConfig, poolSql } from "../../backend/lib/database";
 import { recordWorkerBeat, WORKER_BEAT_EVERY_MS } from "../../backend/lib/worker-heartbeat";
-import { createSql } from "../../backend/lib/insforge-admin";
 import { createR2 } from "../../backend/lib/media/r2";
 import { expireUnusedMedia, removeExpiredSignIns, removeOrphanedFiles } from "./cleanup";
 import { runNextJob, type WorkerDeps } from "./jobs";
@@ -45,14 +44,11 @@ function log(message: string, details: Record<string, unknown> = {}) {
 // Errors and post outcomes go to PostHog when POSTHOG_KEY is set.
 const telemetry = createTelemetry({ key: process.env.POSTHOG_KEY, host: process.env.POSTHOG_HOST, service: "worker", environment: process.env.APP_ENV ?? "dev" });
 
-// On AWS the worker talks to Postgres directly (the app_admin login: DATABASE_URL, or
-// DATABASE_HOST, DATABASE_NAME and DATABASE_PASSWORD); on InsForge it sends SQL through
-// InsForge's admin endpoint. Both give the same `sql`.
-const database = databaseAddress((name) => process.env[name], "app");
-// Half-set database settings must stop the worker, not quietly send it back to InsForge.
-if (!database && process.env.DATABASE_HOST) throw new Error("Database settings are incomplete: DATABASE_HOST is set, but DATABASE_NAME or DATABASE_PASSWORD is missing.");
+// The worker signs in to Postgres as app_admin (DATABASE_URL, or DATABASE_HOST, DATABASE_NAME
+// and DATABASE_PASSWORD).
 function connect() {
-  if (!database) return createSql(setting("INSFORGE_BASE_URL"), setting("INSFORGE_API_KEY"));
+  const database = databaseAddress((name) => process.env[name], "app");
+  if (!database) throw new Error("Missing database settings: set DATABASE_URL, or DATABASE_HOST, DATABASE_NAME and DATABASE_PASSWORD.");
   assertUtc();
   const pool = new pg.Pool(poolConfig({ ...database, caFile: process.env.DATABASE_CA_FILE ?? null, max: Number(process.env.DATABASE_POOL_MAX ?? 10), applicationName: "postsocial-worker" }));
   // A dropped idle connection must not stop the worker; the pool replaces it.
@@ -139,12 +135,12 @@ process.on("SIGTERM", () => {
   setTimeout(() => process.exit(0), 10_000).unref();
 });
 
-log("worker started", { concurrency, retentionDays, publishAllowlist: allowlist.length, database: database ? "postgres" : "insforge" });
+log("worker started", { concurrency, retentionDays, publishAllowlist: allowlist.length });
 for (let slot = 0; slot < concurrency; slot++) void jobLoop(slot);
 // On AWS nothing outside can call the health check above, so the worker also writes a
 // heartbeat to the database while the loop is alive; the API reports it at /readyz/worker
-// for the uptime monitor. Not on InsForge, where the worker has its own address.
-if (database) void every(WORKER_BEAT_EVERY_MS, "heartbeat", async () => { if (loopAlive()) await recordWorkerBeat(sql); return 0; });
+// for the uptime monitor.
+void every(WORKER_BEAT_EVERY_MS, "heartbeat", async () => { if (loopAlive()) await recordWorkerBeat(sql); return 0; });
 void every(60 * 60 * 1000, "retention sweep", () => expireUnusedMedia(sql, r2, retentionDays));
 void every(6 * 60 * 60 * 1000, "orphan sweep", () => removeOrphanedFiles(sql, r2));
 void every(60 * 60 * 1000, "sign-in sweep", () => removeExpiredSignIns(sql));

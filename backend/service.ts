@@ -1,6 +1,6 @@
 // The whole backend as one request handler, for the Node service on AWS. It mounts the four
-// handlers that run as separate InsForge functions today, each under its function's name, and
-// takes that name off the path before calling it, as InsForge did:
+// handlers in backend/functions, each under its own name, and takes that name off the path
+// before calling it:
 //
 //   /api/...           REST API, MCP server, OAuth for AI apps, Stripe webhook, tracked links
 //   /connections/...   connecting accounts, platform callbacks, Meta's calls

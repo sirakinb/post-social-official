@@ -1,34 +1,24 @@
-// The signed-in person and the workspace they are looking at, for /beta pages. Reads go
-// through row-level security with the person's own session; changes go through the
-// server functions (`callServer`), which apply the same rules as the API and MCP.
+// The signed-in person and the workspace they are looking at, for /beta pages. Reads and
+// changes go through our API (`callServer`), which applies the same rules as the REST API and MCP.
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { browserReferral } from "@/lib/affiliate-referral";
-import { pageReadsViaApi } from "@/lib/sign-in/rules";
 import { sessionToken, signedOutPath } from "@/lib/sign-in/session";
 import type { AppFrame, MyWorkspace } from "../../../backend/lib/api/pages";
-import { currentUser, insforgeServerClient } from "@/lib/insforge/server";
+import { currentUser } from "@/lib/sign-in/current-user";
 
 export type Workspace = { id: string; name: string; slug: string; role: string };
 export type Viewer = { id: string; email: string; name: string; avatarUrl: string | null };
-
-type MembershipRow = { role: string; workspace_id: string; workspaces: { name: string; slug: string } | null };
 
 // Every /beta page starts here: the person (or a redirect to sign in) and their workspace.
 export async function loadViewer(path: string, slug?: string) {
   const user = await currentUser();
   if (!user) redirect(await signedOutPath(path));
-  const client = await insforgeServerClient();
-  const readMemberships = async (): Promise<Workspace[]> => {
-    if (pageReadsViaApi()) return myWorkspaces();
-    const { data } = await client.database.from("workspace_members").select("role, workspace_id, workspaces(name, slug)").eq("user_id", user.id);
-    return ((data ?? []) as unknown as MembershipRow[]).map((m) => ({ id: m.workspace_id, name: m.workspaces?.name ?? "Workspace", slug: m.workspaces?.slug ?? "", role: m.role }));
-  };
-  const memberships = await withFirstWorkspace(readMemberships);
+  const memberships: Workspace[] = await withFirstWorkspace(myWorkspaces);
   const workspace = memberships.find((m) => m.slug === slug) ?? memberships[0] ?? null;
   const profile = (user as { profile?: { name?: string; avatar_url?: string } | null }).profile;
   const viewer: Viewer = { id: user.id, email: user.email, name: profile?.name || user.email.split("@")[0], avatarUrl: profile?.avatar_url ?? null };
-  return { viewer, workspace, workspaces: memberships, client };
+  return { viewer, workspace, workspaces: memberships };
 }
 
 // The person's workspaces, never empty for want of asking: someone who just signed up has

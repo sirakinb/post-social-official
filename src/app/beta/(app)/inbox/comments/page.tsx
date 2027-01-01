@@ -38,10 +38,10 @@ const PENDING_LABEL: Record<string, string> = { comment_reply: "Reply", private_
 
 export default async function CommentsPage({ searchParams }: { searchParams: Promise<{ workspace?: string; account?: string; filter?: string }> }) {
   const params = await searchParams;
-  const { workspace, client } = await loadViewer("/beta/inbox/comments", params.workspace);
+  const { workspace } = await loadViewer("/beta/inbox/comments", params.workspace);
   if (!workspace) return <p className="p-8 text-ps-muted">You are not a member of any workspace yet.</p>;
   const filter = FILTERS.some((f) => f.id === params.filter) ? params.filter! : "all";
-  const { accounts, account } = await inboxAccounts(client, workspace.id, params.account);
+  const { accounts, account } = await inboxAccounts(workspace.id, params.account);
   const data = await callServer<{ comments: Comment[] }>("comments", { workspace_id: workspace.id, filter, ...(account ? { account_id: account } : {}) });
   if (!data) notFound();
   const canAct = workspace.role !== "reviewer";

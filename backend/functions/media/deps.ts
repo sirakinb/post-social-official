@@ -1,5 +1,5 @@
-// Everything the `media` handler needs, built from settings. Shared by the InsForge function
-// (index.ts) and the Node service (backend/service.ts).
+// Everything the `media` handler needs, built from settings
+// (used by backend/service.ts).
 import { createR2 } from "../../lib/media/r2";
 import { listOf, required, type Env } from "../../lib/settings";
 import type { BackendBase } from "../api/deps";

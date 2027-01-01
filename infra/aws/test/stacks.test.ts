@@ -180,8 +180,8 @@ describe.each(ENV_NAMES)("%s services", (envName) => {
   const service = (part: string) => resources(template, "AWS::ECS::Service").find((s) => s.Properties.ServiceName === `postsocial-${envName}-${part}`)!;
   const names = (list: unknown) => (list as { Name: string }[]).map((item) => item.Name).sort();
 
-  it("runs the API, the worker and the three database tasks on ARM64 Fargate", () => {
-    expect(Object.keys(definitions).sort()).toEqual(["api", "copy", "migrate", "tunnel", "worker"].map((part) => `postsocial-${envName}-${part}`));
+  it("runs the API, the worker and the two database tasks on ARM64 Fargate", () => {
+    expect(Object.keys(definitions).sort()).toEqual(["api", "migrate", "tunnel", "worker"].map((part) => `postsocial-${envName}-${part}`));
     for (const definition of Object.values(definitions)) {
       expect(definition.Properties).toMatchObject({ RequiresCompatibilities: ["FARGATE"], NetworkMode: "awsvpc", RuntimePlatform: { CpuArchitecture: "ARM64", OperatingSystemFamily: "LINUX" } });
     }
@@ -255,7 +255,7 @@ describe.each(ENV_NAMES)("%s services", (envName) => {
     // Sign-in runs in the API, at its own public address, with a key only the API is given.
     expect(container("api").Environment).toEqual(expect.arrayContaining([{ Name: "AUTH_BASE_URL", Value: `https://${domain}` }]));
     expect(JSON.stringify((container("api").Secrets as { Name: string; ValueFrom: unknown }[]).find((s) => s.Name === "AUTH_SECRET")!.ValueFrom)).toMatch(/SignIn/);
-    for (const part of ["worker", "migrate", "copy"]) expect(JSON.stringify(container(part))).not.toMatch(/AUTH_SECRET|SignIn/);
+    for (const part of ["worker", "migrate"]) expect(JSON.stringify(container(part))).not.toMatch(/AUTH_SECRET|SignIn/);
     // The running services never hold the database owner's login.
     for (const part of ["api", "worker"]) expect(JSON.stringify(container(part))).not.toMatch(/DATABASE_OWNER|DatabaseSecret/);
   });
@@ -279,35 +279,13 @@ describe.each(ENV_NAMES)("%s services", (envName) => {
     expect(reads("migrate")).not.toMatch(/Settings|SignIn/);
   });
 
-  it("fills the database from InsForge with a task only a person can start", () => {
-    // Postgres's own tools, running the script in database/, as the owner.
-    expect(JSON.stringify(container("copy").Image)).toBe('"public.ecr.aws/docker/library/postgres:15"');
-    expect((container("copy").Command as string[]).slice(0, 2)).toEqual(["bash", "-c"]);
-    expect((container("copy").Command as string[])[2]).toContain("pg_restore");
-    expect(names(container("copy").Secrets)).toEqual(["PGPASSWORD", "PGUSER", "SOURCE_URL"]);
-    expect(names(container("copy").Environment)).toEqual(["PGDATABASE", "PGHOST", "PGPORT", "PGSSLMODE", "WORK_DIR"]);
-    expect(container("copy")).toMatchObject({ ReadonlyRootFilesystem: true, MountPoints: [{ ContainerPath: "/work", ReadOnly: false }] });
-    // InsForge's address lives in a secret that exists only while a copy runs: it is named
-    // here and never created here, so no stack ever holds it.
+  it("holds no secrets of its own", () => {
     template.resourceCountIs("AWS::SecretsManager::Secret", 0);
-    const address = `arn:aws:secretsmanager:us-east-1:039612844713:secret:postsocial/${envName}/insforge-address`;
-    expect((container("copy").Secrets as { Name: string; ValueFrom: string }[]).find((secret) => secret.Name === "SOURCE_URL")!.ValueFrom).toBe(address);
-    // AWS reads a name ending in a hyphen and six characters as carrying its own suffix.
-    expect(address).not.toMatch(/-[A-Za-z0-9]{6}$/);
-    const policy = resources(template, "AWS::IAM::Policy").find((p) => JSON.stringify(p.Properties.Roles).includes("copyTaskExecutionRole"))!;
-    const reads = JSON.stringify(statementsOf(policy).filter((s) => actionsOf(s).includes("secretsmanager:GetSecretValue")).map((s) => s.Resource));
-    expect(reads).toContain(`${address}-??????`);
-    expect(reads).toMatch(/DatabaseSecret/);
-    expect(reads).not.toMatch(/Settings|AppLogin/);
-    // A deploy from GitHub can neither run it nor hand it its roles.
-    const deploy = resources(template, "AWS::IAM::Policy").find((p) => p.Properties.PolicyName === `postsocial-${envName}-deploy`)!;
-    expect(JSON.stringify(statementsOf(deploy).filter((s) => actionsOf(s).some((action) => action === "ecs:RunTask" || action === "iam:PassRole")))).not.toMatch(/copy/i);
   });
 
   it("runs whichever build the deploy recorded, read from AWS rather than written here", () => {
     expect(template.toJSON().Parameters).toMatchObject({ [Object.keys(template.toJSON().Parameters).find((key) => key.startsWith("SsmParameterValue"))!]: { Type: "AWS::SSM::Parameter::Value<String>", Default: `/postsocial/${envName}/image-tag` } });
     for (const part of ["api", "worker", "migrate"]) expect(JSON.stringify(container(part).Image)).toMatch(/SsmParameterValue/);
-    expect(JSON.stringify(container("copy").Image)).not.toMatch(/SsmParameterValue/);
     expect(JSON.stringify(container("api").Image)).toContain("apiImages");
     expect(JSON.stringify(container("worker").Image)).toContain("workerImages");
     expect(JSON.stringify(container("migrate").Image)).toContain("apiImages");
@@ -333,7 +311,7 @@ describe.each(ENV_NAMES)("%s services", (envName) => {
 
   it("gives the containers themselves no AWS rights, but for the way in's session channels", () => {
     const taskRoles = Object.keys(template.findResources("AWS::IAM::Role")).filter((id) => id.includes("TaskTaskRole"));
-    expect(taskRoles).toHaveLength(5);
+    expect(taskRoles).toHaveLength(4);
     // The one exception is checked in full under "looking at the data".
     for (const policy of resources(template, "AWS::IAM::Policy")) expect(JSON.stringify(policy.Properties.Roles)).not.toMatch(/(?<!tunnel)TaskTaskRole/);
     for (const role of resources(template, "AWS::IAM::Role")) expect(role.Properties.ManagedPolicyArns).toBeUndefined();

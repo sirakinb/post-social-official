@@ -31,9 +31,9 @@ work.
   chat, tell him to rotate it.
 - Real outbound emails to users need Aki's approval in the thread, and always cc
   aki.b@pentridgemedia.com.
-- The cloud key for `syydd6ck.us-east.insforge.app` (Post Social's old prod on
-  InsForge, kept idle as the way back) can write: keep to reads unless Aki asks.
-  `aid258ua.us-west.insforge.app` is Aligno's backend, not Post Social: never touch it.
+- `syydd6ck.us-east.insforge.app` was Post Social's backend until 2026-11-26 and waits to be
+  switched off (PEN-168): change nothing there without Aki's OK. `aid258ua.us-west.insforge.app`
+  is Aligno's backend, not Post Social: never touch it.
 - Work is tracked in Linear (team `PEN`), not Aligno: new work items, findings and
   follow-ups go there. Issues follow the plain-language style in
   `docs/claude-handoff.md` ("Linear and issue style"), and release pull requests list
@@ -88,19 +88,3 @@ website stays on Vercel. What runs where: `infra/README.md`. Full process:
   tunnel (`docs/environments.md`, "Looking at the data").
 - **Settings.** Each service reads one JSON secret, `postsocial/<env>/api` or
   `/worker`. Names only in the repo, never values.
-
-## InsForge (the old backend, being wound down)
-
-Until the move, everything above ran on [InsForge](https://insforge.dev) (project
-`post-social`, `https://syydd6ck.us-east.insforge.app`; dev is its branch `syydd6ck-zqc`).
-It is kept as the way back until about 2026-12-10, then wound down and its code removed.
-
-- InsForge prod's database and functions are idle and untouched. Don't deploy to them,
-  and never start a worker there.
-- Feature-branch previews of the website still read InsForge dev. `scripts/insforge-env.sh`
-  and the `db:*` npm scripts talk to InsForge, not to AWS.
-- The InsForge skills (`insforge`, `insforge-cli`, `insforge-debug`,
-  `insforge-integrations`) are still installed. Use them only for work on that fallback;
-  new backend work is plain Node and Postgres in `backend/` and `worker/`.
-- Code that still names InsForge (`src/lib/insforge/`, `backend/functions/`,
-  `NEXT_PUBLIC_INSFORGE_URL`) is the fallback path. Leave it working until the wind-down.

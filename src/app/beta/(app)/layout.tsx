@@ -8,7 +8,6 @@ import { Sidebar } from "@/components/beta/sidebar";
 import { ThemeToggle } from "@/components/beta/theme-toggle";
 import { GET_STARTED_HIDDEN_COOKIE, loadGetStarted, stepsDone } from "@/lib/beta/get-started";
 import { callServer, loadFrame, loadViewer } from "@/lib/beta/workspace";
-import { pageReadsViaApi } from "@/lib/sign-in/rules";
 import { THEME_COOKIE, parseTheme } from "@/lib/beta/theme";
 import { signOut } from "../actions";
 import { answerSignupSource } from "./signup-source-action";
@@ -16,7 +15,7 @@ import { analyticsEnabled } from "./stats-switch";
 
 // The signed-in app: the sidebar on every page, the page beside it.
 export default async function BetaAppLayout({ children }: { children: React.ReactNode }) {
-  const { viewer, workspace, client } = await loadViewer("/beta");
+  const { viewer, workspace } = await loadViewer("/beta");
   const jar = await cookies();
   const theme = parseTheme(jar.get(THEME_COOKIE)?.value);
 
@@ -29,33 +28,20 @@ export default async function BetaAppLayout({ children }: { children: React.Reac
   let askSource = false;
   if (workspace) {
     const showSteps = workspace.role !== "reviewer" && !jar.get(GET_STARTED_HIDDEN_COOKIE);
-    // The plan and this month's posts: from our API, or (until every environment has
-    // moved) straight from the database with the person's InsForge session.
-    const planAndUsage = async (): Promise<{ plan: { name: string; max_posts_per_month: number } | null; used: number; waiting?: number; ask?: boolean }> => {
-      if (pageReadsViaApi()) {
-        const frame = await loadFrame(workspace.id);
-        return { plan: frame?.plan ?? null, used: frame?.posts_published ?? 0, waiting: frame?.waiting ?? 0, ask: frame?.ask_source };
-      }
-      const [{ data: planRow }, { data: usage }] = await Promise.all([
-        client.database.from("workspace_plans").select("plans(name, max_posts_per_month)").eq("workspace_id", workspace.id).maybeSingle(),
-        client.database.rpc("workspace_usage", { target_workspace: workspace.id }),
-      ]);
-      const published = ((usage ?? []) as Array<{ event_type: string; quantity: number }>).find((u) => u.event_type === "post_published");
-      return { plan: (planRow as { plans: { name: string; max_posts_per_month: number } | null } | null)?.plans ?? null, used: Number(published?.quantity ?? 0) };
-    };
-    const [{ plan: p, used, waiting: waitingPosts, ask }, steps, inboxStatus] = await Promise.all([
-      planAndUsage(),
-      showSteps ? loadGetStarted(client, workspace.id) : null,
+    // The plan, this month's posts and what is waiting, asked once per page render.
+    const [frame, steps, inboxStatus] = await Promise.all([
+      loadFrame(workspace.id),
+      showSteps ? loadGetStarted(workspace.id) : null,
       callServer<{ enabled: boolean }>("inbox_status", { workspace_id: workspace.id }),
     ]);
     inbox = Boolean(inboxStatus?.enabled);
-    askSource = Boolean(ask);
-    waiting = workspace.role === "reviewer" ? 0 : (waitingPosts ?? 0);
+    askSource = Boolean(frame?.ask_source);
+    waiting = workspace.role === "reviewer" ? 0 : (frame?.waiting ?? 0);
     if (steps && stepsDone(steps) < 3) started = stepsDone(steps);
     noAccounts = steps ? !steps.account : false;
     const now = new Date();
     const resets = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-    if (p) plan = { name: p.name, used, limit: p.max_posts_per_month, resets };
+    if (frame?.plan) plan = { name: frame.plan.name, used: frame.posts_published ?? 0, limit: frame.plan.max_posts_per_month, resets };
   }
 
   return (

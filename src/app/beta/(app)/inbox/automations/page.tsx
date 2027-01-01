@@ -14,9 +14,9 @@ const count = (n: number) => n.toLocaleString("en-US");
 // Inbox → Automations: every automation with its numbers.
 export default async function AutomationsPage({ searchParams }: { searchParams: Promise<{ workspace?: string; account?: string }> }) {
   const params = await searchParams;
-  const { workspace, client } = await loadViewer("/beta/inbox/automations", params.workspace);
+  const { workspace } = await loadViewer("/beta/inbox/automations", params.workspace);
   if (!workspace) return <p className="p-8 text-ps-muted">You are not a member of any workspace yet.</p>;
-  const { accounts, account } = await inboxAccounts(client, workspace.id, params.account);
+  const { accounts, account } = await inboxAccounts(workspace.id, params.account);
   const data = await callServer<{ enabled: boolean; automations: AutomationRow[]; paused?: { reason: string; message: string } | null }>("automations", { workspace_id: workspace.id, ...(account ? { account_id: account } : {}) });
   if (!data?.enabled) notFound();
   const canEdit = workspace.role !== "reviewer";

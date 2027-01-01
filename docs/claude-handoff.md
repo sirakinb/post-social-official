@@ -6,9 +6,13 @@ account's Claude knew that isn't obvious from the code, so nobody has to
 rediscover it.
 
 **There are no secrets in this file.** It names which keys exist and where
-they live. Values stay in InsForge, Vercel, Stripe, and the cloud environment's
+they live. Values stay in AWS, Vercel, Stripe, and the cloud environment's
 network secrets. Never paste a key into this file, into project memory, or into
 chat.
+
+**Updated 2026-12-28:** the backend moved from InsForge to AWS on 2026-11-26 and InsForge left the
+code with PEN-167. Where the scheduled-check prompts below still read InsForge's database, they
+are out of date (PEN-27).
 
 Other repo docs to read alongside this one: `AGENTS.md` (shipping rules),
 `docs/environments.md` (dev/prod, platform sign-in setup, known limits),
@@ -26,22 +30,21 @@ Do these in order. Each step says who does it.
    `github.com/sirakinb/post-social-official`, and paste the "Project
    instructions" section below into its instructions.
 3. **Create the cloud environment** and add its network secrets (see
-   "Connections to re-create"). The most important are the Post Social prod
-   InsForge key, Vercel, and the Aligno key. Start a fresh session after adding
+   "Connections to re-create"). The most important are Vercel
+   and the Aligno key. Start a fresh session after adding
    them; sessions started earlier don't pick them up.
 4. **Reconnect the claude.ai connectors**: Gmail (support@postsocial.xyz lands
    in Aki's Gmail), PostHog, Stripe (live account), Resend, Mobbin (design
    research), Claude Docs. Optional: Post Social's own MCP server.
 5. **Approve the Mac folder** `/Users/sirakinb/Documents/Thought-Social` for
-   Remote Control / folder access, so Claude can run `test:db`, `db:dev`, etc.
+   Remote Control / folder access, so Claude can run `db:local`, `test:pg`, `db:view`, etc.
 6. **Recreate the six scheduled checks and the hourly Aligno work picker**
    using the prompts in "Scheduled checks" below. Then **turn off the old
    account's copies** so cards aren't filed twice.
 7. **Seed project memory**: ask the new Claude to read this file and save the
    key facts into its project memory.
-8. **Smoke test**: ask the new Claude to probe the live database read-only
-   (`GET https://syydd6ck.us-east.insforge.app/api/database/records/workspaces?select=id&limit=1`
-   should return 200), list Aligno tasks, and `GET https://api.vercel.com/v2/user`.
+8. **Smoke test**: ask the new Claude to look at the live database read-only
+   (`npm run db:view -- prod --psql`), list Linear issues, and `GET https://api.vercel.com/v2/user`.
 
 ---
 
@@ -85,15 +88,15 @@ Do these in order. Each step says who does it.
 | Piece | Where | Notes |
 |---|---|---|
 | Web app | Vercel project `post-social` (`prj_Y1Fyu6SRy4vtGwsZekrqS1EC55R6`, team `team_eEUXbDFXnVAXxi9YfyUl8lym`) | Merging to main never auto-deploys (`vercel.json`). |
-| Backend (dev + prod) | InsForge. Prod `syydd6ck.us-east.insforge.app`, functions at `syydd6ck.function2.insforge.app` | Dev and prod are separate projects; see `docs/environments.md`. |
-| Publish worker | InsForge Compute, service "post-social-worker" | NOT Fly; the deploy script only borrows Fly's CLI. If it dies, posts stop. |
+| Backend (dev + prod) | AWS, account 039612844713, us-east-1. Prod `api.postsocial.xyz`, dev `api-dev.postsocial.xyz` | `infra/README.md` lists every piece. |
+| Publish worker | AWS, one per environment | If it dies, posts stop; an alarm emails Aki. |
 | Media | Cloudflare R2 buckets `postsocial-media-prod`, `postsocial-media-dev` | Account `5e9cbd18080d4f973442560e2140a3e0` also holds other projects' buckets: ignore them. Free to 10 GB. |
 | Email | Resend, domain postsocial.xyz | Sender "Aki <aki@postsocial.xyz>" (beta invites, nudge emails and what's-new emails), alerts from alerts@postsocial.xyz. |
 | Payments | Stripe live account "Pentridgemedia - Main" | Product "Post Social". |
 | Analytics | PostHog project "Post Social" (id 642504) | Masking on. |
 | Public stats | ScrapeCreators (prepaid credits) | Used until each platform approves official stats. |
 | Tracker | Linear (linear.app/pentridge, team `PEN`) | Since 2026-12-04. Before that it was Aligno (alignopm.com), Aki's own PM tool; he sometimes says "a lino". |
-| Old backend | Convex deployment `vibrant-donkey-218` | Runs only a tiny forwarder. TikTok sign-in no longer uses it (our own domain since 2026-11-20). Meta's data-deletion and deauthorize addresses still name it (`infra/README.md`): move those before pausing it. |
+| Old backend | Convex deployment `vibrant-donkey-218` | Runs only a tiny forwarder. TikTok (2026-11-20) and Meta (2026-11-26) no longer use it. PEN-168 switches it off. |
 
 **Warning:** `aid258ua.us-west.insforge.app` is **Aligno's** backend with real
 client data. It is not Post Social. Never touch it for Post Social work.
@@ -108,13 +111,13 @@ Names and locations only. Aki adds every value himself.
 
 | Where | What's there | Moves with the account? |
 |---|---|---|
-| **InsForge secrets** (dev and prod projects, InsForge dashboard or `scripts/insforge-env.sh`) | Everything the app itself uses: platform app credentials (TikTok, Meta, LinkedIn, X, Bluesky), Resend, Stripe, ScrapeCreators, analytics settings | No action: lives in InsForge, not in Claude |
-| **Vercel env vars** (project `post-social`) | Site settings such as `PUBLIC_SIGNUP`, `ADMIN_EMAILS`, public InsForge URLs | No action |
-| **Stripe dashboard** | Live secret key and webhook signing secret (copied into InsForge) | No action |
+| **AWS Secrets Manager** (`postsocial/<env>/api` and `/worker`) | Everything the app itself uses: platform app credentials (TikTok, Meta, LinkedIn, X, Bluesky), Resend, Stripe, ScrapeCreators, analytics settings | No action: lives in AWS, not in Claude |
+| **Vercel env vars** (project `post-social`) | Site settings such as `PUBLIC_SIGNUP`, `ADMIN_EMAILS`, the API's addresses | No action |
+| **Stripe dashboard** | Live secret key and webhook signing secret (copied into AWS) | No action |
 | **Platform developer portals** (TikTok, Meta, LinkedIn, X console, Google) | The source of each app's client id/secret | No action |
-| **Claude cloud environment network secrets** | Keys Claude itself uses: Post Social prod InsForge key, Vercel token, Aligno key, Cloudflare R2 read token, ScrapeCreators key | **Re-add on the new account** |
+| **Claude cloud environment network secrets** | Keys Claude itself uses: Vercel token, Aligno key, Cloudflare R2 read token, ScrapeCreators key | **Re-add on the new account** |
 | **claude.ai connectors** | Gmail, PostHog, Stripe, Resend, Mobbin, Claude Docs, GitHub (sign-in, no keys to copy) | **Reconnect on the new account** |
-| **Aki's Mac** (`.insforge` login in the repo checkout, Vercel CLI login) | Admin access for `db:promote` and deploys | No action |
+| **Aki's Mac** (AWS profile `postsocial`, Vercel CLI login) | Admin access for stack changes, looking at the data and deploys | No action |
 
 Only the network secrets and connectors belong to the old Claude account. Everything the
 running product needs stays where it is.
@@ -126,14 +129,13 @@ A host becomes reachable from cloud sessions once it has a network secret.
 
 Header for each: `Authorization: Bearer <key>` for all of them except
 ScrapeCreators, which uses `x-api-key: <key>`. Where to get a fresh key:
-InsForge dashboard → prod project → API keys; vercel.com/account/tokens
+vercel.com/account/tokens
 (scope: app-build-26 team); alignopm.com/settings; dash.cloudflare.com →
 My Profile → API Tokens (Account Analytics: Read + Workers R2 Storage: Read);
 the ScrapeCreators dashboard.
 
 | Host | What it is | Notes |
 |---|---|---|
-| `syydd6ck.us-east.insforge.app` | Post Social **prod** InsForge admin key | Lets checks read the live DB. The key can write: Claude keeps to reads unless Aki asks. |
 | `api.vercel.com` (and `vercel.com`) | Vercel token | Used for site deploys from the cloud. |
 | `alignopm.com` | Aligno API key (`alg_live_…`, bearer) | Generate one at alignopm.com/settings. |
 | `api.cloudflare.com` | Cloudflare **read-only** token (Account Analytics: Read + Workers R2 Storage: Read) | For storage-size checks only. |
@@ -144,7 +146,7 @@ the ScrapeCreators dashboard.
 Gmail, PostHog, Stripe (point at the live account), Resend, Mobbin, Claude
 Docs, GitHub. Optional: Google Drive/Calendar, Post Social's MCP server.
 
-### Secrets that already live in InsForge (don't move, just know they exist)
+### Secrets that already live in AWS (don't move, just know they exist)
 
 Per environment (dev and prod): `RESEND_API_KEY`, `LINKEDIN_CLIENT_ID`,
 `LINKEDIN_CLIENT_SECRET`, `X_CLIENT_ID`, `X_CLIENT_SECRET`,
@@ -165,11 +167,9 @@ sees admin-only data columns.
 ## How to ship (deploys and their gotchas)
 
 **Since 2026-11-15 prod releases run on GitHub Actions** (`.github/workflows/release.yml`):
-merging the "Release to production" PR into `main` runs db:promote (with its backup), the
-api, connections, media and posts functions, the worker, the Vercel production deploy and
-health checks, with no typed `prod`. So "ship it" from Aki = Claude merges the release PR
-and watches the run. Secrets it needs (Aki adds them in GitHub): `INSFORGE_USER_API_KEY`,
-`VERCEL_TOKEN`. The manual Mac commands below remain the fallback.
+merging the "Release to production" PR into `main` applies the migrations, rolls the API and the
+worker on AWS, deploys the website and checks all of it. So "ship it" from Aki = Claude merges
+the release PR and watches the run. The one secret it needs is `VERCEL_TOKEN`.
 
 ### Rules
 
@@ -180,7 +180,7 @@ and watches the run. Secrets it needs (Aki adds them in GitHub): `INSFORGE_USER_
   Mac) without asking.
 - Check with Aki before pushing. Aki moving a Linear issue to In Progress
   authorizes a PR for it.
-- Secrets go into InsForge by Aki, never in files or memory.
+- Secrets go into AWS Secrets Manager or Vercel by Aki, never in files or memory.
 
 ### Site deploy from the cloud (Vercel API)
 
@@ -203,50 +203,10 @@ Gotchas:
 - Fallback: Aki redeploys main in the Vercel dashboard, or `npm run deploy:prod`
   on his Mac (Claude on the Mac is refused for that command).
 
-### Database and backend (from Aki's Mac, on main)
+### Database and backend
 
-`db:promote` and prod function/worker deploys run on Aki's Mac. Cloud attempts
-were refused by the safety check even with approval. Claude gives Aki **one
-batched block** of commands to paste.
-
-Release order for a schema change:
-
-1. `npm run db:dev` (always first: `db:promote` silently skips a migration
-   that isn't on dev yet; this bit us on PR 65)
-2. `npm run test:db`
-3. `npm run db:promote`
-4. `npm run functions:deploy prod <fn>` for each changed function
-5. worker deploy, if changed
-6. `rm -rf dist .next && npm run deploy:prod` (a stale `dist` once broke a deploy), or the Vercel API above
-
-More gotchas:
-
-- Deploy api/worker only **after** promote succeeds. But if a promote re-queues
-  rows the worker consumes, deploy the new worker first (or re-queue again
-  after).
-- `db:promote` backs up prod first. InsForge allows 5 manual backups; when
-  full, promote stops. Delete the oldest manual one
-  (`scripts/insforge-env.sh prod backups list` / `backups delete <id>`).
-  Nightly "scheduled" backups don't count.
-- `deploy-function.sh` sometimes prints success and then hangs: Ctrl+C, the
-  deploy already went through.
-- A 502 "Server Error" from InsForge is transient: retry in 30 seconds.
-- Deploying dev from main once left dev's api without billing. Always check out
-  the PR branch before a dev deploy.
-- Prod commands need the terminal on main.
-- If a thread deploys while Aki runs a secrets command, both can fail silently.
-
-### InsForge quirks
-
-- The dashboard secret form splits the value at the first "=". Use
-  `scripts/insforge-env.sh <env> secrets add KEY 'value'` instead.
-- `secrets update` takes no value: delete, then add.
-- Dev functions only read new secrets on (re)deploy or start.
-- Cloud writes to prod InsForge secrets are refused by the safety check. Vercel
-  env writes work, but `PUBLIC_SIGNUP`-style flags were also refused once as
-  "Feature Flag Writes"; Aki set that one.
-- Auth diagnosis: `GET /api/auth/config`, `/api/auth/users`, audit log
-  `GET /api/logs/audits?module=AUTH`.
+Schema changes and backend deploys go out with the merge: to dev from `dev`, to prod from `main`.
+Nothing is deployed by hand. Steps and rules: `docs/environments.md`, "Dev to prod".
 
 ---
 
@@ -298,7 +258,7 @@ More gotchas:
 - Stripe live: product Post Social, lookup keys `post_social_accounts_monthly`,
   `post_social_x_post`, `post_social_x_link_post` (code uses lookup keys).
   Customer portal cancels at period end. Live webhook →
-  `https://syydd6ck.function2.insforge.app/api/stripe/webhook` with 4 events:
+  `https://www.postsocial.xyz/stripe/webhook` with 4 events:
   `customer.subscription.created/updated/deleted`, `invoice.created`.
 - Usage caps: 3,000 published posts/month/workspace
   (`backend/lib/publishing/service.ts`); 300 posts/day per X account
@@ -406,8 +366,7 @@ claude.ai/code/artifact/939f0984-2119-4896-b260-15f20a7010af.
   `https://www.postsocial.xyz/email/welcome-banner.jpg` at the top.
 - Plain words, a heading and bullets, no long greeting.
 - Real outbound sends need Aki's own approval in the thread.
-- Beta invite script still exists (`npm run beta:invite -- <env> --email ... --name "..."`)
-  but open sign-up is the main door now.
+- The beta invite script was removed with PEN-167; people sign up themselves.
 
 ---
 
@@ -623,9 +582,7 @@ The full project memory from the old account is in `docs/claude-memory/`
 - Emmanuel will get the one-time email code step at his next sign-in.
 - Mobile features (PR 64) not yet tried on a real phone: home-screen add,
   iPhone video upload, posting to TikTok + YouTube, the iPhone Shortcut.
-- Convex shutdown: TikTok no longer needs it (2026-11-20). What is left is
-  moving Meta's data-deletion and deauthorize addresses off it
-  (`infra/README.md`).
+- Switching off the old backends (InsForge and Convex): PEN-168.
 - Platform approvals: Meta, TikTok `video.list` and Google `youtube.readonly`
   are approved and on in prod (2026-11-28). Still out: LinkedIn's Standard tier
   (submitted 2026-11-16). Not asked for yet: YouTube's channel permission
@@ -644,7 +601,7 @@ The full project memory from the old account is in `docs/claude-memory/`
   `positioning-angles-2026-10-15.md` are saved on Aki's Mac in
   `Thought-Social/handoff-export/` (videos under `videos/`, checked against
   the originals 2026-10-21).
-- Self-serve data deletion doesn't exist on InsForge yet; /data-deletion tells
+- Self-serve data deletion doesn't exist yet; /data-deletion tells
   people to email support@postsocial.xyz.
 - Post-v1 ideas list: Connections grouping, PostHog funnel events, per-account
   usage, testing discipline, security/privacy pass, analytics API. Pinterest is

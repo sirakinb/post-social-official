@@ -44,11 +44,4 @@ describe("the page that clears an ended session", () => {
     session.answer = { state: "signed-in", user: { id: "u1" } };
     expect((await visit("?next=https://evil.example/")).headers.get("location")).toBe("https://www.postsocial.xyz/beta");
   });
-
-  it("does nothing but point at the sign-in page while sign-in is InsForge's", async () => {
-    vi.stubEnv("SIGN_IN_URL", "");
-    const response = await visit();
-    expect(new URL(response.headers.get("location")!).pathname).toBe("/beta/login");
-    expect(response.headers.get("set-cookie")).toBeNull();
-  });
 });

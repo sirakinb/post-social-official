@@ -1,10 +1,10 @@
-// Our own sign-in, inside the API service (Better Auth). It replaces InsForge Auth:
+// Our own sign-in, inside the API service (Better Auth). How it works:
 //
 //   - People stay in auth.users with the ids they always had. Beside them: auth.accounts
 //     (a password's hash, or a Google link), auth.sessions, auth.verifications (emailed
 //     codes). database/bootstrap.sql creates them; database/migrate-auth.sql carries
-//     InsForge's records over.
-//   - Passwords are bcrypt hashes, as InsForge made them, so nobody resets anything.
+//     over the records from before 2026-11-26.
+//   - Passwords are bcrypt hashes, as they were before the move to AWS, so nobody had to reset one.
 //   - An email address is confirmed, and a password reset, with a 6-digit code by email.
 //   - A signed-in browser holds one token, which our website keeps in a cookie page scripts
 //     can't read and sends to this API as a bearer token.
@@ -18,13 +18,13 @@
 // secret), and only the ones listed in ALLOWED. The website applies the attempt limits
 // (/internal/limits) before each call, as it does today, so Better Auth's own limiter is off.
 //
-// Node only: InsForge functions never import this.
+// Node only.
 import bcrypt from "bcryptjs";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { bearer, emailOTP } from "better-auth/plugins";
 import type { Pool } from "pg";
-import type { SignedInUser } from "../insforge-admin";
+import type { SignedInUser } from "../access";
 import type { Handler } from "../node-http";
 import type { Env } from "../settings";
 import { trimTrailingSlashes } from "../text";
@@ -34,12 +34,12 @@ export const AUTH_PATH = "/auth";
 // The website's page Google sends people back to (src/app/beta/auth/google/route.ts). It
 // must be listed as a redirect URI on the Google client, for every site address.
 export const GOOGLE_SIGN_IN_PATH = "/beta/auth/google";
-// Mirrors src/lib/insforge/auth-rules.ts, which says the same thing to the person first.
+// Mirrors src/lib/sign-in/auth-rules.ts, which says the same thing to the person first.
 export const PASSWORD_MIN_LENGTH = 12;
 const DAY = 24 * 60 * 60;
 // Signed in for 30 days, pushed out again each day the person uses the app.
 export const SESSION_SECONDS = 30 * DAY;
-// The same work factor InsForge used, so every hash in the database is of one kind.
+// The work factor the oldest hashes have, so every hash in the database is of one kind.
 const BCRYPT_ROUNDS = 10;
 
 export type AuthSettings = {
@@ -308,8 +308,7 @@ export function createAuth(settings: AuthSettings) {
     return new Response(answer.body, { status: answer.status, headers: answerHeaders });
   };
 
-  // Who a session token belongs to, or null. The same answer InsForge's check gave, so no
-  // caller changes.
+  // Who a session token belongs to, or null.
   async function userForToken(token: string | null): Promise<SignedInUser | null> {
     if (!token) return null;
     const session = await auth.api.getSession({ headers: new Headers({ Authorization: `Bearer ${token}` }) }).catch((error) => {

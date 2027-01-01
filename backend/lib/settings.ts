@@ -1,4 +1,4 @@
-// Reading settings the same way wherever the backend runs: InsForge functions read secrets
+// Reading settings the same way wherever the backend runs: the services read secrets
 // (Deno.env), the Node service and the worker read environment variables (process.env).
 export type Env = (name: string) => string | undefined;
 

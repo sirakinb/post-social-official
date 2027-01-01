@@ -1,6 +1,5 @@
-// Guardrails of the prod release (.github/workflows/release.yml) around the move to AWS:
-// the AWS deploy only from main and only when switched on, and, once prod lives on AWS,
-// nothing that would start InsForge's worker again.
+// Guardrails of the prod release (.github/workflows/release.yml): the AWS deploy only from main
+// and only when switched on, and the website only after the backend is out.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -21,17 +20,11 @@ describe("release workflow and AWS", () => {
     expect(releaseJob).not.toContain("id-token");
   });
 
-  it("changes the website only after the AWS deploy worked, or when it is switched off", () => {
+  it("changes the website only after the AWS deploy worked", () => {
+    // No `if` on the job: a failed or skipped AWS job stops it.
     expect(releaseJob).toMatch(/^ {4}needs: aws$/m);
-    expect(releaseJob).toContain("if: ${{ !cancelled() && (needs.aws.result == 'success' || needs.aws.result == 'skipped') }}");
-    expect(releaseJob.indexOf("- name: Worker")).toBeLessThan(releaseJob.indexOf("- name: Website (Vercel production)"));
-  });
-
-  it("never touches InsForge's database, functions or worker once prod lives on AWS", () => {
-    for (const name of ["Install flyctl", "Sign in to InsForge and link the project", "Database", "Functions", "Worker"]) {
-      expect(step(releaseJob, name), name).toMatch(/^ {8}if: vars\.PROD_BACKEND != 'aws'$/m);
-    }
-    // And a release can't leave the backend behind: with prod on AWS, the AWS job must have run.
-    expect(step(releaseJob, "Check the secrets are set")).toContain('"$PROD_BACKEND" == "aws" && "$AWS_RESULT" != "success"');
+    expect(releaseJob).not.toMatch(/^ {4}if:/m);
+    expect(step(releaseJob, "Website (Vercel production)")).toContain("$GITHUB_SHA");
+    expect(step(releaseJob, "Check prod answers")).toContain("$AWS_API_URL/readyz");
   });
 });

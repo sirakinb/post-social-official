@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { signupOpen } from "@/lib/insforge/auth-rules";
+import { signupOpen } from "@/lib/sign-in/auth-rules";
 import { googleSignInOn } from "@/lib/sign-in/rules";
 import { AuthCard } from "../auth-card";
 import { GoogleButton, OrDivider, SignUpForm } from "../forms";

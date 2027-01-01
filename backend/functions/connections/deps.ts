@@ -1,5 +1,5 @@
-// Everything the `connections` handler needs, built from settings. Shared by the InsForge
-// function (index.ts) and the Node service (backend/service.ts).
+// Everything the `connections` handler needs, built from settings
+// (used by backend/service.ts).
 import { createStripe, syncAccountQuantity } from "../../lib/billing";
 import { publicConnectionsUrl } from "../../lib/connections/addresses";
 import { forwardSettings } from "../../lib/inbox/webhooks";
