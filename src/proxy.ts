@@ -1,11 +1,12 @@
 // Session handling for the web app under /beta, the visitor's address for requests this site
-// forwards to the API (rate limits), DataFast's tracking of crawler visits to public pages, and
+// forwards to the API (rate limits), crawler visits to public pages (DataFast and New SEO), and
 // Markdown for agents that ask for it on public pages (Accept: text/markdown).
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { trackAICrawlerRequest } from "@datafast/ai-crawl";
 import { BETA_HOME, BETA_LOGIN, isPublicBetaPath, isSignedOutOnlyPath } from "@/lib/sign-in/auth-rules";
 import { SESSION_COOKIE, sessionCookieOptions } from "@/lib/sign-in/rules";
 import { botTrackingConfig } from "@/lib/analytics/bot-tracking";
+import { isStatusCheck, reportCrawlerVisit } from "@/lib/analytics/crawler-visits";
 import { forwardingHeaders } from "@/lib/security/client-ip";
 import { HOME_LINKS, markdownPath, publicPath, wantsMarkdown } from "@/lib/public-pages";
 
@@ -13,8 +14,11 @@ import { HOME_LINKS, markdownPath, publicPath, wantsMarkdown } from "@/lib/publi
 const API_PATHS = /^\/(api\/v1(\/|$)|mcp$|oauth\/(register|token|revoke)$|\.well-known\/oauth-)/;
 
 export async function proxy(request: NextRequest, event?: NextFetchEvent) {
-  // Not awaited: it reports in the background and must never slow a page down.
-  trackAICrawlerRequest(request, event, botTrackingConfig());
+  // Not awaited: they report in the background and must never slow a page down.
+  if (!isStatusCheck(request)) {
+    trackAICrawlerRequest(request, event, botTrackingConfig());
+    reportCrawlerVisit(request, event);
+  }
   if (API_PATHS.test(request.nextUrl.pathname)) return forwardVisitorAddress(request);
   const page = publicPath(request.nextUrl.pathname);
   if (page && (request.method === "GET" || request.method === "HEAD")) return negotiateMarkdown(request, page);
