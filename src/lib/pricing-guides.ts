@@ -38,6 +38,14 @@ export const PRICING_GUIDES: { href: string; rival: string; title: string; summa
     updated: "2026-12-31",
     summary: "What Metricool costs for 5 to 50 brands billed monthly and yearly, what the free plan covers, and what the X, Flows and analytics add-ons put on top.",
   },
+  {
+    href: "/guides/buffer-pricing",
+    rival: "buffer",
+    title: "Buffer pricing",
+    logos: ["Buffer"],
+    updated: "2027-01-01",
+    summary: "What Buffer costs per channel on Essentials and Team billed monthly and yearly, where the Free plan stops, and what upgrading does to the three free channels.",
+  },
 ];
 
 export const guidePath = (slug: string) => `${GUIDES_PATH}/${slug}`;
