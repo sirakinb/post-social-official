@@ -5,6 +5,9 @@ import { monthlyBill } from "@/lib/pricing";
 // What /compare/buffer says about Buffer, in one place. Read from Buffer's own pages on
 // December 22, 2026; each figure below names the page it came from.
 export const BUFFER_CHECKED = "December 22, 2026";
+// The prices, the Free plan, the trial, the Team plan and the request limits were read again on
+// this day for /guides/buffer-pricing. The prices were the same.
+export const BUFFER_PRICES_CHECKED = "January 1, 2027";
 
 export const BUFFER_SOURCES = {
   pricing: "buffer.com/pricing", // the Free plan, the trial, post limits, networks, API limits, the Team plan
@@ -14,8 +17,9 @@ export const BUFFER_SOURCES = {
   restMigration: "developers.buffer.com/guides/rest-migration.html", // GraphQL replacing the older REST API
 } as const;
 
-// Buffer's Free plan: this many channels, each holding this many scheduled posts at a time.
-export const BUFFER_FREE = { channels: 3, scheduledPerChannel: 10 } as const;
+// Buffer's Free plan: this many channels, each holding this many scheduled posts at a time, for
+// this many users. It keeps `historyDays` of analytics.
+export const BUFFER_FREE = { channels: 3, scheduledPerChannel: 10, users: 1, historyDays: 30 } as const;
 export const BUFFER_TRIAL_DAYS = 14;
 
 // Essentials, billed monthly: the price per channel. Each rate applies only to the channels
@@ -27,23 +31,47 @@ export const BUFFER_ESSENTIALS = [
   { to: Infinity, perChannel: 1 },
 ] as const;
 
-// Essentials billed yearly, and the Team plan billed monthly, for each of the first ten channels.
-export const BUFFER_YEARLY = { perChannelMonth: 5, perChannelYear: 60 } as const;
-export const BUFFER_TEAM_PER_CHANNEL = 12;
+// Team, billed monthly: the same ranges. Only the first ten channels and those past fifty cost
+// more than on Essentials.
+export const BUFFER_TEAM = [
+  { to: 10, perChannel: 12 },
+  { to: 25, perChannel: 4 },
+  { to: 50, perChannel: 3 },
+  { to: Infinity, perChannel: 2 },
+] as const;
+
+// Billed yearly, for each of the first ten channels: the price a month and the one payment a year.
+// Buffer words it as two months off.
+export const BUFFER_YEARLY = { perChannelMonth: 5, perChannelYear: 60, teamPerChannelMonth: 10, teamPerChannelYear: 120, monthsOff: 2 } as const;
+export const BUFFER_TEAM_PER_CHANNEL = BUFFER_TEAM[0].perChannel;
+
+// Nonprofits and charities get this much off paid plans, in percent.
+export const BUFFER_NONPROFIT_OFF = 50;
 
 // Unlimited scheduling on a paid plan sits under this fair use cap per channel.
 export const BUFFER_FAIR_USE_POSTS = 5000;
 
-// Buffer's monthly bill on Essentials, in dollars, for this many channels.
-export function bufferBill(channels: number) {
+// A monthly bill, in dollars, for this many channels at these rates.
+function billed(channels: number, bands: readonly { to: number; perChannel: number }[]) {
   let total = 0;
   let from = 0;
-  for (const band of BUFFER_ESSENTIALS) {
+  for (const band of bands) {
     total += Math.max(0, Math.min(channels, band.to) - from) * band.perChannel;
     from = band.to;
   }
   return total;
 }
+
+// Billed yearly, as the price a month Buffer prints: twelve months for the price of ten, to the
+// nearest dollar.
+const yearly = (monthly: number) => Math.round((monthly * (12 - BUFFER_YEARLY.monthsOff)) / 12);
+
+// Buffer's monthly bill, in dollars, for this many channels: on Essentials, on Team, and each
+// billed yearly. Each takes the channels and nothing else, so they are safe to hand to map().
+export const bufferBill = (channels: number) => billed(channels, BUFFER_ESSENTIALS);
+export const bufferTeamBill = (channels: number) => billed(channels, BUFFER_TEAM);
+export const bufferYearly = (channels: number) => yearly(bufferBill(channels));
+export const bufferTeamYearly = (channels: number) => yearly(bufferTeamBill(channels));
 
 // The same as text: "$30".
 export const bufferPrice = (channels: number) => `$${bufferBill(channels)}`;
@@ -54,10 +82,12 @@ export function bufferCheaperFrom() {
   return null;
 }
 
-// Requests Buffer's API and MCP server accept together, by plan.
+// Requests Buffer's API and MCP server accept together, by plan: in 24 hours, and in 30 days
+// for each channel, up to `monthMax` for the account.
 export const BUFFER_API_LIMITS = {
-  free: { perDay: 600, perChannelMonth: 1000 },
-  essentials: { perDay: 1800, perChannelMonth: 3000 },
+  free: { perDay: 600, perChannelMonth: 1000, monthMax: 3000 },
+  essentials: { perDay: 1800, perChannelMonth: 3000, monthMax: 30000 },
+  team: { perDay: 6000, perChannelMonth: 10000, monthMax: 100000 },
 } as const;
 
 // Post Social's limits, as listed on /docs/limits (src/app/docs/limits/page.tsx).
