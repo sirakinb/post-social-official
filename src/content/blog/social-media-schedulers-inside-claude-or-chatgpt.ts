@@ -30,6 +30,7 @@ export const schedulersInsideClaudeOrChatgpt: BlogPost = {
   description: "Seven social media schedulers you can add from inside Claude or ChatGPT: what your agent can do in each, which plans include it and what each one costs.",
   category: "Guides",
   publishedAt: "2026-12-26T09:00:00-05:00",
+  updatedAt: "2026-12-31T23:30:00-05:00",
   answer: `Seven social media schedulers can be added from inside Claude or ChatGPT: ${SCHEDULERS_LISTED.slice(0, -1).join(", ")} and ${SCHEDULERS_LISTED[SCHEDULERS_LISTED.length - 1]}. You add one in the chat app, sign in, and ask your agent to schedule posts. They differ in what the agent may do after that and in the plan you need. Post Social, Buffer, Metricool and Zernio include it on a free plan. Checked on ${SCHEDULERS_CHECKED}.`,
   sections: [
     {
@@ -103,7 +104,7 @@ export const schedulersInsideClaudeOrChatgpt: BlogPost = {
       id: "not-on-the-list",
       heading: "Which well-known schedulers are not on the list?",
       blocks: [
-        { p: "**Hootsuite** has [connectors you add by address](https://www.hootsuite.com/integrations/mcp). Its content connector [can't publish or schedule](https://help.hootsuite.com/s/article/perch-mcp-connector): it saves drafts that you publish from Hootsuite." },
+        { p: "**Hootsuite** has [connectors you add by address](https://www.hootsuite.com/integrations/mcp). Perch, for content, [can't publish or schedule](https://help.hootsuite.com/s/article/perch-mcp-connector): it saves drafts. Parliament [shares posts](https://help.hootsuite.com/s/article/parliament-mcp-connector) your company approved for employees, on [Enterprise](https://www.hootsuite.com/plans)." },
         { p: "**Later** and **Sprout Social:** a connector for Claude or ChatGPT is not listed on [Later's pricing page](https://later.com/pricing/) or [Sprout Social's](https://sproutsocial.com/pricing/)." },
       ],
     },
