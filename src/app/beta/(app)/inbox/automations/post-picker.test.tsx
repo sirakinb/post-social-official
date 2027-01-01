@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -25,6 +25,10 @@ function Harness(props: { load: Load; start?: string; accountId?: string }) {
 }
 
 describe("PostPicker", () => {
+  // A post from an earlier year shows its year, so the day these run on is fixed.
+  beforeEach(() => { vi.useFakeTimers({ now: new Date("2026-11-20T12:00:00.000Z"), toFake: ["Date"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
   it("starts on Every post and lists the account's posts once One post is chosen", async () => {
     const load = vi.fn(async () => page([post("1", "Made in Instagram"), post("2", "Sent from Post Social", { outside: false, format: "video" })])) as unknown as Load;
     render(<Harness load={load} />);

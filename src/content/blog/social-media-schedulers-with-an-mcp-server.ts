@@ -41,6 +41,8 @@ export const MCP_ADDRESSES: Record<(typeof MCP_SCHEDULERS)[number], string | nul
 // pricing page shows the yearly price; Ayrshare's is for monthly billing.
 export const VISTA_SOCIAL = { plan: "Professional", yearly: 950, profiles: 15, users: 2, trialDays: 14 } as const;
 export const AYRSHARE = { tools: 35, monthly: 149, profiles: 1 } as const;
+// Hootsuite was read again on December 31, 2026. Its marketing page shows a prompt that has Perch
+// post to X and Instagram; its help article (updated December 7) and developer docs say drafts only.
 export const HOOTSUITE = { servers: 4 } as const;
 export const ZERNIO_MCP = { tools: 42, platforms: 18 } as const;
 export const BLOTATO_MCP = { tools: 36, platforms: 13 } as const;
@@ -58,6 +60,7 @@ export const schedulersWithAnMcpServer: BlogPost = {
   description: "Ten social media schedulers have an MCP server your AI agent can post through. Each one's address, sign-in, plans, price and what the agent can do.",
   category: "Guides",
   publishedAt: "2026-12-27T09:00:00-05:00",
+  updatedAt: "2026-12-31T23:30:00-05:00",
   answer: `Ten social media schedulers have an MCP server that lets your AI agent publish and schedule posts: ${MCP_SCHEDULERS.slice(0, -1).join(", ")} and ${MCP_SCHEDULERS[MCP_SCHEDULERS.length - 1]}. Each one is hosted, so you give your agent an address and sign in. Post Social, Buffer, Metricool and Zernio include it on a free plan. Checked on ${MCP_SCHEDULERS_CHECKED}.`,
   sections: [
     {
@@ -130,9 +133,9 @@ export const schedulersWithAnMcpServer: BlogPost = {
     },
     {
       id: "no-server-that-posts",
-      heading: "Which well-known schedulers have no MCP server that posts?",
+      heading: "Which well-known schedulers did we leave out?",
       blocks: [
-        { p: `**Hootsuite** has [${HOOTSUITE.servers} servers](https://www.hootsuite.com/integrations/mcp). The one for content, Perch, [can't publish or schedule](https://help.hootsuite.com/s/article/perch-mcp-connector): it saves drafts.` },
+        { p: `**Hootsuite** has [${HOOTSUITE.servers} servers](https://www.hootsuite.com/integrations/mcp). Perch [can't publish or schedule](https://help.hootsuite.com/s/article/perch-mcp-connector): it saves drafts. Parliament [does post](https://help.hootsuite.com/s/article/parliament-mcp-connector), but only content your company approved for employees, on [Enterprise](https://www.hootsuite.com/plans).` },
         { p: "**Later** and **Sprout Social:** an MCP server is not listed on [Later's tools page](https://later.com/social-media-ai-tools/) or [Sprout Social's integrations page](https://sproutsocial.com/integrations/)." },
       ],
     },
