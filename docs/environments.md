@@ -20,6 +20,7 @@ What the website needs in Vercel, per environment (names only, never values in g
 | `CONNECTIONS_BASE_URL` | `https://api-dev.postsocial.xyz/connections` | `https://api.postsocial.xyz/connections` |
 | `FUNCTIONS_BASE_URL` | `https://api-dev.postsocial.xyz/functions` | `https://api.postsocial.xyz/functions` |
 | `INTERNAL_PROXY_SECRET` | the one in AWS dev's API settings | the one in AWS prod's API settings |
+| `NEW_SEO_KEY` | not set | the key from New SEO's AI crawlers page |
 
 Previews show an amber badge with the environment and the API they use; production shows none.
 On your machine these go in `.env.local`, which is gitignored. Never commit it.
