@@ -54,6 +54,14 @@ DataFast's server-side package (`@datafast/ai-crawl`) is called from `src/proxy.
 - The proxy now runs on every page request (it skips images, scripts and other static files), not just `/beta` and the API.
 - Optional: DataFast offers a request token (`authToken`) so only our server can report. It isn't set up.
 
+## AI crawler visits in New SEO
+
+`src/lib/analytics/crawler-visits.ts`, also called from `src/proxy.ts`, reports AI crawler visits to New SEO: the user agent, the path (never the query string) and the response status. It is separate from DataFast and doesn't change it.
+
+- Live site only, and only while `NEW_SEO_KEY` is set in Vercel's Production environment. Removing it and redeploying switches the reports off.
+- The proxy runs before the page, so it can't see the page's status. It asks for the same address again in the background and reports that status. Each crawler visit to a page therefore makes one extra request to the site, which neither tracker counts.
+- Don't also send Vercel's logs to New SEO (a log drain): every visit would be counted twice.
+
 ## Revenue attribution (Stripe)
 
 DataFast can credit each payment to the channel the visitor came from. Post Social uses DataFast's Checkout method, since the card page is a Stripe Checkout session created on our server.
